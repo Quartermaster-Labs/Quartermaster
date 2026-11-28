@@ -459,10 +459,9 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 		if cached, hit := guard.refusals.get(modelID, freeGB, ok); hit {
 			return nil, vramGuardRefusalNote(cached)
 		}
-		// Evidence, not placement: the adapter-wide figure free comes from and
-		// the per-process sum disagree by GBs on a desktop, and which one
-		// predicts a demotion is still open (perf.ResidencySnapshot). The
-		// post-load check logs the same pair beside its verdict.
+		// Evidence, not placement: what was on the card when this load was
+		// placed, so a demoted load can be read against it. The post-load
+		// check logs the same snapshot beside its verdict.
 		if r, rok := perf.ReadResidency(s.shutdownCtx, 4); rok {
 			logf(fmt.Sprintf("vram residency at spawn: free=%.1fGB, %s", freeGB, r))
 		}

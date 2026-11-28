@@ -6,33 +6,27 @@ import (
 	"strings"
 )
 
-// ResidencySnapshot is two readings of how much VRAM is held on the main
-// adapter, taken together so they can be compared.
+// ResidencySnapshot is the adapter-wide VRAM in use on the main adapter plus
+// the processes holding the most of it, logged beside every spawn and every
+// post-load demotion check (vramdemotion.go) so a demoted load can be read
+// against what else was on the card. Nothing places against it.
 //
-// They disagree, and that gap is the reason this exists. On an idle RX 7900 XTX
-// (2026-11-28) the adapter-wide counter read 1955 MB in use while the
-// per-process counters on the same adapter summed to 5098 MB, 3156 MB of it the
-// desktop compositor (dwm, which also captures the screen for a streaming
-// host). The free figure every placement is made against comes from the
-// adapter-wide number, and loads planned to fit it were demoted into system
-// memory (vramdemotion.go). Whether the per-process sum predicts those
-// demotions is an open question; logging both at every spawn and every
-// post-load check is how it gets answered. Nothing places against this yet.
-//
-// Per-process counters can count a surface shared between processes once per
-// process (a window's buffers under both the app and dwm), so the sum is an
-// upper bound on what is held, not a measurement of it.
+// It deliberately carries no per-process SUM. The per-process counters count a
+// surface shared between processes once per process (a window's buffers under
+// both the app and dwm): on an RX 7900 XTX (2026-11-28) they summed to 26172 MB
+// on a 24516 MB card with a model loaded, and 5098 MB against an adapter-wide
+// 1955 MB at idle. The sum is no reading of what is held, so it cannot say how
+// much of the card is really usable; the top holders are still worth naming.
 type ResidencySnapshot struct {
 	AdapterUsedMB int       // \GPU Adapter Memory\Dedicated Usage
-	ProcSumMB     int       // \GPU Process Memory\Dedicated Usage, summed over every process
-	Top           []GpuProc // largest holders, descending
+	Top           []GpuProc // largest holders by \GPU Process Memory\Dedicated Usage, descending
 }
 
 // String renders the snapshot for a log line, e.g.
-// "adapter 1955 MB used, processes 5098 MB (dwm 3156, explorer 226)".
+// "adapter 1955 MB used (dwm 3156, explorer 226)".
 func (r ResidencySnapshot) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "adapter %d MB used, processes %d MB", r.AdapterUsedMB, r.ProcSumMB)
+	fmt.Fprintf(&b, "adapter %d MB used", r.AdapterUsedMB)
 	if len(r.Top) > 0 {
 		b.WriteString(" (")
 		for i, p := range r.Top {

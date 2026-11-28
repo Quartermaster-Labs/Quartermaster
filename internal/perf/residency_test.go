@@ -27,11 +27,11 @@ func TestTopHolders_SortsTrimsAndNamesOnlyTheKept(t *testing.T) {
 }
 
 func TestResidencySnapshot_String(t *testing.T) {
-	r := ResidencySnapshot{AdapterUsedMB: 1955, ProcSumMB: 5098, Top: []GpuProc{{PID: 1, Name: "dwm.exe", MemMB: 3156}, {PID: 7, MemMB: 90}}}
-	if got, want := r.String(), "adapter 1955 MB used, processes 5098 MB (dwm 3156, pid 7 90)"; got != want {
+	r := ResidencySnapshot{AdapterUsedMB: 1955, Top: []GpuProc{{PID: 1, Name: "dwm.exe", MemMB: 3156}, {PID: 7, MemMB: 90}}}
+	if got, want := r.String(), "adapter 1955 MB used (dwm 3156, pid 7 90)"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if got, want := (ResidencySnapshot{AdapterUsedMB: 1, ProcSumMB: 2}).String(), "adapter 1 MB used, processes 2 MB"; got != want {
+	if got, want := (ResidencySnapshot{AdapterUsedMB: 1}).String(), "adapter 1 MB used"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

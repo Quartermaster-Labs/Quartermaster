@@ -9,8 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ReadResidency reads the adapter-wide and per-process dedicated VRAM of the
-// adapter with the most dedicated memory in use, which on a box with one
+// ReadResidency reads the adapter-wide dedicated VRAM and its largest
+// per-process holders on the adapter with the most dedicated memory in use, which on a box with one
 // discrete card and an iGPU is the discrete card. ok is false when PDH or
 // either counter is unavailable. See ResidencySnapshot.
 func ReadResidency(ctx context.Context, topN int) (ResidencySnapshot, bool) {
@@ -49,14 +49,11 @@ func ReadResidency(ctx context.Context, topN int) (ResidencySnapshot, bool) {
 		}
 	}
 	byPid := make(map[int]int, len(bytesByPid))
-	var sum float64
 	for pid, b := range bytesByPid {
 		byPid[pid] = int(b / (1 << 20))
-		sum += b
 	}
 	return ResidencySnapshot{
 		AdapterUsedMB: int(best / (1 << 20)),
-		ProcSumMB:     int(sum / (1 << 20)),
 		Top:           topHolders(byPid, topN, exeNames(ctx)),
 	}, true
 }
