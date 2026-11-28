@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -275,15 +276,21 @@ func (s *Server) checkDemotion(ctx context.Context, model string) {
 	}
 	est := plan.vramGB
 	mb := demotedMB(est, plan.ramGB, ded, sh)
+	// The free reading the load was placed against, and the adapter-vs-process
+	// pair now, so each verdict carries the evidence for perf.ResidencySnapshot.
+	res := fmt.Sprintf("; placed against free=%.1fGB", plan.freeGB)
+	if r, rok := perf.ReadResidency(ctx, 4); rok {
+		res += ", now " + r.String()
+	}
 	if mb < demotionFloorMB {
 		// Info, not Debug: like dynoffload's "baked plan kept" line, a check that
 		// only speaks when it fires cannot be told apart from one that never ran.
-		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan) - resident as planned", model, ded, sh, est, plan.ramGB)
+		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan) - resident as planned%s", model, ded, sh, est, plan.ramGB, res)
 		mb = 0
 	} else {
 		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB). "+
 			"Windows did this although VRAM read free; long-context decode will be several times slower. "+
-			"Reload the model: the next load holds back that much VRAM.", model, float64(mb)/1024, ded, sh, est)
+			"Reload the model: the next load holds back that much VRAM%s.", model, float64(mb)/1024, ded, sh, est, res)
 	}
 	if s.demotion.measured(model, mb) {
 		event.Emit(shared.ModelStatusChangedEvent{Model: model})
