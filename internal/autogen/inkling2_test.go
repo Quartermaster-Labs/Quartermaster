@@ -2,6 +2,7 @@ package autogen
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -169,5 +170,25 @@ func TestDiscoverGgufModels_DflashByHeader(t *testing.T) {
 	}
 	if _, kind, _ := DraftSidecarForDir(dir); kind != "dflash" {
 		t.Fatalf("DraftSidecarForDir kind = %q, want dflash", kind)
+	}
+}
+
+// The variant comes from the tensor table, the way llama.cpp's dflash loader
+// decides it (markov_w1 = DSpark), so a renamed file still reads right.
+func TestReadGgufMetadata_DflashVariantReal(t *testing.T) {
+	p := filepath.Join(realModelsRoot, "unsloth", "Inkling-2-Mini-GGUF", "dspark-Inkling-2-Mini-Q8_0.gguf")
+	if _, err := os.Stat(p); err != nil {
+		t.Skipf("%s absent", p)
+	}
+	meta, err := ReadGgufMetadata(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.DflashVariant != "dspark" {
+		t.Errorf("DflashVariant = %q, want dspark", meta.DflashVariant)
+	}
+	target := filepath.Join(filepath.Dir(p), "Inkling-2-Mini-UD-IQ4_XS.gguf")
+	if tm, err := ReadGgufMetadata(target); err == nil && tm.DflashVariant != "" {
+		t.Errorf("target model got DflashVariant %q, want empty", tm.DflashVariant)
 	}
 }

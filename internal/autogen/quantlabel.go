@@ -44,6 +44,11 @@ type tensorScan struct {
 	// second --audio-vae and produces a soundtrack.
 	hasAudioOut bool
 
+	// dflashVariant names the DFlash-family drafter a tensor table marks, the
+	// way llama.cpp's dflash loader tells them apart: markov_w1 = DSpark,
+	// selector_hidden = DFlash2. "" when neither is present.
+	dflashVariant string
+
 	// typeBytes is on-disk bytes per ggml type id. A type missing from
 	// ggmlTypeSize can't be weighed, so it is recorded with 0 bytes: its
 	// PRESENCE still has to be visible to quantLabelFrom, which reports an

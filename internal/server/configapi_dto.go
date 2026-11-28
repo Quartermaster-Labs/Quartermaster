@@ -279,6 +279,10 @@ type modelConfigResp struct {
 	// no drafter, which reads as a bug. DraftPath is the file, so the UI can name it.
 	DraftInherited bool   `json:"draftInherited"`
 	DraftPath      string `json:"draftPath,omitempty"`
+	// DraftVariant names a DFlash-family drafter ("dspark", "dflash2",
+	// "lilicorr", "dflash"). They all run under --spec-type draft-dflash, so
+	// without it the editor offers a chip that never says DSpark.
+	DraftVariant string `json:"draftVariant,omitempty"`
 	// Same for the vision projector behind the auto-generated "-vision" twin: it
 	// too can come from a family member rather than from this model's folder.
 	MmprojInherited bool   `json:"mmprojInherited"`

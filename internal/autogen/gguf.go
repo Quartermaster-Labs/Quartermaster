@@ -159,6 +159,12 @@ type Metadata struct {
 	LoopEnd   int64
 	LoopCount int64
 
+	// DflashVariant is set for a general.architecture=dflash drafter only:
+	// "dspark", "dflash2", "lilicorr" or plain "dflash". llama.cpp picks the
+	// implementation from the same signals, so --spec-type draft-dflash runs
+	// all of them; this is for naming the drafter to the user.
+	DflashVariant string
+
 	FullAttnInterval int64 // hybrid SSM: full-attn layer every Nth; 0 = not hybrid
 	SsmInnerSize     int64
 	SsmConvKernel    int64
@@ -680,6 +686,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var headCountKvArr []int64
 	var swaLayers []bool
 	var loopStart, loopEnd, loopCount *int64
+	var hasLilicorr bool
 	var keyLength, valueLength *int64
 	var ropeScalingType *string
 	var ropeScalingFactor *float64
@@ -901,6 +908,9 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 					swaLayers[i] = v != 0
 				}
 				matched = true
+			case strings.HasSuffix(key, "lilicorr.hidden_size"):
+				// Presence only (llama.cpp's LiLiCorr signal); the value is skipped below.
+				hasLilicorr = true
 			case (key == pfx+"loop.start" || key == pfx+"loop.end" || key == pfx+"loop.count") && isIntType(t):
 				v, err := readInt()
 				if err != nil {
@@ -1216,6 +1226,17 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		VisionMerge:       deref(visMerge),
 	}
 	m.ChatTemplatePreservesThinking, m.ChatTemplateEffortLevels = scanChatTemplate(chatTmpl)
+	if strings.EqualFold(m.Architecture, "dflash") {
+		// Same precedence as llama.cpp's dflash loader: markov > selector > lilicorr.
+		switch {
+		case scan.dflashVariant != "":
+			m.DflashVariant = scan.dflashVariant
+		case hasLilicorr:
+			m.DflashVariant = "lilicorr"
+		default:
+			m.DflashVariant = "dflash"
+		}
+	}
 	return m, nil
 }
 
@@ -1240,13 +1261,14 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 	var videoKind string
 	var sawExpert, sawInputBlocks, sawLabelEmb, sawDoubleBlocks, unknownType bool
 	var sawImgIn, sawTxtIn, sawTransformerBlocks bool
+	var dflashVariant string
 	var sawVideoPatch, sawAudioPatch, sawTemporalPatch, sawLtxPatch bool
 	var embedWidth int64
 	condDims := map[string]int64{}
 	typeBytes := map[uint32]int64{}
 	var paramCount int64
 	out := func() tensorScan {
-		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, hasAudioOut: sawAudioPatch, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
+		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
 	}
 	for i := uint64(0); i < tensorCount; i++ {
 		name, err := r.str()
@@ -1270,6 +1292,14 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 			elems *= int64(dim)
 		}
 		paramCount += elems
+		switch name {
+		case "markov_w1.weight":
+			dflashVariant = "dspark"
+		case "selector_hidden.weight":
+			if dflashVariant == "" {
+				dflashVariant = "dflash2"
+			}
+		}
 		typ, err := r.u32()
 		if err != nil {
 			return out(), err

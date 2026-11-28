@@ -286,7 +286,11 @@ on these archs).
   (`isDflashDraft`), whatever its name, and is never served standalone. That covers **DSpark**
   (`dspark-Inkling-2-Mini-*.gguf`, also matched by the regex), which is kind `dflash` on purpose:
   upstream `--spec-type draft-dflash` reads the variant (dflash/dflash2/dspark) from the draft
-  file and builds the matching implementation, so no separate spec kind or UI option is needed.
+  file and builds the matching implementation, so no separate spec kind is needed. The variant is
+  still read (`Metadata.DflashVariant`, from the tensor table the way llama.cpp decides it:
+  `markov_w1` = dspark, `selector_hidden` = dflash2, a `lilicorr.hidden_size` key = lilicorr) and
+  served as `draftVariant`, so the editor's chip says `draft-dflash (DSpark)`: a bare
+  `draft-dflash` chip read as "my DSpark file is missing".
 - `effectiveSpec` defaults to the free baked-MTP head chained with model-less ngram
   (`meta.IsMTP` → `draft-mtp+ngram-mod`, benched better than mtp alone), else plain `ngram-mod`.
 - A paired DFlash file takes effect **only** via an explicit `spec: draft-dflash` override.

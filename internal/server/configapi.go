@@ -280,6 +280,11 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 		resp.IsMTP = meta.IsMTP || draftKind == "mtp" || info.HasValue("draft-mtp", "--spec-type")
 		resp.IsDflash = draftKind == "dflash" || info.HasValue("draft-dflash", "--spec-type")
 		resp.DraftPath = draftPath
+		if draftKind == "dflash" {
+			if dm, err := autogen.ReadGgufMetadataCached(draftPath); err == nil {
+				resp.DraftVariant = dm.DflashVariant
+			}
+		}
 		resp.DraftInherited = inherited
 		// The projector the "-vision" twin loads, and whether it came from this
 		// model's folder. Same roots, so the index behind it is already warm.

@@ -581,6 +581,9 @@ export interface ModelConfig {
   blockCount: number;
   isMTP: boolean;
   isDflash: boolean; // paired *-dflash-*.gguf sidecar => draft-dflash usable
+  // dspark / dflash2 / lilicorr / dflash: which DFlash-family drafter that is.
+  // All run under draft-dflash; this only names it.
+  draftVariant?: string;
   /** The drafter is NOT in this model's folder — it is borrowed from a
    *  header-compatible family member (another quant, or a finetune of the same
    *  base). Surfaced so "draft-mtp available" doesn't read as a bug when the
