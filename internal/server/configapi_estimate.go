@@ -406,12 +406,47 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		autogen.PinsFromArgs(v).ApplyToEstimate(&in, meta)
 	}
 
-	res, err := autogen.EstimatePlan(gf.Settings, meta, in)
+	// A model whose last load was demoted into system memory is placed against
+	// less than the free reading at its next spawn (vramdemotion.go), which
+	// trims its window. Preview that launch, not the baked one, or the editor
+	// promises a window no launch gets. actual=true already seeds from the
+	// running argv, which carries the trim.
+	out := modelEstimateResponse{}
+	held, atFree := 0.0, 0.0
+	if q.Get("actual") != "true" {
+		free, fok := s.freeVramGB()
+		held, atFree = s.demotion.heldBack(realID, free, fok)
+	}
+	if held > 0 && atFree > held {
+		var baked autogen.EstimateResult
+		var capped bool
+		out.EstimateResult, baked, capped, err = autogen.EstimateUnderLiveCap(gf.Settings, meta, in, atFree-held, in.Ctx == 0)
+		if capped {
+			out.HeldBackGB = held
+			out.PlannedCtx = baked.Ctx
+			out.PlannedVramGB = baked.TargetVramGB
+		}
+	} else {
+		out.EstimateResult, err = autogen.EstimatePlan(gf.Settings, meta, in)
+	}
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "estimate failed: "+err.Error())
 		return
 	}
-	writeJSON(w, res)
+	writeJSON(w, out)
+}
+
+// modelEstimateResponse is the estimate plus, when the demotion penalty caps
+// the next launch, what was held back and the plan as configured.
+type modelEstimateResponse struct {
+	autogen.EstimateResult
+	// HeldBackGB is the VRAM the next spawn holds back because this model's
+	// last load was demoted. The embedded plan is the capped one.
+	HeldBackGB float64 `json:"heldBackGB,omitempty"`
+	// PlannedCtx / PlannedVramGB are the window and budget the config was
+	// baked with, before the cap.
+	PlannedCtx    int     `json:"plannedCtx,omitempty"`
+	PlannedVramGB float64 `json:"plannedVramGB,omitempty"`
 }
 
 // --- Global settings editor (dashboard GPU-memory card) ---

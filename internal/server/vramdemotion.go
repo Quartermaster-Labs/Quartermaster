@@ -129,6 +129,22 @@ func (d *demotionTracker) penaltyGB(model string, freeGB float64) float64 {
 	return p.gb
 }
 
+// heldBack is penaltyGB without retiring anything, for previews: the VRAM the
+// next spawn of model would hold back and the free reading its demoted load
+// was placed against. 0 when no penalty applies at freeGB.
+func (d *demotionTracker) heldBack(model string, freeGB float64, freeOK bool) (gb, atFreeGB float64) {
+	if d == nil {
+		return 0, 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	p, ok := d.penalty[model]
+	if !ok || (freeOK && freeGB >= p.freeGB+p.gb) {
+		return 0, 0
+	}
+	return p.gb, p.freeGB
+}
+
 // planned records what a spawn was placed against. est 0 (no llama placement
 // ran) forgets the plan, so the post-load check has nothing to compare.
 func (d *demotionTracker) planned(model string, estGB, ramGB, freeGB float64) {

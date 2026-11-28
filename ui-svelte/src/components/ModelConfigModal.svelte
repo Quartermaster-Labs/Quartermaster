@@ -1819,6 +1819,11 @@
           {#if estimate.ramExceeded}
             <p class="mt-1 font-mono text-[0.65rem] text-error">⚠ Estimated RAM exceeds the configured ceiling.</p>
           {/if}
+          {#if estimate.heldBackGB}
+            <p class="mt-1 font-mono text-[0.65rem] text-warning">
+              ⚠ Next launch holds back {estimate.heldBackGB.toFixed(1)} GB: this model's last load spilled into system RAM, so it is placed against {estimate.targetVramGB.toFixed(1)} GB{estimate.plannedVramGB ? ` instead of ${estimate.plannedVramGB.toFixed(1)} GB` : ""}{estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx ? ` and gets ${fmtCtx(estimate.ctx)} instead of ${fmtCtx(estimate.plannedCtx)}` : ""}. Clears once that much more VRAM is free, or on a restart.
+            </p>
+          {/if}
         {:else}
           <p class="font-mono text-xs text-txtsecondary">Estimating…</p>
         {/if}
@@ -2696,7 +2701,11 @@
               {@render hint("Tokens the model can attend to. Auto = the size the autogen sizer picked to fit free VRAM (shown). Slider ranges 4k to the model's trained max, or 4x that with RoPE extension on.")}
               {@render knobBadge("ctx")}
               <span class="ml-auto font-mono {ctxOverNative ? 'text-warning' : 'text-txtmain'}">
-                {customKnobs("ctx")[0]?.value || (ctxAuto ? (autoCtx ? `auto · ${fmtCtx(autoCtx)}` : "auto") : fmtCtx(ctx))}
+                {#if !customKnobs("ctx")[0]?.value && ctxAuto && estimate?.heldBackGB && estimate.plannedCtx && estimate.ctx !== estimate.plannedCtx}
+                  <span class="text-warning" use:tip={`Configured ${fmtCtx(estimate.plannedCtx)}; launches at ${fmtCtx(estimate.ctx)} while ${estimate.heldBackGB.toFixed(1)} GB is held back after a demoted load`}>auto · {fmtCtx(estimate.ctx)}</span>
+                {:else}
+                  {customKnobs("ctx")[0]?.value || (ctxAuto ? (autoCtx ? `auto · ${fmtCtx(autoCtx)}` : "auto") : fmtCtx(ctx))}
+                {/if}
                 {#if ctxOverNative}<span class="text-xs"> · {(ctx / nativeCtx).toFixed(2)}x native</span>{/if}
               </span>
             </span>
