@@ -108,6 +108,45 @@ type KvCostModel struct {
 	OK           bool // false when core dims are missing
 }
 
+// swaUbatchCells is the ubatch headroom llama.cpp adds to every sliding-window
+// cache: llama_kv_cache_iswa sizes the SWA cache at n_swa + n_ubatch cells, not
+// n_swa, so the window's last ubatch can attend back a full window. Measured on
+// inkling2_loop with llama-fit-params: 2048 cells at -ub 1024, 1536 at -ub 512,
+// for a 1024 window. GetKvCostModel has no -ub (it is picked later, per profile),
+// so it charges autogen's largest default, the MoE 1024. On a dense SWA model
+// running -ub 512 that overstates the constant by 512 cells per SWA layer, tens
+// of MiB, which is the cheap side to be wrong on.
+const swaUbatchCells = 1024
+
+// KvSlots is how many KV cache slots llama.cpp allocates. For every arch but a
+// looped transformer it is BlockCount. inkling2_loop runs physical layers
+// [LoopStart, LoopEnd) LoopCount times, and llama.cpp gives each pass its own
+// KV and conv state (n_layer_all = n_phys + (count-1)*(end-start)) while the
+// weights stay shared, so a 24-layer file holds 48 slots.
+func (m Metadata) KvSlots() int {
+	n := int(m.BlockCount)
+	if m.loopValid() {
+		n += int(m.LoopCount-1) * int(m.LoopEnd-m.LoopStart)
+	}
+	return n
+}
+
+// PhysLayer maps a KV slot index to the physical layer whose weights and
+// hparams (SWA-ness, KV heads) it uses. Mirrors llama.cpp's
+// llama_model_inkling2_loop::layer_phys.
+func (m Metadata) PhysLayer(slot int) int {
+	nPhys := int(m.BlockCount)
+	if !m.loopValid() || slot < nPhys {
+		return slot
+	}
+	start, end := int(m.LoopStart), int(m.LoopEnd)
+	return start + (slot-nPhys)%(end-start)
+}
+
+func (m Metadata) loopValid() bool {
+	return m.LoopCount > 1 && m.LoopStart >= 0 && m.LoopEnd > m.LoopStart && m.LoopEnd <= m.BlockCount
+}
+
 // GetKvCostModel derives the KV cost from gguf attention dims and the chosen K/V
 // quant. Port of Get-KvCostModel. Returns OK=false (caller falls back to a flat
 // reserve) when core dims are missing.
@@ -138,7 +177,7 @@ func GetKvCostModel(meta Metadata, kvK, kvV string) KvCostModel {
 	arr := meta.HeadCountKvArr // nil -> uniform kvHeads on every layer
 
 	perTokGlobal := float64(kLen)*bK + float64(vLen)*bV
-	perWinLocal := (float64(kLenL)*bK + float64(vLenL)*bV) * float64(win)
+	perWinLocal := (float64(kLenL)*bK + float64(vLenL)*bV) * float64(win+swaUbatchCells)
 
 	// Hybrid SSM: full-attention (KV) layer only every Nth; the rest are linear
 	// with a fixed recurrent state (ctx-independent constant).
@@ -152,7 +191,12 @@ func GetKvCostModel(meta Metadata, kvK, kvV string) KvCostModel {
 
 	var slopeBytes, constBytes float64
 	var globalLayers, localLayers, ssmLayers int
-	for i := 0; i < blocks; i++ {
+	swa := meta.SwaLayers
+	if len(swa) != blocks {
+		swa = nil // malformed or absent: fall back to the every-Nth rule
+	}
+	for slot := 0; slot < meta.KvSlots(); slot++ {
+		i := meta.PhysLayer(slot)
 		if interval > 0 && ((i+1)%interval) != 0 {
 			ssmLayers++
 			continue
@@ -165,6 +209,9 @@ func GetKvCostModel(meta Metadata, kvK, kvV string) KvCostModel {
 			continue // conv / no-KV layer
 		}
 		isGlobal := win <= 0 || ((i+1)%pattern) == 0
+		if win > 0 && swa != nil {
+			isGlobal = !swa[i]
+		}
 		if isGlobal {
 			slopeBytes += float64(kvh) * perTokGlobal
 			globalLayers++

@@ -627,6 +627,17 @@ func writeGgufKVs(t *testing.T, path string, kvs [][2]any) {
 				b = 1
 			}
 			binary.Write(f, le, b)
+		case []bool:
+			binary.Write(f, le, uint32(9))
+			binary.Write(f, le, uint32(7))
+			binary.Write(f, le, uint64(len(v)))
+			for _, e := range v {
+				var b uint8
+				if e {
+					b = 1
+				}
+				binary.Write(f, le, b)
+			}
 		case []string:
 			binary.Write(f, le, uint32(9))
 			binary.Write(f, le, uint32(8))

@@ -143,8 +143,21 @@ type Metadata struct {
 
 	SlidingWindow     int64
 	SlidingWinPattern int64
-	KeyLengthSwa      int64
-	ValueLengthSwa    int64
+	// SwaLayers is the per-layer form of the pattern (true = sliding-window,
+	// false = full attention), read when the gguf stores
+	// attention.sliding_window_pattern as a bool array (gemma4, inkling2_loop)
+	// rather than as the "every Nth layer is full" integer. nil = not given.
+	SwaLayers      []bool
+	KeyLengthSwa   int64
+	ValueLengthSwa int64
+
+	// Looped transformer (inkling2_loop): physical layers [LoopStart, LoopEnd)
+	// run LoopCount times. The passes share weights but llama.cpp gives every
+	// pass its own KV/conv cache slot, so KV is sized over KvSlots(), not
+	// BlockCount. 0 = not looped.
+	LoopStart int64
+	LoopEnd   int64
+	LoopCount int64
 
 	FullAttnInterval int64 // hybrid SSM: full-attn layer every Nth; 0 = not hybrid
 	SsmInnerSize     int64
@@ -665,6 +678,8 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var blockCount, expertCount, expertUsed *int64
 	var contextLength, embeddingLength, headCount, headCountKv *int64
 	var headCountKvArr []int64
+	var swaLayers []bool
+	var loopStart, loopEnd, loopCount *int64
 	var keyLength, valueLength *int64
 	var ropeScalingType *string
 	var ropeScalingFactor *float64
@@ -873,6 +888,32 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 					return Metadata{}, err
 				}
 				slidingWindow = pi(v)
+				matched = true
+			case key == pfx+"attention.sliding_window_pattern" && t == ggufArray:
+				// Per-layer bool array (true = SWA). Read through readIntArray,
+				// whose readScalar yields 0/1 for a bool element.
+				arr, err := r.readIntArray()
+				if err != nil {
+					return Metadata{}, err
+				}
+				swaLayers = make([]bool, len(arr))
+				for i, v := range arr {
+					swaLayers[i] = v != 0
+				}
+				matched = true
+			case (key == pfx+"loop.start" || key == pfx+"loop.end" || key == pfx+"loop.count") && isIntType(t):
+				v, err := readInt()
+				if err != nil {
+					return Metadata{}, err
+				}
+				switch key {
+				case pfx + "loop.start":
+					loopStart = pi(v)
+				case pfx + "loop.end":
+					loopEnd = pi(v)
+				default:
+					loopCount = pi(v)
+				}
 				matched = true
 			case key == pfx+"attention.sliding_window_pattern" && isIntType(t):
 				v, err := readInt()
@@ -1135,6 +1176,10 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		RopeFreqBase:      derefF(ropeFreqBase),
 		SlidingWindow:     deref(slidingWindow),
 		SlidingWinPattern: deref(slidingWinPattern),
+		SwaLayers:         swaLayers,
+		LoopStart:         deref(loopStart),
+		LoopEnd:           deref(loopEnd),
+		LoopCount:         deref(loopCount),
 		KeyLengthSwa:      deref(keyLengthSwa),
 		ValueLengthSwa:    deref(valueLengthSwa),
 		FullAttnInterval:  deref(fullAttnInterval),

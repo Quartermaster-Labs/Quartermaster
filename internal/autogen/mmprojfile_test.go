@@ -100,7 +100,10 @@ func TestAutogen_Generate_MmprojFileCreatesTwin(t *testing.T) {
 			continue
 		}
 		meta, err := ReadGgufMetadataCached(r.FullPath)
-		if err != nil || meta.BlockCount == 0 || meta.Architecture == "clip" || isImageArch(meta.Architecture) {
+		// Embedders, decision models and non-causal classifiers take their own
+		// emit paths (or are skipped), so none of them can grow a vision twin.
+		if err != nil || meta.BlockCount == 0 || meta.Architecture == "clip" || isImageArch(meta.Architecture) ||
+			meta.NonCausal || meta.ClassifierHead || meta.PoolingType > 0 || meta.DecisionType != "" {
 			continue
 		}
 		target = r

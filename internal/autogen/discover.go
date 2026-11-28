@@ -91,11 +91,17 @@ var (
 	// pinned to "fastmtp", not a bare "mtp" infix, which would also swallow real
 	// models naming a baked-in head ("...-Native-MTP-Preserved-Q4_K_M.gguf").
 	fastMtpFileRe = regexp.MustCompile(`(?i)(^|[-_.])fast[-_.]?mtp([-_.]|\.gguf$)`)
-	// Separate DFlash draft sidecar (block-diffusion drafter, e.g.
-	// "Qwen3.6-35B-A3B-DFlash-Q8_0.gguf"). Unlike the MTP prefix convention,
-	// publishers embed "dflash" as an infix, so match anywhere in the name.
-	// Loaded via -md + --spec-type draft-dflash, not served alone.
-	dflashFileRe = regexp.MustCompile(`(?i)dflash`)
+	// Separate DFlash-family draft sidecar (block-diffusion drafter, e.g.
+	// "Qwen3.6-35B-A3B-DFlash-Q8_0.gguf", or Inkling 2's DSpark head
+	// "dspark-Inkling-2-Mini-Q8_0.gguf"). Unlike the MTP prefix convention,
+	// publishers embed the name as an infix, so match anywhere in the name.
+	// Loaded via -md + --spec-type draft-dflash, not served alone: draft-dflash
+	// "runs every DFlash family draft" (common/speculative.cpp), reading the
+	// variant (dflash/dflash2/dspark/lilicorr) from the draft file and building
+	// the matching implementation, so a DSpark head needs no spec type of its
+	// own. The filename is only the fast path; isDflashDraft also catches a
+	// drafter by its header (general.architecture = dflash) whatever it is called.
+	dflashFileRe = regexp.MustCompile(`(?i)dflash|dspark`)
 	// Qwen3-TTS audio codec / tokenizer sidecar (e.g. "qwen-tokenizer-12hz-Q8_0.gguf").
 	// Loaded via tts-server --codec alongside the talker, never served as its own
 	// model. "hz" scopes the tokenizer match so a normal model file can't trip it.
@@ -314,6 +320,13 @@ func DiscoverGgufModels(modelsRoot string, skipPatterns ...string) ([]GgufRow, e
 			if encoderArch[strings.ToLower(meta.Architecture)] {
 				return nil
 			}
+			// A DFlash-family drafter that escaped the filename rule. Served
+			// alone it cannot generate (it conditions on the target's hidden
+			// states), so pair it exactly like a named one.
+			if isDflashDraft(meta) {
+				draftByDir[filepath.Dir(path)] = draftSidecar{path: path, sizeGB: round(float64(fi.Size())/gib, 2), kind: "dflash"}
+				return nil
+			}
 		}
 
 		quant := quantFromName(name)
@@ -403,7 +416,15 @@ func DraftSidecarForDir(dir string) (path, kind string, sizeGB float64) {
 			k = "mtp"
 		case dflashFileRe.MatchString(name):
 			k = "dflash"
+		case fastMtpFileRe.MatchString(name) || trellisBirefRe.MatchString(name):
+			continue
 		default:
+			// Same header fallback as the walk. The read is cached, and the
+			// walk has usually parsed this file already.
+			if meta, e := ReadGgufMetadataCached(filepath.Join(dir, name)); e == nil && isDflashDraft(meta) {
+				k = "dflash"
+				break
+			}
 			continue
 		}
 		fi, err := ent.Info()
@@ -413,6 +434,13 @@ func DraftSidecarForDir(dir string) (path, kind string, sizeGB float64) {
 		return filepath.Join(dir, name), k, round(float64(fi.Size())/gib, 2)
 	}
 	return "", "", 0
+}
+
+// isDflashDraft reports whether a gguf is a DFlash-family speculative drafter
+// by its header. Every variant (DFlash, DFlash2, DSpark, LiliCorr) is written
+// under general.architecture = dflash, see the filename note on dflashFileRe.
+func isDflashDraft(meta Metadata) bool {
+	return strings.EqualFold(meta.Architecture, "dflash")
 }
 
 // mmprojSidecar is a discovered vision projector paired to a model dir.

@@ -219,6 +219,24 @@ config never emitted).
 for plain attention. `GetDenseCtx` is the speed-first dense context picker (avoid offloading
 just to grow ctx).
 
+**KV is counted per cache SLOT, not per physical layer.** A looped model (`inkling2_loop`:
+`loop.start/end/count` = 6/18/3) re-runs layers `[start,end)` `count` times, and llama.cpp gives
+every visit its own KV: `Metadata.KvSlots()` = `BlockCount + (count-1)*(end-start)` (24 -> 48),
+`PhysLayer(slot)` maps a visit back to its layer for the SWA/full test. Counting physical layers
+under-sized Inkling 2 Mini's KV by ~2x. Verified against `llama-fit-params -lv 10` (816 MiB full +
+170 MiB SWA at 49k q8_0, `inkling2_test.go`). Partial offload is still priced per physical layer.
+
+- `attention.sliding_window_pattern` comes in two shapes: a uint32 period (old gemma3) or a
+  **bool array, one per layer, true = SWA** (gemma 4, inkling). The array wins when its length
+  matches `BlockCount`; otherwise the period/every-6th default applies. Gemma-4-E2B was mis-read
+  as 5 full / 30 SWA before; the array says 7/28.
+- An SWA layer holds `n_swa + n_ubatch` cells, not `n_swa` (measured: 2048 at window 1024,
+  ub 1024). `swaUbatchCells` charges the 1024 MoE ub ceiling everywhere: conservative for dense.
+- Not modelled: inkling's short-conv recurrent state (~7 MiB, negligible), and the FA
+  indexed-bias requirement. A llama.cpp without the backend's indexed-bias kernel (HIP before
+  2a33525 / b1391, Vulkan before f89a243) falls back to a dense f32 bias mask of
+  ~198 B x n_ctx x n_ubatch (9.9 GiB at 49k) that no estimate here accounts for.
+
 ## Context checkpoints
 
 **Checkpoints reserve VRAM and shrink ctx.** Beyond emitting the `--ctx-checkpoints` count,
@@ -264,6 +282,11 @@ on these archs).
   as an infix, unlike MTP's `mtp-` prefix) and pairs it to the same-dir target via
   `GgufRow.DraftPath`/`DraftKind`/`DraftSizeGB` — same `draftByDir` pass as MTP, different
   regex + kind.
+- The header is the real signal: any gguf with `general.architecture=dflash` is a drafter
+  (`isDflashDraft`), whatever its name, and is never served standalone. That covers **DSpark**
+  (`dspark-Inkling-2-Mini-*.gguf`, also matched by the regex), which is kind `dflash` on purpose:
+  upstream `--spec-type draft-dflash` reads the variant (dflash/dflash2/dspark) from the draft
+  file and builds the matching implementation, so no separate spec kind or UI option is needed.
 - `effectiveSpec` defaults to the free baked-MTP head chained with model-less ngram
   (`meta.IsMTP` → `draft-mtp+ngram-mod`, benched better than mtp alone), else plain `ngram-mod`.
 - A paired DFlash file takes effect **only** via an explicit `spec: draft-dflash` override.

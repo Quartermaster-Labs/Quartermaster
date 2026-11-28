@@ -89,7 +89,7 @@ var refModels = []ref{
 		arch: "gemma4", blocks: 35, sizeGB: 3.581, moe: false, ctxLen: 131072,
 		hcKv: 1, kLen: 512, vLen: 512, slidWin: 512,
 		ngl: 99, ncpuMoe: 0, estVramGB: 5.58, estRamGB: 0,
-		kvSlope: 5.07e-06, kvConst: 0.007782, kvGlobal: 5, kvLocal: 30, kvSsm: 0,
+		kvSlope: 7.093e-06, kvConst: 0.02179, kvGlobal: 7, kvLocal: 28, kvSsm: 0, // bool sliding_window_pattern = full every 5th; SWA cells = 512 window + 1024 ubatch
 	},
 	{
 		rel:  `gaston-parravicini\LFM2.5-8B-A1B-Uncensored-Gaston-GGUF\LFM2.5-8B-A1B-Uncensored-Gaston-Q4_K_M.gguf`,
