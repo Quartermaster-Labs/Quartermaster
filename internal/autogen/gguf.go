@@ -151,6 +151,11 @@ type Metadata struct {
 	KeyLengthSwa   int64
 	ValueLengthSwa int64
 
+	// DflashTargetLayers is how many target layers a DFlash-family drafter
+	// reads hidden states from (dflash.target_layers). llama.cpp keeps one
+	// n_batch x n_embd f32 device buffer per entry for them. 0 = not a drafter.
+	DflashTargetLayers int
+
 	// Looped transformer (inkling2_loop): physical layers [LoopStart, LoopEnd)
 	// run LoopCount times. The passes share weights but llama.cpp gives every
 	// pass its own KV/conv cache slot, so KV is sized over KvSlots(), not
@@ -685,6 +690,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var contextLength, embeddingLength, headCount, headCountKv *int64
 	var headCountKvArr []int64
 	var swaLayers []bool
+	var dflashTargetLayers int
 	var loopStart, loopEnd, loopCount *int64
 	var hasLilicorr bool
 	var keyLength, valueLength *int64
@@ -907,6 +913,13 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 				for i, v := range arr {
 					swaLayers[i] = v != 0
 				}
+				matched = true
+			case key == pfx+"target_layers" && t == ggufArray:
+				arr, err := r.readIntArray()
+				if err != nil {
+					return Metadata{}, err
+				}
+				dflashTargetLayers = len(arr)
 				matched = true
 			case strings.HasSuffix(key, "lilicorr.hidden_size"):
 				// Presence only (llama.cpp's LiLiCorr signal); the value is skipped below.
@@ -1226,6 +1239,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		VisionMerge:       deref(visMerge),
 	}
 	m.ChatTemplatePreservesThinking, m.ChatTemplateEffortLevels = scanChatTemplate(chatTmpl)
+	m.DflashTargetLayers = dflashTargetLayers
 	if strings.EqualFold(m.Architecture, "dflash") {
 		// Same precedence as llama.cpp's dflash loader: markov > selector > lilicorr.
 		switch {

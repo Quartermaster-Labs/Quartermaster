@@ -23,6 +23,7 @@ func writeDSparkGguf(t *testing.T) string {
 		{"dflash.attention.value_length", 128},
 		{"dflash.attention.sliding_window", 1025},
 		{"dflash.attention.sliding_window_pattern", []bool{true, false, true}},
+		{"dflash.target_layers", []int{5, 23, 41, 48}},
 	})
 	return p
 }
@@ -47,6 +48,31 @@ func TestDflashDraftCost_PerCellTerms(t *testing.T) {
 	if got, want := perCell("f16", 1024), 4096.0+6*1024; math.Abs(got-want) > 1e-6 {
 		t.Errorf("f16 ub 1024: %.1f B/cell, want %.1f", got, want)
 	}
+}
+
+// The ctx-flat part carries the target-features buffer llama.cpp logged on the
+// real load as "layer input buffer size = 72.00 MiB (4 layers)": 4 target
+// layers x -b 2048 x 2304 x f32.
+func TestDflashDraftCost_FeaturesBuffer(t *testing.T) {
+	p := writeDSparkGguf(t)
+	if md, err := ReadGgufMetadata(p); err != nil || md.DflashTargetLayers != 4 {
+		t.Fatalf("target_layers read as %d (err %v), want 4", md.DflashTargetLayers, err)
+	}
+	_, fixed := dflashDraftCost("draft-dflash", p, 0.47, "q8_0", "q8_0", 256)
+	kv := GetKvCostModel(mustMeta(t, p), "q8_0", "q8_0")
+	acts := 256.0 * 2304 * computeActCopies * 4
+	if got := (fixed-kv.ConstGB)*gib - acts; math.Abs(got-72*1024*1024) > 1 {
+		t.Errorf("features buffer %.2f MiB, want 72.00", got/1024/1024)
+	}
+}
+
+func mustMeta(t *testing.T, p string) Metadata {
+	t.Helper()
+	md, err := ReadGgufMetadata(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return md
 }
 
 // Calibration against the real load that exposed this: Inkling 2 Mini + DSpark

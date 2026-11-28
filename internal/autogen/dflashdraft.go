@@ -27,6 +27,16 @@ package autogen
 //     (ROCm_Host). Fitted on the target at ub 256 / 512 / 1024 across two
 //     windows: device slope 4096 + 6 x ub B/cell, host slope 6 x ub B/cell, to
 //     the MiB.
+//   - the target-features buffer: the drafter conditions on hidden states of
+//     dflash.target_layers, which llama.cpp captures into one n_batch x n_embd
+//     f32 device buffer per listed layer ("layer input buffer size = 72.00 MiB
+//     (4 layers)" for DSpark at -b 2048). Ctx-independent.
+//
+// Verified against llama-server -lv 10 on the 2026-11-29 load (-c 114688, draft
+// ub 256): drafter weights 469 MiB, its KV 238 + 6.4 MiB, the features buffer
+// 72 MiB, and the process held 21375 MiB of VRAM against a 20.8 GB plan. The
+// ~90 MiB left over was this buffer (unpriced then) and the target's compute
+// buffer growing 18 MiB once the drafter attaches.
 //
 // The masks are why the draft ubatch matters. The injection pass walks the
 // target's features in draft-ubatch chunks (speculative.cpp), so a smaller one
@@ -51,6 +61,9 @@ const (
 	// draftUbatchFlag is llama-server's spelling. Builds before it existed size
 	// the draft context at the target's -ub, and say so in --help by omission.
 	draftUbatchFlag = "--spec-draft-n-ubatch"
+	// dflashFeatureBatch is the -b the features buffer is sized at: the
+	// emitter's default batch. A pinned larger -b grows it in proportion.
+	dflashFeatureBatch = 2048
 )
 
 // backendHasFlag reports whether exe's --help advertises flag. A failed probe
@@ -146,5 +159,8 @@ func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV strin
 	}
 	masks := dflashMaskBytes * float64(dub)
 	acts := float64(dub) * float64(dm.EmbeddingLength) * computeActCopies * 4
-	return kv.SlopeGB + (conv+masks)/gib, kv.ConstGB + acts/gib
+	// The features are the TARGET's hidden states; DFlash drafters are built at
+	// the target's width, so the drafter's own embd stands in for it.
+	feats := float64(dm.DflashTargetLayers) * dflashFeatureBatch * float64(dm.EmbeddingLength) * 4
+	return kv.SlopeGB + (conv+masks)/gib, kv.ConstGB + (acts+feats)/gib
 }

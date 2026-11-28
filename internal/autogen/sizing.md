@@ -316,6 +316,10 @@ on these archs).
   256/512/1024 across two windows (device slope `4096 + 6 x ub`, host `6 x ub`, to the MiB)
   and checked against a real load: Inkling + DSpark at 180k/ub 1024/q8_0 held 4.19 GB more
   than Inkling alone, against 0.58 GB charged. The ~3.5 GB gap went to WDDM shared memory.
+  The constant also carries the **target-features buffer**: one `-b x n_embd` f32 device
+  buffer per `dflash.target_layers` entry (`Metadata.DflashTargetLayers`; 72 MiB for DSpark).
+  Verified with `-lv 10` on a real load (-c 114688, draft ub 256): 21375 MiB resident
+  against a 20.8 GB plan, the ~90 MiB gap being that buffer plus 18 MiB of target compute.
 - So `buildCmdLines` emits **`--spec-draft-n-ubatch 256`** for a DFlash chain when the
   backend's `--help` advertises it (`autoDraftUb`, gated on `BackendFlags`; floor
   `slots x max(n_max+1, 16)`, omitted when the target ub is already that small). At 180k it
