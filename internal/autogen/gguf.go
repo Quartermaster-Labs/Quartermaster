@@ -181,6 +181,12 @@ type Metadata struct {
 	// is missed; that errs toward the old, higher estimate.
 	IoWeightsGB float64
 
+	// TokenEmbdGB is token_embd.weight alone (GiB). llama.cpp keeps it in host
+	// memory on EVERY placement, including -ngl 99, so a whole-model load holds
+	// it outside VRAM even though the whole-file estimate charges it to VRAM
+	// (see PinnedHostGB). 0 when absent or of an unknown type.
+	TokenEmbdGB float64
+
 	// VocabSize is the token vocabulary size, derived from the token_embd.weight
 	// (or output.weight) tensor shape / embedding_length. 0 when unsizable. Used
 	// to size the logits/output compute buffer in the VRAM estimate.
@@ -1166,6 +1172,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		Path:              path,
 		FileSizeGB:        round(float64(sizeBytes)/gib, 3),
 		IoWeightsGB:       round(float64(scan.ioBytes)/gib, 3),
+		TokenEmbdGB:       round(float64(scan.embdBytes)/gib, 3),
 		Architecture:      arch,
 		GeneralType:       genType,
 		BlockCount:        deref(blockCount),
@@ -1254,7 +1261,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 // i.e. it's a full checkpoint rather than a bare UNet.
 func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err error) {
 	var share float64
-	var vocabElems, ioBytes int64
+	var vocabElems, ioBytes, embdBytes int64
 	var diffKind string
 	var bakedEnc bool
 	var expertBytes, totalBytes int64
@@ -1268,7 +1275,7 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 	typeBytes := map[uint32]int64{}
 	var paramCount int64
 	out := func() tensorScan {
-		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
+		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, embdBytes: embdBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
 	}
 	for i := uint64(0); i < tensorCount; i++ {
 		name, err := r.str()
@@ -1322,6 +1329,9 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 			}
 			if name == "token_embd.weight" || name == "output.weight" {
 				ioBytes += bytes
+			}
+			if name == "token_embd.weight" {
+				embdBytes = bytes
 			}
 		} else {
 			unknownType = true

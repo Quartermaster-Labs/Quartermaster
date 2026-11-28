@@ -48,8 +48,10 @@ const (
 //   - estimate minus dedicated is also large when the ESTIMATE is high (a
 //     dynamic-resolution mmproj priced at its maximum image size, checkpoints
 //     the sizer reserves but llama keeps in host RAM), with nothing demoted;
-//   - shared usage is never zero for a healthy llama-server either: pinned host
-//     buffers are deliberate (0.9 GB on the 27B with --no-mmproj-offload);
+//   - shared usage is never zero for a healthy llama-server either: llama.cpp
+//     pins the input embedding, the attention masks and a small runtime
+//     remainder in host memory on every placement, 1 to 2 GB depending on the
+//     model, the window and -ub (autogen.PinnedHostGB);
 //   - a PARTIAL placement puts its CPU layers (or CPU experts) in host memory on
 //     purpose, and llama.cpp allocates those weights as pinned host buffers,
 //     which WDDM reports as the process's shared usage.
@@ -58,7 +60,8 @@ const (
 // shared memory beyond what the plan put there itself. The smaller of the two is
 // what both agree on.
 //
-// ramGB is that deliberate host share (EstRamGB). Without it every partial load
+// hostGB is the host share the plan accounts for: EstRamGB plus the pinned
+// share (autogen.PinnedHostGB). Without EstRamGB every partial load
 // read as demoted: 2026-11-20, a dense 27B at -ngl 56/50/52 read 3344/4760/4290
 // MB shared, which is the ~0.9 GB baseline plus exactly the 9/15/13 CPU layers,
 // against a VRAM gap of ~1.9 GB that did not move however much was held back.
@@ -67,9 +70,15 @@ const (
 // and a reload with 20.9 GB free placed 15 GB. estRam also counts the CPU
 // layers' KV, which is ordinary (unpinned) RAM, so the subtraction is generous:
 // it can miss a small demotion on a partial load, never invent one.
-func demotedMB(estGB, ramGB float64, dedicatedMB, sharedMB int) int {
+//
+// Without the pinned share every WHOLE-model load whose estimate ran high by
+// more than the floor read as demoted, since its shared usage alone (982 to
+// 1846 MB, 2026-11-28) cleared the floor: five of the six loads flagged
+// between 11-23 and 11-28 were healthy ones benchmarked at full speed, and
+// each false flag held back VRAM the next load could have used.
+func demotedMB(estGB, hostGB float64, dedicatedMB, sharedMB int) int {
 	short := int(estGB*1024) - dedicatedMB
-	unplanned := sharedMB - int(ramGB*1024)
+	unplanned := sharedMB - int(hostGB*1024)
 	return max(0, min(short, unplanned))
 }
 
@@ -81,9 +90,10 @@ type demotionPenalty struct {
 }
 
 // spawnPlan is what a spawn was placed against: est VRAM, the share it put in
-// host memory on purpose, and the raw free reading.
+// host memory on purpose, the host memory llama.cpp pins on top of that, and
+// the raw free reading.
 type spawnPlan struct {
-	vramGB, ramGB, freeGB float64
+	vramGB, ramGB, pinnedGB, freeGB float64
 }
 
 // demotionTracker joins the spawn-time plan to the post-load measurement. All
@@ -131,7 +141,7 @@ func (d *demotionTracker) penaltyGB(model string, freeGB float64) float64 {
 
 // planned records what a spawn was placed against. est 0 (no llama placement
 // ran) forgets the plan, so the post-load check has nothing to compare.
-func (d *demotionTracker) planned(model string, estGB, ramGB, freeGB float64) {
+func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB float64) {
 	if d == nil {
 		return
 	}
@@ -141,7 +151,7 @@ func (d *demotionTracker) planned(model string, estGB, ramGB, freeGB float64) {
 		delete(d.plans, model)
 		return
 	}
-	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, freeGB: freeGB}
+	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB}
 }
 
 // measured stores a post-load result and reports whether the UI-visible value
@@ -274,16 +284,16 @@ func (s *Server) checkDemotion(ctx context.Context, model string) {
 		return
 	}
 	est := plan.vramGB
-	mb := demotedMB(est, plan.ramGB, ded, sh)
+	mb := demotedMB(est, plan.ramGB+plan.pinnedGB, ded, sh)
 	if mb < demotionFloorMB {
 		// Info, not Debug: like dynoffload's "baked plan kept" line, a check that
 		// only speaks when it fires cannot be told apart from one that never ran.
-		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan) - resident as planned", model, ded, sh, est, plan.ramGB)
+		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan, %.1f GB pinned) - resident as planned", model, ded, sh, est, plan.ramGB, plan.pinnedGB)
 		mb = 0
 	} else {
-		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB). "+
+		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB, %.1f GB host by plan). "+
 			"Windows did this although VRAM read free; long-context decode will be several times slower. "+
-			"Reload the model: the next load holds back that much VRAM.", model, float64(mb)/1024, ded, sh, est)
+			"Reload the model: the next load holds back that much VRAM.", model, float64(mb)/1024, ded, sh, est, plan.ramGB+plan.pinnedGB)
 	}
 	if s.demotion.measured(model, mb) {
 		event.Emit(shared.ModelStatusChangedEvent{Model: model})
