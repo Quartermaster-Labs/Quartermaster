@@ -114,9 +114,19 @@ func estimateInputFromCmd(cmd string) autogen.EstimateInput {
 			if v, ok := next(); ok {
 				if fi, err := os.Stat(v); err == nil {
 					in.DraftGB = float64(fi.Size()) / (1 << 30)
+					in.DraftPath = v
 				}
 			}
+		case "--spec-draft-n-ubatch":
+			if v, ok := next(); ok {
+				in.DraftUb, _ = strconv.Atoi(v)
+			}
 		}
+	}
+	// A rendered command with a drafter but no draft ubatch runs the draft
+	// context at its own -ub, whatever the emitter would pick today.
+	if in.DraftPath != "" && in.DraftUb <= 0 {
+		in.DraftUb = -1
 	}
 	if ctxSet {
 		// -c in a rendered command is the TOTAL pool (buildCmdLines emits
@@ -373,9 +383,10 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 	// gguf makes an otherwise-plain model draft-capable). Without it a model left
 	// on auto spec previews without the drafter's VRAM.
 	if in.DraftGB == 0 {
-		if _, kind, sizeGB, _ := autogen.DraftSidecarFor(gf.Settings.RootList(), gguf); sizeGB > 0 {
+		if path, kind, sizeGB, _ := autogen.DraftSidecarFor(gf.Settings.RootList(), gguf); sizeGB > 0 {
 			in.DraftGB = sizeGB
 			in.DraftKind = kind
+			in.DraftPath = path
 		}
 	}
 	// A "-vision" twin loads an mmproj projector whose weights + CLIP compute

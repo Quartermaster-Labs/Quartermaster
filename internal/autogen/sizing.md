@@ -305,6 +305,24 @@ on these archs).
 - **Never opt in on dense/CPU-bound models:** on Dense-27B it merely ties mtp on decode, costs
   1.43 GB resident, and the draft's own prefill craters pp by −55%.
 - Any separate draft file is charged via `draftOverheadGB` = real on-disk size + 0.1 GB pad.
+- A **separate DFlash drafter** (DFlash, DSpark) is ALSO priced from its own gguf dims
+  (`dflashdraft.go`: `dflashDraftCost`), because its draft context inherits
+  the target's `n_ctx` and `n_ubatch` and most of its cost grows with the window. Per cell of
+  the `-c` pool: its own iSWA KV (`GetKvCostModel` on the drafter), the FA path's f16 copy of
+  one layer's K and V when the cache is quantized (`n_kv x (k+v) x 2`, absent at f16), and
+  **6 B x draft-ub** of attention masks on the device, plus the same again in pinned host
+  memory (not charged, it is not VRAM). The slope joins `profile.DraftSlopeGB`; SWA windows
+  and activations are a constant. Fitted with llama-fit-params on Inkling 2 Mini at ub
+  256/512/1024 across two windows (device slope `4096 + 6 x ub`, host `6 x ub`, to the MiB)
+  and checked against a real load: Inkling + DSpark at 180k/ub 1024/q8_0 held 4.19 GB more
+  than Inkling alone, against 0.58 GB charged. The ~3.5 GB gap went to WDDM shared memory.
+- So `buildCmdLines` emits **`--spec-draft-n-ubatch 256`** for a DFlash chain when the
+  backend's `--help` advertises it (`autoDraftUb`, gated on `BackendFlags`; floor
+  `slots x max(n_max+1, 16)`, omitted when the target ub is already that small). At 180k it
+  spares 0.77 GiB of device masks and as much host. The injection pass walks target features
+  in draft-ub chunks, so this is a supported mode, not a hack. Sizing reads the same pick via
+  `effectiveDraftUb`; a custom `--spec-draft-n-ubatch` is a pin (`Pins.DraftUb`), and a
+  decoded argv without the flag sizes at its own `-ub` (`DraftUb: -1`).
 - A **baked-in MTP nextn layer** (no file) is charged in three parts: its own compute
   **graph** (`mtpDraftComputeGB`, = `computeGraphGB` at the same ub, since the draft
   context inherits `params_base` and so projects over the same vocabulary at the same

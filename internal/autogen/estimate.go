@@ -51,6 +51,14 @@ type EstimateInput struct {
 	// as DraftSidecarForDir reports it. Only consulted when Spec is empty, to
 	// resolve the same auto spec the emitter picks — see EstimatePlan.
 	DraftKind string
+	// DraftPath is the drafter gguf itself. A DFlash drafter is priced from its
+	// own dims (dflashdraft.go), so the size alone under-charges it by its
+	// ctx-scaled KV, FA buffer and masks. Empty => weights + pad only.
+	DraftPath string
+	// DraftUb pins --spec-draft-n-ubatch. 0 => the pick the emitter would make
+	// for s.ServerExe; -1 => the target's own ub, which is what llama runs the
+	// draft context at when a decoded argv carries no such flag.
+	DraftUb int
 }
 
 // EstimateResult is the previewed load plan for a candidate tuning.
@@ -185,6 +193,14 @@ func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	// same ub. It is reported under Draft rather than folded into the compute
 	// buffer, so the UI keeps attributing it to the thing that caused it.
 	draftComputeGB := mtpDraftComputeGB(meta, spec, draftGB, computeUb, s.ComputeBufFactor)
+	// A separate DFlash drafter: its ctx-scaled part joins the slope the sizer
+	// solves against (and is split back out into DraftGB below), its fixed part
+	// is reported under Draft with the graph above.
+	dub := effectiveDraftUb(s.ServerExe, spec, in.DraftUb, computeUb, slots, specDraftNMax(spec, nil))
+	dfSlope, dfConst := dflashDraftCost(spec, in.DraftPath, draftGB, dKvK, dKvV, dub)
+	draftSlopeGB += dfSlope * float64(slots)
+	prof.DraftSlopeGB = draftSlopeGB
+	draftComputeGB += dfConst
 	prof.Overhead += computeBufGB + draftComputeGB
 	prof.Overhead += in.MmprojGB // "-vision" projector weights + CLIP compute reserve
 

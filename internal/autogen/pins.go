@@ -41,13 +41,14 @@ type Pins struct {
 	RopeScaling       string // --rope-scaling
 	CtxCheckpoints    *int   // --ctx-checkpoints (0 disables the checkpoint cache)
 	CheckpointMinStep *int   // -cms / --checkpoint-min-step
+	DraftUb           *int   // --spec-draft-n-ubatch (DFlash draft context's -ub)
 }
 
 // Empty reports whether the text pinned nothing the sizer understands.
 func (p Pins) Empty() bool {
 	return p.Ctx == nil && p.Ngl == nil && p.NCpuMoe == nil && p.KvK == "" && p.KvV == "" &&
 		!p.KvInRam && p.Parallel == nil && p.Ub == nil && p.Spec == "" && p.RopeScaling == "" &&
-		p.CtxCheckpoints == nil && p.CheckpointMinStep == nil
+		p.CtxCheckpoints == nil && p.CheckpointMinStep == nil && p.DraftUb == nil
 }
 
 // PinsFromArgs reads the sizer-relevant flags out of custom launch text. It
@@ -109,6 +110,8 @@ func PinsFromArgs(text string) Pins {
 			p.CtxCheckpoints = pinInt(val)
 		case "checkpointMinStep":
 			p.CheckpointMinStep = pinPositiveInt(val)
+		case "specDraftNUbatch":
+			p.DraftUb = pinPositiveInt(val)
 		}
 	}
 	if len(spec) > 0 {
@@ -220,6 +223,9 @@ func (p Pins) ApplyToProfile(prof *profile, meta Metadata, slots int) {
 	if p.CheckpointMinStep != nil {
 		prof.CheckpointMinStep = *p.CheckpointMinStep
 	}
+	if p.DraftUb != nil {
+		prof.DraftUb = *p.DraftUb
+	}
 	if n, ok := p.cpuOffload(meta); ok {
 		prof.CpuOffload = n
 		// 0 is a real pin here (`-ngl <blocks>` = every layer on GPU, or
@@ -305,6 +311,9 @@ func (p Pins) ApplyToEstimate(in *EstimateInput, meta Metadata) {
 	}
 	if p.CheckpointMinStep != nil {
 		in.CheckpointMinStep = *p.CheckpointMinStep
+	}
+	if p.DraftUb != nil {
+		in.DraftUb = *p.DraftUb
 	}
 	if n, ok := p.cpuOffload(meta); ok {
 		in.CpuOffload = n

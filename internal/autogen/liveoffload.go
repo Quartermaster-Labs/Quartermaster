@@ -208,6 +208,13 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 			// name. Tag it with the kind the spec chain drafts with so the sizer's
 			// kind gate (matchedDraftSizeGB) keeps charging it.
 			in.DraftKind = specDraftKind(in.Spec)
+			// A DFlash drafter is priced from its own dims, at the draft ubatch
+			// this argv runs (the target's -ub when it names none).
+			in.DraftPath = md
+			in.DraftUb = atoiFlag(args, draftUbatchFlag)
+			if in.DraftUb <= 0 {
+				in.DraftUb = -1
+			}
 		} else if logf != nil {
 			logf(fmt.Sprintf("dynoffload: -md stat failed (%v); draft VRAM under-charged", statErr))
 		}
