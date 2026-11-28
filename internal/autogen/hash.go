@@ -358,7 +358,11 @@ const hashCacheSuffix = ".modelhash"
 // spawn guard can trim an over-baked auto window instead of spilling layers.
 // v120: dense partial placements (-ngl <= block_count) no longer charge token_embd
 // and output.weight to VRAM (Metadata.IoWeightsGB): llama keeps both on the host.
-const genVersion = "v120"
+// v121: KV is sized per cache SLOT, not per stored layer (Metadata.KvSlots: a looped
+// inkling2_loop file holds 48 slots in 24 layers), a bool-array sliding_window_pattern
+// is honoured per layer, SWA caches charge window + ubatch cells, and DSpark/header-
+// detected dflash drafters pair as -md instead of being served alone.
+const genVersion = "v121"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

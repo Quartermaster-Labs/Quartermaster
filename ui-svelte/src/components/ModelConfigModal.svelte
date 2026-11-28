@@ -931,6 +931,16 @@
     "ngram-map-k4v",
   ]);
 
+  // draft-dflash runs every DFlash-family drafter (llama.cpp reads the variant
+  // from the file), so the chip names the one actually paired: a DSpark file
+  // otherwise shows up as a bare "draft-dflash" and reads as missing.
+  const DFLASH_NAMES: Record<string, string> = { dspark: "DSpark", dflash2: "DFlash2", lilicorr: "LiLiCorr" };
+  const draftName = $derived(config?.draftPath ? (config.draftPath.split(/[\\/]/).pop() ?? "") : "");
+  const draftVariantName = $derived(DFLASH_NAMES[config?.draftVariant ?? ""] ?? "DFlash");
+  function specLabel(b: string): string {
+    return b === "draft-dflash" && DFLASH_NAMES[config?.draftVariant ?? ""] ? `draft-dflash (${draftVariantName})` : b;
+  }
+
   function activeSpecs(s: string | undefined): string[] {
     const raw = (s ?? "").split("+").filter(Boolean);
     if (raw.length === 0) return genDefaultSpec(config).split("+");
@@ -1908,10 +1918,13 @@
             <Toggle size="sm" checked={auto} onchange={(on) => set(on ? "" : picked.length ? picked.join("+") : "none")} {disabled} /> Auto
           </label>
           {#if auto}
-            <span class="font-mono text-xs text-txtsecondary">{picked.length ? picked.join(" + ") : "none"}</span>
+            <span class="font-mono text-xs text-txtsecondary">{picked.length ? picked.map(specLabel).join(" + ") : "none"}</span>
+            {#if config?.isDflash && !picked.includes("draft-dflash")}
+              <span class="text-xs text-txtsecondary" use:tip={`Opt-in, never auto-picked: its own weights and KV grow against the budget over a long session. Turn Auto off and pick draft-dflash to use ${draftName || "it"}.`}>· {draftVariantName} drafter available</span>
+            {/if}
           {:else}
             {#each specBackends as b}
-              <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed={picked.includes(b)} disabled={disabled} onclick={() => set(specToggle(cur, b, !picked.includes(b)))}>{b}</button>
+              <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed={picked.includes(b)} disabled={disabled} onclick={() => set(specToggle(cur, b, !picked.includes(b)))} use:tip={b === "draft-dflash" && draftName ? `-md ${draftName}` : undefined}>{specLabel(b)}</button>
             {/each}
             {#if picked.length === 0}
               <span class="text-xs text-txtsecondary">none (speculation off)</span>
