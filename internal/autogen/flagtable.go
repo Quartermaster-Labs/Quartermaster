@@ -115,6 +115,7 @@ var llamaFlagTable = []FlagDef{
 	{Name: "--spec-default", Knob: "specDefault"},
 	{Name: "--spec-draft-n-max", Knob: "specDraftNMax", Value: true},
 	{Name: "--spec-draft-n-min", Knob: "specDraftNMin", Value: true},
+	{Name: "--spec-draft-n-ubatch", Knob: "specDraftNUbatch", Value: true},
 	{Name: "--spec-ngram-map-k4v-size-n", Knob: "specNgramSizeN", Value: true},
 	{Name: "--spec-ngram-map-k4v-size-m", Knob: "specNgramSizeM", Value: true},
 	{Name: "--spec-ngram-map-k4v-min-hits", Knob: "specNgramMinHits", Value: true},
