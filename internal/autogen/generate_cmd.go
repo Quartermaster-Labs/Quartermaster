@@ -432,15 +432,10 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 	// measured sweet spot on Qwen3.6-35B-A3B (own n-max sweep, 3/4/5/6): reasoning
 	// tg jumps ~15% at n=5 vs n=3/4 and ties n=6, while n=5 also edges out n=6 on
 	// creative tg — higher (6+, 12/15) over-drafts, accept rate falls faster than
-	// length rises, so the wasted GPU verify compute makes TG worse.
+	// length rises, so the wasted GPU verify compute makes TG worse. A DSpark
+	// drafter gets its own, shorter default (dsparkDraftNMax).
 	if isDraftSpec := specHas(spec, "draft-mtp") || specHas(spec, "draft-dflash"); isDraftSpec {
-		nmax := 2
-		if specHas(spec, "draft-dflash") {
-			nmax = 5
-		}
-		if ov != nil && ov.SpecDraftNMax > 0 {
-			nmax = ov.SpecDraftNMax
-		}
+		nmax := specDraftNMax(spec, row.DraftPath, ov)
 		lines = append(lines, fmt.Sprintf("--spec-draft-n-max %d", nmax))
 		// A separate draft file (MTP sidecar like Gemma-4, or any DFlash drafter —
 		// DFlash has no baked-in variant, it's always separate): baked-in MTP
@@ -471,6 +466,14 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		}
 		dKvK, dKvV := draftKvPair(ovDraftK, ovDraftV, kvK, kvV)
 		lines = append(lines, fmt.Sprintf("-ctkd %s -ctvd %s", dKvK, dKvV))
+		// A DFlash draft context otherwise inherits the target's -ub, and its
+		// ctx x ub attention masks were the biggest single piece of DSpark's
+		// footprint (dflashdraft.go). The sizer charges the same pick.
+		if row.DraftPath != "" && mdMatches {
+			if dub := autoDraftUb(s.ServerExe, spec, ub, parallel, nmax); dub > 0 {
+				lines = append(lines, fmt.Sprintf("%s %d", draftUbatchFlag, dub))
+			}
+		}
 	}
 	if specHas(spec, "ngram-map-k4v") && ov != nil {
 		if ov.SpecDefault {
@@ -812,6 +815,11 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 	// the slope the sizer solves ctx against (see mtpDraftSlopeFor).
 	sdKvK, sdKvV := draftKvPair(ov.KvKDraft, ov.KvVDraft, kvK, kvV)
 	prof.DraftSlopeGB = mtpDraftSlopeFor(meta, soloSpec, sdKvK, sdKvV, soloDraftGB)
+	// ...and so does a separate DFlash drafter's (dflashdraft.go).
+	soloDub := effectiveDraftUb(s.ServerExe, soloSpec, prof.DraftUb, soloUb, profileParallel(prof, ov), specDraftNMax(soloSpec, row.DraftPath, &ov))
+	dfSlope, dfConst := dflashDraftCost(soloSpec, row.DraftPath, soloDraftGB, sdKvK, sdKvV, soloDub)
+	prof.DraftSlopeGB += dfSlope
+	prof.Overhead += dfConst
 	// Multi-slot: every slot carries its own window over the one shared -c pool,
 	// so the sizer solves the per-slot ctx against N x the KV — same as emitModel.
 	// Sizing one slot here previewed a command that over-committed the pool.

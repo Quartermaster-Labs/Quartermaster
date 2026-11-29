@@ -1819,6 +1819,11 @@
           {#if estimate.ramExceeded}
             <p class="mt-1 font-mono text-[0.65rem] text-error">⚠ Estimated RAM exceeds the configured ceiling.</p>
           {/if}
+          {#if estimate.heldBackGB}
+            <p class="mt-1 font-mono text-[0.65rem] text-warning">
+              ⚠ Next launch holds back {estimate.heldBackGB.toFixed(1)} GB: this model's last load spilled into system RAM, so it is placed against {estimate.targetVramGB.toFixed(1)} GB{estimate.plannedVramGB ? ` instead of ${estimate.plannedVramGB.toFixed(1)} GB` : ""}{estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx ? ` and gets ${fmtCtx(estimate.ctx)} instead of ${fmtCtx(estimate.plannedCtx)}` : ""}. Clears once that much more VRAM is free, or on a restart.
+            </p>
+          {/if}
         {:else}
           <p class="font-mono text-xs text-txtsecondary">Estimating…</p>
         {/if}
@@ -1920,7 +1925,9 @@
           {#if auto}
             <span class="font-mono text-xs text-txtsecondary">{picked.length ? picked.map(specLabel).join(" + ") : "none"}</span>
             {#if config?.isDflash && !picked.includes("draft-dflash")}
-              <span class="text-xs text-txtsecondary" use:tip={`Opt-in, never auto-picked: its own weights and KV grow against the budget over a long session. Turn Auto off and pick draft-dflash to use ${draftName || "it"}.`}>· {draftVariantName} drafter available</span>
+              <!-- A button, not a tooltip-only hint: the tip was the one place that
+                   said "turn Auto off", and a tap never shows a tip on a phone. -->
+              <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed="false" {disabled} onclick={() => set(specToggle(picked.join("+") || "none", "draft-dflash", true))} use:tip={`${draftName || "The drafter"} is opt-in, never auto-picked: its own weights and KV grow against the budget over a long session. This turns Auto off and pins the chain to what Auto picks now, with draft-dflash in place of any MTP drafter.`}>Use {draftVariantName} drafter</button>
             {/if}
           {:else}
             {#each specBackends as b}
@@ -2696,7 +2703,11 @@
               {@render hint("Tokens the model can attend to. Auto = the size the autogen sizer picked to fit free VRAM (shown). Slider ranges 4k to the model's trained max, or 4x that with RoPE extension on.")}
               {@render knobBadge("ctx")}
               <span class="ml-auto font-mono {ctxOverNative ? 'text-warning' : 'text-txtmain'}">
-                {customKnobs("ctx")[0]?.value || (ctxAuto ? (autoCtx ? `auto · ${fmtCtx(autoCtx)}` : "auto") : fmtCtx(ctx))}
+                {#if !customKnobs("ctx")[0]?.value && ctxAuto && estimate?.heldBackGB && estimate.plannedCtx && estimate.ctx !== estimate.plannedCtx}
+                  <span class="text-warning" use:tip={`Configured ${fmtCtx(estimate.plannedCtx)}; launches at ${fmtCtx(estimate.ctx)} while ${estimate.heldBackGB.toFixed(1)} GB is held back after a demoted load`}>auto · {fmtCtx(estimate.ctx)}</span>
+                {:else}
+                  {customKnobs("ctx")[0]?.value || (ctxAuto ? (autoCtx ? `auto · ${fmtCtx(autoCtx)}` : "auto") : fmtCtx(ctx))}
+                {/if}
                 {#if ctxOverNative}<span class="text-xs"> · {(ctx / nativeCtx).toFixed(2)}x native</span>{/if}
               </span>
             </span>
@@ -2916,7 +2927,7 @@
             <label class="flex flex-col gap-1 text-sm">
               <span class="text-txtsecondary flex items-center gap-1">
                 Draft n-max
-                {@render hint(`--spec-draft-n-max. Max draft tokens proposed per step. Empty = ${effSpecs.includes("draft-dflash") ? "5 (draft-dflash)" : "2 (draft-mtp)"}.`)}
+                {@render hint(`--spec-draft-n-max. Max draft tokens proposed per step. Empty = ${effSpecs.includes("draft-dflash") ? (config?.draftVariant === "dspark" ? "2 (DSpark)" : "5 (draft-dflash)") : "2 (draft-mtp)"}.`)}
                 {@render knobBadge("specDraftNMax")}
               </span>
               <input type="number" min="0" step="1" bind:value={specDraftNMax} disabled={knobOwned("specDraftNMax")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder={effSpecs.includes("draft-dflash") ? "5" : "2"} />

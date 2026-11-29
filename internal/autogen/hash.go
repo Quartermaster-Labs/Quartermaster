@@ -362,7 +362,9 @@ const hashCacheSuffix = ".modelhash"
 // inkling2_loop file holds 48 slots in 24 layers), a bool-array sliding_window_pattern
 // is honoured per layer, SWA caches charge window + ubatch cells, and DSpark/header-
 // detected dflash drafters pair as -md instead of being served alone.
-const genVersion = "v121"
+// v124: a DSpark drafter (Metadata.DflashVariant) defaults --spec-draft-n-max 2,
+// not DFlash's 5 (dsparkDraftNMax: 5 was slower than no drafter on Inkling 2 Mini).
+const genVersion = "v124"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

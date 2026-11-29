@@ -594,6 +594,13 @@ func TestAutogen_knowsLlm(t *testing.T) {
 // general.architecture must come first for the arch-prefixed keys to match.
 func writeGgufKVs(t *testing.T, path string, kvs [][2]any) {
 	t.Helper()
+	writeGgufKVsTensors(t, path, kvs, nil)
+}
+
+// writeGgufKVsTensors is writeGgufKVs plus a tensor table (F32, offsets 0, no
+// payload, as writeGgufTensors lays down), for a header the tensor walk reads.
+func writeGgufKVsTensors(t *testing.T, path string, kvs [][2]any, tensors []ggufTensor) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +616,7 @@ func writeGgufKVs(t *testing.T, path string, kvs [][2]any) {
 	}
 	f.WriteString("GGUF")
 	binary.Write(f, le, uint32(3))
-	binary.Write(f, le, uint64(0))
+	binary.Write(f, le, uint64(len(tensors)))
 	binary.Write(f, le, uint64(len(kvs)))
 	for _, kv := range kvs {
 		str(kv[0].(string))
@@ -638,6 +645,13 @@ func writeGgufKVs(t *testing.T, path string, kvs [][2]any) {
 				}
 				binary.Write(f, le, b)
 			}
+		case []int:
+			binary.Write(f, le, uint32(9))
+			binary.Write(f, le, uint32(4))
+			binary.Write(f, le, uint64(len(v)))
+			for _, e := range v {
+				binary.Write(f, le, uint32(e))
+			}
 		case []string:
 			binary.Write(f, le, uint32(9))
 			binary.Write(f, le, uint32(8))
@@ -648,6 +662,15 @@ func writeGgufKVs(t *testing.T, path string, kvs [][2]any) {
 		default:
 			t.Fatalf("unsupported kv value %T", v)
 		}
+	}
+	for _, tn := range tensors {
+		str(tn.name)
+		binary.Write(f, le, uint32(len(tn.dims)))
+		for _, d := range tn.dims {
+			binary.Write(f, le, d)
+		}
+		binary.Write(f, le, uint32(0)) // F32
+		binary.Write(f, le, uint64(0))
 	}
 }
 

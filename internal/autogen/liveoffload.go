@@ -210,6 +210,13 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 			// name. Tag it with the kind the spec chain drafts with so the sizer's
 			// kind gate (matchedDraftSizeGB) keeps charging it.
 			in.DraftKind = specDraftKind(in.Spec)
+			// A DFlash drafter is priced from its own dims, at the draft ubatch
+			// this argv runs (the target's -ub when it names none).
+			in.DraftPath = md
+			in.DraftUb = atoiFlag(args, draftUbatchFlag)
+			if in.DraftUb <= 0 {
+				in.DraftUb = -1
+			}
 		} else if logf != nil {
 			logf(fmt.Sprintf("dynoffload: -md stat failed (%v); draft VRAM under-charged", statErr))
 		}
@@ -523,6 +530,41 @@ func trimCtxForPlacement(s Settings, meta Metadata, in EstimateInput, slots, bak
 		return lastCtx, last, true
 	}
 	return 0, EstimateResult{}, false
+}
+
+// EstimateUnderLiveCap previews what LiveOffloadPlan does to the plan for in
+// when the launch is placed against capGB instead of the configured budget (the
+// server's demotion penalty, internal/server/vramdemotion.go). Without it the
+// config editor shows the window the config was baked with while every launch
+// runs a smaller one, and nothing says why.
+//
+// Same steps as the guard: size the plan as configured, re-size that window
+// under the cap, and when that costs placement, trim the window first
+// (trimCtxForPlacement, floor lowered for an auto window). ctxAuto is the
+// guard's s.CtxAuto. The window is per slot here (the editor's in.Parallel
+// multiplies it), so the trim steps one 4096 block at a time.
+//
+// Returns the plan the launch would run, the plan as configured, and whether
+// the cap changed anything.
+func EstimateUnderLiveCap(s Settings, meta Metadata, in EstimateInput, capGB float64, ctxAuto bool) (EstimateResult, EstimateResult, bool, error) {
+	baked, err := EstimatePlan(s, meta, in)
+	if err != nil || capGB <= 0 || capGB >= baked.TargetVramGB {
+		return baked, baked, false, err
+	}
+	s.CtxAuto = ctxAuto
+	live := in
+	live.Ctx = baked.Ctx
+	live.TargetVramGB = capGB
+	res, err := EstimatePlan(s, meta, live)
+	if err != nil {
+		return baked, baked, false, err
+	}
+	if res.Ngl < baked.Ngl || res.NCpuMoe > baked.NCpuMoe {
+		if _, trimmed, ok := trimCtxForPlacement(s, meta, live, 1, baked.Ngl, baked.NCpuMoe); ok {
+			res = trimmed
+		}
+	}
+	return res, baked, true, nil
 }
 
 // rewriteCtx is rewriteOffload's twin for -c: copy, assign by index. The flag is

@@ -54,7 +54,10 @@ type profile struct {
 	Spec         string
 	ReasoningFmt string
 	Ub           int // physical batch size override (0 => default)
-	CpuOffload   int // >0 pins layers offloaded to CPU, overriding the sizer
+	// DraftUb is a pinned --spec-draft-n-ubatch (0 => the emitter's pick, see
+	// effectiveDraftUb).
+	DraftUb    int
+	CpuOffload int // >0 pins layers offloaded to CPU, overriding the sizer
 	// CpuOffloadSet distinguishes a pinned CpuOffload of 0 (every layer on GPU:
 	// `-ngl <blocks>` on a dense model) from "no pin". The field's zero value is
 	// otherwise indistinguishable from auto.
@@ -762,7 +765,15 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			pspec = prof.Spec
 		}
 		pdKvK, pdKvV := draftKvPair(override.KvKDraft, override.KvVDraft, ekvK, ekvV)
-		prof.DraftSlopeGB = mtpDraftSlopeFor(meta, pspec, pdKvK, pdKvV, matchedDraftSizeGB(pspec, row.DraftKind, row.DraftSizeGB))
+		pDraftGB := matchedDraftSizeGB(pspec, row.DraftKind, row.DraftSizeGB)
+		prof.DraftSlopeGB = mtpDraftSlopeFor(meta, pspec, pdKvK, pdKvV, pDraftGB)
+		// A separate DFlash drafter's KV, FA conversion buffer and masks all scale
+		// with the window too, at whatever ubatch its context runs (dflashdraft.go).
+		pUb := effectiveUb(meta, prof, ov, prof.Ctx, s.TargetVramGB)
+		pDub := effectiveDraftUb(s.ServerExe, pspec, prof.DraftUb, pUb, pSlots, specDraftNMax(pspec, row.DraftPath, ov))
+		dfSlope, dfConst := dflashDraftCost(pspec, row.DraftPath, pDraftGB, pdKvK, pdKvV, pDub)
+		prof.DraftSlopeGB += dfSlope
+		prof.Overhead += dfConst
 		if pSlots > 1 {
 			prof.DraftSlopeGB *= float64(pSlots)
 		}

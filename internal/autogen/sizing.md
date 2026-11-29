@@ -300,11 +300,36 @@ on these archs).
   oversubscription cliff mtp can't (mtp has no separate weights or KV). Still a legitimate
   opt-in for short-lived/fresh-context work.
 - `buildCmdLines` emits `-md`/`-ngld 99` and defaults `--spec-draft-n-max` to **5** for dflash
-  (n-max sweep: ~15% reasoning tg over n=3/4, ties n=6) vs **2** for MTP; `SpecDraftNMax`
-  overrides either.
+  (n-max sweep on Qwen3.6-35B-A3B: ~15% reasoning tg over n=3/4, ties n=6) vs **2** for MTP,
+  and **2** for a DSpark drafter (`dsparkDraftNMax`, keyed on `Metadata.DflashVariant`):
+  on Inkling 2 Mini n=2/3/4/5 measured 1.14x/1.09x/1.01x/0.94x decode vs no drafter,
+  because positions past the first are rarely accepted and each one is a verify token
+  through a 128-expert MoE. `SpecDraftNMax` overrides all of them.
 - **Never opt in on dense/CPU-bound models:** on Dense-27B it merely ties mtp on decode, costs
   1.43 GB resident, and the draft's own prefill craters pp by −55%.
 - Any separate draft file is charged via `draftOverheadGB` = real on-disk size + 0.1 GB pad.
+- A **separate DFlash drafter** (DFlash, DSpark) is ALSO priced from its own gguf dims
+  (`dflashdraft.go`: `dflashDraftCost`), because its draft context inherits
+  the target's `n_ctx` and `n_ubatch` and most of its cost grows with the window. Per cell of
+  the `-c` pool: its own iSWA KV (`GetKvCostModel` on the drafter), the FA path's f16 copy of
+  one layer's K and V when the cache is quantized (`n_kv x (k+v) x 2`, absent at f16), and
+  **6 B x draft-ub** of attention masks on the device, plus the same again in pinned host
+  memory (not charged, it is not VRAM). The slope joins `profile.DraftSlopeGB`; SWA windows
+  and activations are a constant. Fitted with llama-fit-params on Inkling 2 Mini at ub
+  256/512/1024 across two windows (device slope `4096 + 6 x ub`, host `6 x ub`, to the MiB)
+  and checked against a real load: Inkling + DSpark at 180k/ub 1024/q8_0 held 4.19 GB more
+  than Inkling alone, against 0.58 GB charged. The ~3.5 GB gap went to WDDM shared memory.
+  The constant also carries the **target-features buffer**: one `-b x n_embd` f32 device
+  buffer per `dflash.target_layers` entry (`Metadata.DflashTargetLayers`; 72 MiB for DSpark).
+  Verified with `-lv 10` on a real load (-c 114688, draft ub 256): 21375 MiB resident
+  against a 20.8 GB plan, the ~90 MiB gap being that buffer plus 18 MiB of target compute.
+- So `buildCmdLines` emits **`--spec-draft-n-ubatch 256`** for a DFlash chain when the
+  backend's `--help` advertises it (`autoDraftUb`, gated on `BackendFlags`; floor
+  `slots x max(n_max+1, 16)`, omitted when the target ub is already that small). At 180k it
+  spares 0.77 GiB of device masks and as much host. The injection pass walks target features
+  in draft-ub chunks, so this is a supported mode, not a hack. Sizing reads the same pick via
+  `effectiveDraftUb`; a custom `--spec-draft-n-ubatch` is a pin (`Pins.DraftUb`), and a
+  decoded argv without the flag sizes at its own `-ub` (`DraftUb: -1`).
 - A **baked-in MTP nextn layer** (no file) is charged in three parts: its own compute
   **graph** (`mtpDraftComputeGB`, = `computeGraphGB` at the same ub, since the draft
   context inherits `params_base` and so projects over the same vocabulary at the same
