@@ -367,7 +367,9 @@ const hashCacheSuffix = ".modelhash"
 // v125: a MiniMax-H3 DiT carrying endpoint_time_embedder (HyperFlow H3 Flash)
 // launches on its distilled schedule: --steps 6 --sampling-method euler
 // --sigmas hyperflow-h3-flash-6, instead of base H3's unpinned 20 steps.
-const genVersion = "v125"
+// v126: --stream-layers is emitted only when the sd-server binary advertises it;
+// builds that dropped it (streaming is now automatic) exit on the unknown flag.
+const genVersion = "v126"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

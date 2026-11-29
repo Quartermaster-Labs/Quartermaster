@@ -710,7 +710,19 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	// resident weights logged an ignore line and bought nothing, while reading in
 	// the launch args like a VRAM lever that was already pulled. An explicit "on"
 	// still forces it, as the escape hatch for a build that widens the rule.
+	//
+	// Both arms are gated on the binary advertising the flag. sd.cpp has since
+	// dropped it: segmented graphs stream offloaded weights against --max-vram
+	// on their own ("No opt-in streaming flag is required",
+	// docs/guides/performance.md), and a build without it (master-1106 and
+	// master-1154 both) rejects --stream-layers as an unknown argument and exits
+	// at startup. Emitting it there killed every offloaded video model before it
+	// served a request, while leaving it out loses nothing, because the
+	// streaming it asked for is now the default. An "on" is gated too: it cannot
+	// be forced into a binary that refuses to start with it.
+	streamOK := backendHasFlag(sdExe, "--stream-layers")
 	switch {
+	case !streamOK:
 	case ov != nil && ov.StreamLayers == "on":
 		lines = append(lines, "--stream-layers")
 	case vid.is() && offload && (ov == nil || ov.StreamLayers != "off"):
@@ -981,7 +993,7 @@ func extraImageCmdLines(s Settings, m ExtraImageModel) ComposedCmd {
 	if m.TemporalTiling == "on" {
 		lines = append(lines, "--temporal-tiling")
 	}
-	if m.StreamLayers == "on" {
+	if m.StreamLayers == "on" && backendHasFlag(imageExe(s, &Override{Backend: m.Backend}), "--stream-layers") {
 		lines = append(lines, "--stream-layers")
 	}
 	lines = append(lines, fmt.Sprintf("-t %d", threads))

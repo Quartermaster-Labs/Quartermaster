@@ -176,7 +176,7 @@ func TestImageCmdLines_UntouchedByVideo(t *testing.T) {
 // Wan is the family used here because it is the one whose VAE implements a tiled
 // decode: see TestTemporalTiling_GatedOnVaeSupport for the other half.
 func TestVideoVramLevers_DefaultOnForVideoOnly(t *testing.T) {
-	s := Settings{SdServerExe: "sd-server", TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
+	s := Settings{SdServerExe: fakeBackend(t, "--stream-layers"), TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
 		Encoders: EncoderSet{T5: "umt5.safetensors"}}
 	row := GgufRow{FullPath: `D:\models\wan2.2-t2v.gguf`, SizeGB: 20.0}
 	vid := videoInfo{Kind: VideoFamilyWan}
@@ -225,7 +225,7 @@ func TestVideoVramLevers_DefaultOnForVideoOnly(t *testing.T) {
 // The hand-declared path has no tensor scan, so it cannot tell a video model
 // from an image one: there the levers are explicit opt-in, not default-on.
 func TestExtraImageVramLevers_OptIn(t *testing.T) {
-	s := Settings{SdServerExe: "sd-server", TargetVramGB: 24, VramOverheadGB: 1, Threads: 4}
+	s := Settings{SdServerExe: fakeBackend(t, "--stream-layers"), TargetVramGB: 24, VramOverheadGB: 1, Threads: 4}
 
 	plain := extraImageCmdLines(s, ExtraImageModel{
 		Name: "h3-st", ModelPath: `D:\models\h3.safetensors`, ModelFlag: "--diffusion-model",
@@ -289,7 +289,7 @@ func TestTemporalTiling_GatedOnVaeSupport(t *testing.T) {
 // has already been pulled, so emitting it beside resident weights is how a clip
 // that OOMs looks like it was already doing everything it could.
 func TestStreamLayers_FollowsOffload(t *testing.T) {
-	s := Settings{SdServerExe: "sd-server", TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
+	s := Settings{SdServerExe: fakeBackend(t, "--stream-layers"), TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
 		Encoders: EncoderSet{T5: "umt5.safetensors"}}
 	vid := videoInfo{Kind: VideoFamilyWan}
 
@@ -349,5 +349,23 @@ func TestGraphBudget_PricesHeadroomNotTheCard(t *testing.T) {
 	// the answer, and the planner knows where the params actually landed.
 	if got := graphBudget(14.0, row, comp, nil, false); got != -1 {
 		t.Errorf("over budget: graphBudget = %v, want the -1 reserve form", got)
+	}
+}
+
+// A build that dropped --stream-layers refuses to start with it, so neither the
+// offload default nor an explicit "on" may emit it there.
+func TestStreamLayers_OmittedWhenBackendLacksIt(t *testing.T) {
+	s := Settings{SdServerExe: fakeBackend(t, "--offload-to-cpu", "--max-vram"), TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
+		Encoders: EncoderSet{T5: "umt5.safetensors"}}
+	vid := videoInfo{Kind: VideoFamilyWan}
+	big := GgufRow{FullPath: `D:\models\wan-big.gguf`, SizeGB: 28}
+	for _, ov := range []*Override{{}, {StreamLayers: "on"}} {
+		j := strings.Join(mustLines(imageCmdLines(s, big, ov, "", "wan", 0, vid)), " ")
+		if !strings.Contains(j, "--offload-to-cpu") {
+			t.Fatalf("fixture must offload: %s", j)
+		}
+		if strings.Contains(j, "--stream-layers") {
+			t.Errorf("streamLayers=%q: backend lacks the flag, it must not be emitted: %s", ov.StreamLayers, j)
+		}
 	}
 }
