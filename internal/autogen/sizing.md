@@ -300,8 +300,11 @@ on these archs).
   oversubscription cliff mtp can't (mtp has no separate weights or KV). Still a legitimate
   opt-in for short-lived/fresh-context work.
 - `buildCmdLines` emits `-md`/`-ngld 99` and defaults `--spec-draft-n-max` to **5** for dflash
-  (n-max sweep: ~15% reasoning tg over n=3/4, ties n=6) vs **2** for MTP; `SpecDraftNMax`
-  overrides either.
+  (n-max sweep on Qwen3.6-35B-A3B: ~15% reasoning tg over n=3/4, ties n=6) vs **2** for MTP,
+  and **2** for a DSpark drafter (`dsparkDraftNMax`, keyed on `Metadata.DflashVariant`):
+  on Inkling 2 Mini n=2/3/4/5 measured 1.14x/1.09x/1.01x/0.94x decode vs no drafter,
+  because positions past the first are rarely accepted and each one is a verify token
+  through a 128-expert MoE. `SpecDraftNMax` overrides all of them.
 - **Never opt in on dense/CPU-bound models:** on Dense-27B it merely ties mtp on decode, costs
   1.43 GB resident, and the draft's own prefill craters pp by −55%.
 - Any separate draft file is charged via `draftOverheadGB` = real on-disk size + 0.1 GB pad.

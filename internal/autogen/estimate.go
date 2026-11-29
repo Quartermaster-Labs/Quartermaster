@@ -196,7 +196,7 @@ func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	// A separate DFlash drafter: its ctx-scaled part joins the slope the sizer
 	// solves against (and is split back out into DraftGB below), its fixed part
 	// is reported under Draft with the graph above.
-	dub := effectiveDraftUb(s.ServerExe, spec, in.DraftUb, computeUb, slots, specDraftNMax(spec, nil))
+	dub := effectiveDraftUb(s.ServerExe, spec, in.DraftUb, computeUb, slots, specDraftNMax(spec, in.DraftPath, nil))
 	dfSlope, dfConst := dflashDraftCost(spec, in.DraftPath, draftGB, dKvK, dKvV, dub)
 	draftSlopeGB += dfSlope * float64(slots)
 	prof.DraftSlopeGB = draftSlopeGB

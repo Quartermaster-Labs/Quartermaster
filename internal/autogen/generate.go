@@ -770,7 +770,7 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		// A separate DFlash drafter's KV, FA conversion buffer and masks all scale
 		// with the window too, at whatever ubatch its context runs (dflashdraft.go).
 		pUb := effectiveUb(meta, prof, ov, prof.Ctx, s.TargetVramGB)
-		pDub := effectiveDraftUb(s.ServerExe, pspec, prof.DraftUb, pUb, pSlots, specDraftNMax(pspec, ov))
+		pDub := effectiveDraftUb(s.ServerExe, pspec, prof.DraftUb, pUb, pSlots, specDraftNMax(pspec, row.DraftPath, ov))
 		dfSlope, dfConst := dflashDraftCost(pspec, row.DraftPath, pDraftGB, pdKvK, pdKvV, pDub)
 		prof.DraftSlopeGB += dfSlope
 		prof.Overhead += dfConst

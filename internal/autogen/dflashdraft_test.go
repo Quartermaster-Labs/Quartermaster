@@ -9,23 +9,60 @@ import (
 
 // writeDSparkGguf lays down a header-only gguf with Inkling 2 Mini's DSpark
 // drafter dims: 3 layers, one full-attention (pattern [swa, full, swa]), 8 KV
-// heads of 128, a 1025-token window.
+// heads of 128, a 1025-token window. The markov_w1 tensor is what marks the
+// variant DSpark, as in the real file.
 func writeDSparkGguf(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "dspark-Inkling-2-Mini-Q8_0.gguf")
-	writeGgufKVs(t, p, [][2]any{
-		{"general.architecture", "dflash"},
-		{"dflash.block_count", 3},
-		{"dflash.embedding_length", 2304},
-		{"dflash.attention.head_count", 24},
-		{"dflash.attention.head_count_kv", 8},
-		{"dflash.attention.key_length", 128},
-		{"dflash.attention.value_length", 128},
-		{"dflash.attention.sliding_window", 1025},
-		{"dflash.attention.sliding_window_pattern", []bool{true, false, true}},
-		{"dflash.target_layers", []int{5, 23, 41, 48}},
-	})
+	writeGgufKVsTensors(t, p, dsparkKVs, []ggufTensor{{"markov_w1.weight", []uint64{2304, 64}}})
 	return p
+}
+
+// writePlainDflashGguf is the same header without the markov tensor, so it
+// reads as a plain DFlash drafter.
+func writePlainDflashGguf(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "Inkling-2-Mini-DFlash-Q8_0.gguf")
+	writeGgufKVs(t, p, dsparkKVs)
+	return p
+}
+
+var dsparkKVs = [][2]any{
+	{"general.architecture", "dflash"},
+	{"dflash.block_count", 3},
+	{"dflash.embedding_length", 2304},
+	{"dflash.attention.head_count", 24},
+	{"dflash.attention.head_count_kv", 8},
+	{"dflash.attention.key_length", 128},
+	{"dflash.attention.value_length", 128},
+	{"dflash.attention.sliding_window", 1025},
+	{"dflash.attention.sliding_window_pattern", []bool{true, false, true}},
+	{"dflash.target_layers", []int{5, 23, 41, 48}},
+}
+
+// A DSpark drafter defaults to dsparkDraftNMax, other DFlash drafters keep 5,
+// and a pinned n-max wins over both.
+func TestSpecDraftNMax_DSparkDefault(t *testing.T) {
+	dspark, plain := writeDSparkGguf(t), writePlainDflashGguf(t)
+	if v := dflashVariant(dspark); v != "dspark" {
+		t.Fatalf("fixture variant %q, want dspark", v)
+	}
+	cases := []struct {
+		name, spec, path string
+		ov               *Override
+		want             int
+	}{
+		{"dspark", "ngram-mod+draft-dflash", dspark, nil, dsparkDraftNMax},
+		{"plain dflash", "draft-dflash", plain, nil, 5},
+		{"no drafter file", "draft-dflash", "", nil, 5},
+		{"pinned", "draft-dflash", dspark, &Override{SpecDraftNMax: 4}, 4},
+		{"mtp", "draft-mtp", dspark, nil, 2},
+	}
+	for _, c := range cases {
+		if got := specDraftNMax(c.spec, c.path, c.ov); got != c.want {
+			t.Errorf("%s: n-max %d, want %d", c.name, got, c.want)
+		}
+	}
 }
 
 // The per-cell slope is the drafter's one full-attention layer of KV, the FA
@@ -178,6 +215,9 @@ func TestRenderSoloCmd_DflashDraftUbatch(t *testing.T) {
 	cmd, ctxWith := render(fakeBackend(t, draftUbatchFlag))
 	if !strings.Contains(cmd, draftUbatchFlag+" 256") {
 		t.Fatalf("no draft ubatch emitted: %s", cmd)
+	}
+	if !strings.Contains(cmd, "--spec-draft-n-max 2") {
+		t.Errorf("DSpark drafter not given its n-max: %s", cmd)
 	}
 	cmd, ctxWithout := render(fakeBackend(t))
 	if strings.Contains(cmd, draftUbatchFlag) {
