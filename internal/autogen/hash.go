@@ -369,7 +369,10 @@ const hashCacheSuffix = ".modelhash"
 // --sigmas hyperflow-h3-flash-6, instead of base H3's unpinned 20 steps.
 // v126: --stream-layers is emitted only when the sd-server binary advertises it;
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
-const genVersion = "v126"
+// v127: a ROCm sd-server that advertises --conv-direct launches with
+// auto,vae=off (its unchecked direct-conv VAE kernel renders a 16 px grid).
+// Numbered past the unmerged v125/v126 branches so no two builds share one.
+const genVersion = "v127"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
