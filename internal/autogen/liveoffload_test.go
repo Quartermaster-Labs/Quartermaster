@@ -326,3 +326,63 @@ func TestLiveOffload_PlacedAtBakedPricesTheLaunch(t *testing.T) {
 		t.Errorf("baked -ngl 24 moved %.2fGB total, want ~%.2fGB (same model, only placement differs)", sum, want)
 	}
 }
+
+// The config editor previews the launch the demotion penalty produces: an auto
+// window is trimmed to fit the cap while the placement stays whole, a pinned one
+// keeps its 60% floor, and a cap at or above the budget changes nothing.
+func TestEstimateUnderLiveCap(t *testing.T) {
+	meta := Metadata{
+		Architecture: "llama", BlockCount: 32,
+		HeadCountKv: 8, KeyLength: 128, ValueLength: 128,
+		ContextLength: 131072, EmbeddingLength: 4096,
+		FileSizeGB: 12,
+	}
+	s := Settings{
+		TargetVramGB: 30, VramOverheadGB: 0.5, MaxRamGB: 64,
+		DenseCtxLadder: []int{131072, 65536, 32768}, DenseMinCtx: 8192,
+	}
+	auto := EstimateInput{KvK: "q8_0", KvV: "q8_0"}
+
+	live, baked, capped, err := EstimateUnderLiveCap(s, meta, auto, 30, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capped || live != baked {
+		t.Fatalf("cap at the budget must change nothing (capped=%v)", capped)
+	}
+	if baked.Ctx != 131072 || baked.Ngl < int(meta.BlockCount) {
+		t.Fatalf("setup: want the full 131072 window whole on GPU, got ctx=%d ngl=%d", baked.Ctx, baked.Ngl)
+	}
+
+	at40k := auto
+	at40k.Ctx = 40960
+	fit40k, err := EstimatePlan(s, meta, at40k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capGB := fit40k.EstVramGB + 0.05
+	live, baked, capped, err = EstimateUnderLiveCap(s, meta, auto, capGB, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !capped || baked.Ctx != 131072 {
+		t.Fatalf("capped=%v planned ctx=%d, want true and 131072", capped, baked.Ctx)
+	}
+	if live.Ctx < 40960 || live.Ctx >= baked.Ctx || live.Ngl < baked.Ngl {
+		t.Fatalf("auto under %.2fGB: ctx=%d ngl=%d, want a trimmed window >= 40960 with ngl %d", capGB, live.Ctx, live.Ngl, baked.Ngl)
+	}
+	if live.EstVramGB > capGB+1e-9 || live.TargetVramGB != capGB {
+		t.Fatalf("auto under %.2fGB: est %.2f against target %.2f", capGB, live.EstVramGB, live.TargetVramGB)
+	}
+
+	// A window the user chose is not trimmed below 60%: the cap spills layers.
+	pinned := auto
+	pinned.Ctx = 131072
+	live, _, capped, err = EstimateUnderLiveCap(s, meta, pinned, capGB, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !capped || live.Ctx != 131072 || live.Ngl >= baked.Ngl {
+		t.Fatalf("pinned under %.2fGB: ctx=%d ngl=%d, want 131072 with a spilled layer", capGB, live.Ctx, live.Ngl)
+	}
+}

@@ -927,6 +927,12 @@ export interface PlanEstimate {
   overheadGB: number;
   ramExceeded: boolean;
   isMoE: boolean;
+  /** Set when this model's last load was demoted into system memory: the next
+   * spawn is placed against this much less VRAM, and the plan above is the
+   * capped launch. plannedCtx / plannedVramGB are the plan as configured. */
+  heldBackGB?: number;
+  plannedCtx?: number;
+  plannedVramGB?: number;
 }
 
 export interface EstimateParams {

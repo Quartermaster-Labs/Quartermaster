@@ -107,7 +107,38 @@ func TestDemotion_ArmTakeOnce(t *testing.T) {
 func TestDemotion_NilSafe(t *testing.T) {
 	var d *demotionTracker
 	d.planned("m", 1, 0, 1)
+	if gb, _ := d.heldBack("m", 1, true); gb != 0 {
+		t.Error("nil tracker must hold nothing back")
+	}
 	if d.penaltyGB("m", 1) != 0 || d.liveMB("m") != 0 || d.stopped("m") {
 		t.Error("nil tracker must read as empty")
+	}
+}
+
+// heldBack is what the config editor previews: the same answer penaltyGB gives
+// the next spawn, without retiring the penalty as a side effect of a GET.
+func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
+	d := newDemotionTracker()
+	const m = "inkling"
+	if gb, _ := d.heldBack(m, 21.9, true); gb != 0 {
+		t.Fatalf("no demotion yet, held back %.2f", gb)
+	}
+	d.planned(m, 21.5, 0, 21.8)
+	d.measured(m, 2765)
+	gb, at := d.heldBack(m, 21.9, true)
+	if gb < 2.69 || gb > 2.71 || at != 21.8 {
+		t.Fatalf("heldBack = (%.2f, %.1f), want (2.70, 21.8)", gb, at)
+	}
+	// A reading that would retire it reports nothing, but leaves it in place
+	// for penaltyGB to retire at the real spawn.
+	if gb, _ := d.heldBack(m, 24.6, true); gb != 0 {
+		t.Errorf("a retiring reading must preview no hold-back, got %.2f", gb)
+	}
+	if gb, _ := d.heldBack(m, 21.9, true); gb == 0 {
+		t.Error("heldBack retired the penalty")
+	}
+	// No telemetry: the penalty cannot be judged retired, so it still applies.
+	if gb, _ := d.heldBack(m, 0, false); gb == 0 {
+		t.Error("no free reading must not hide the penalty")
 	}
 }
