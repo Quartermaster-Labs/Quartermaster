@@ -82,3 +82,13 @@ client's 500 body, same as the existing hints.
 **Voices path rewrite is engine-specific.** The proxy `Director` maps `/v1/audio/voices[/{name}]` → `/v1/voices[/{name}]` for qwentts.cpp, whose tts-server hosts voices there. `rewritesVoicesPath(args)` suppresses it when argv carries `--model-path` (mmwillet/TTS.cpp) — that engine ships a binary with the *same name* but serves `/v1/audio/voices` itself, so the rewrite 404s and the Speech tab silently shows only the default speaker. The model flag is the only discriminator; the exe name is not.
 
 **Spawn-time argv rewrite (`SetSpawnArgs`).** `doStart` rewrites the argv after `SanitizedCommand()` and before exec via the optional `spawnArgs` hook (atomic, mirrors `SetPreStop`/`SetPostStart`; fanned out per-model by `baseRouter.SetSpawnArgs`). A returned error **aborts the start** (→ `startResult{err}` → `StateStopped`, refused not crashed). The live consumer is `server.WireDynamicOffload` → `autogen.LiveOffloadArgs`, which recomputes `-ngl`/`--n-cpu-moe` from free VRAM so a stale baked plan can't OOM (see `internal/autogen/CLAUDE.md`). This is the realized form of the old "resolve `${NGL}/${NCPUMOE}` at spawn" goal — done by editing the concrete flags, not macros (config rejects unresolved `${...}` at load). Context size is still baked per-profile.
+
+**The proxy strips Origin and Referer** (`stripBrowserOrigin`, called from the
+`Director`). autogen launches every llama-server with `--cors-origins localhost`,
+and the reverse proxy used to forward the browser's headers, so a dashboard
+opened from another device (phone over Tailscale) sent `Origin: http://100.x...`
+and got a 403 "Cross-origin request not allowed". Worse, the 403 landed AFTER the
+slot cache had already saved the live chat and restored the request's
+conversation, so every rejected request still cost a multi-GB swap. The
+upstream only ever talks to quartermaster, which does its own auth, so the
+headers carry nothing it needs; the lockdown on the upstream port is unchanged.

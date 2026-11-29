@@ -44,7 +44,10 @@ func cmdPath(p string) string {
 //
 // Nothing in a browser is supposed to reach an upstream directly: the UI and
 // every API client go through quartermaster's own listener, which proxies
-// server-side and has no Origin to speak of. So the lockdown costs nothing.
+// server-side. The proxy strips the browser's Origin and Referer on the way
+// up (internal/process stripBrowserOrigin): forwarded as-is, a UI opened from
+// another device (a phone over Tailscale) got a 403 from this very flag. With
+// that, the lockdown costs nothing.
 // 'localhost' is llama-server's special value for "reflect the Origin only if it
 // is localhost". Emitted early, so a user's extraArgs can still override it.
 const corsOriginsFlag = "--cors-origins localhost"
