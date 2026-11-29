@@ -494,7 +494,7 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			}
 			out, est, err := autogen.LiveOffloadPlan(sv, args, placeFree, freeOK, logf)
 			if err == nil {
-				s.demotion.planned(modelID, est.VramGB, est.RamGB, free)
+				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free)
 			}
 			return out, err
 		}

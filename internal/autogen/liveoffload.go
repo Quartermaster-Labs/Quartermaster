@@ -32,11 +32,13 @@ func LiveOffloadArgs(s Settings, args []string, freeGB float64, freeOK bool, log
 }
 
 // PlacedEstimate is the footprint a launched argv was placed against: VramGB on
-// the card, RamGB deliberately left in host memory (CPU layers, CPU experts).
-// The zero value means no llama.cpp placement ran.
+// the card, RamGB deliberately left in host memory (CPU layers, CPU experts),
+// PinnedGB the host memory llama.cpp pins on top of that on any placement
+// (PinnedHostGB). The zero value means no llama.cpp placement ran.
 type PlacedEstimate struct {
-	VramGB float64
-	RamGB  float64
+	VramGB   float64
+	RamGB    float64
+	PinnedGB float64
 }
 
 func placedOf(res EstimateResult) PlacedEstimate {
@@ -290,7 +292,9 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 			logf(fmt.Sprintf("dynoffload: free=%.1fGB est=%.1fGB -> baked plan kept (-ngl %d --n-cpu-moe %d)",
 				freeGB, res.EstVramGB, bakedNgl, bakedNcpu))
 		}
-		return retuneTensorSplit(s, args, res.FixedGB, logf), placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu), nil
+		placed := placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu)
+		placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl)
+		return retuneTensorSplit(s, args, res.FixedGB, logf), placed, nil
 	}
 
 	out := retuneTensorSplit(s, rewriteOffload(args, nglIdx, ncIdx, res.Ngl, res.NCpuMoe), res.FixedGB, logf)
@@ -298,7 +302,9 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 		logf(fmt.Sprintf("dynoffload: free=%.1fGB -> -ngl %d->%d --n-cpu-moe %d->%d (est %.1fGB)",
 			freeGB, bakedNgl, res.Ngl, bakedNcpu, res.NCpuMoe, res.EstVramGB))
 	}
-	return out, placedOf(res), nil
+	placed := placedOf(res)
+	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, res.Ngl)
+	return out, placed, nil
 }
 
 // retuneTensorSplit rewrites a baked --tensor-split (and its --main-gpu) from

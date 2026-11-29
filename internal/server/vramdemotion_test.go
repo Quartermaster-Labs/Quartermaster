@@ -1,6 +1,10 @@
 package server
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/autogen"
+)
 
 // The two loads measured on 2026-11-19 (27B, est 19.52 GB): the demoted one and
 // the healthy one after a reboot, plus the over-estimate case that must not
@@ -37,11 +41,54 @@ func TestDemotion_DemotedMB(t *testing.T) {
 	}
 }
 
+// Every load the check flagged on an RX 7900 XTX between 2026-11-23 and 11-28,
+// plus the healthy Inkling at 208k that passed by 62 MB. All were whole-model
+// placements (-ngl 99, nothing in host by plan). Only the Inkling at 192k was a
+// real spill (prefill measured slow); the rest benchmarked at full speed, and
+// their shared usage is token_embd plus the host-side attention masks.
+func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
+	const gib = 1024.0
+	inkling := autogen.Metadata{BlockCount: 24, TokenEmbdGB: 469 / gib}
+	gsq := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 388 / gib}
+	swift := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 644 / gib}
+	cases := []struct {
+		name     string
+		meta     autogen.Metadata
+		ctx, ub  int
+		est      float64
+		ded, sh  int
+		reported bool
+	}{
+		{"inkling 192k: real spill", inkling, 192512, 1024, 20.6, 18332, 3906, true},
+		{"inkling 64k", inkling, 65536, 1024, 18.6, 17156, 982, false},
+		{"inkling 208k", inkling, 212992, 1024, 21.0, 21054, 1846, false},
+		{"swift 128k", swift, 131072, 512, 21.9, 21581, 1314, false},
+		{"swift 100k", swift, 102400, 512, 20.9, 20287, 1230, false},
+		{"gsq 112k", gsq, 114688, 512, 18.2, 17762, 1003, false},
+		{"gsq 112k again", gsq, 114688, 512, 18.2, 17948, 1004, false},
+		{"gsq 108k", gsq, 110592, 512, 18.1, 18024, 992, false},
+		{"gsq 104k", gsq, 106496, 512, 18.0, 17392, 980, false},
+		{"gsq 92k", gsq, 94208, 512, 17.5, 17246, 810, false},
+	}
+	for _, c := range cases {
+		host := autogen.PinnedHostGB(c.meta, c.ctx, c.ub, 99)
+		got := demotedMB(c.est, host, c.ded, c.sh)
+		if (got >= demotionFloorMB) != c.reported {
+			t.Errorf("%s: demotedMB = %d (pinned %.2f GB), reported = %v, want %v", c.name, got, host, got >= demotionFloorMB, c.reported)
+		}
+	}
+	// The spill is still sized near what it was, so the next load holds back
+	// enough: 2762 MB short, ~1.8 GB past the pinned share.
+	if got := demotedMB(20.6, autogen.PinnedHostGB(inkling, 192512, 1024, 99), 18332, 3906); got < 1700 {
+		t.Errorf("real spill sized %d MB, want >= 1700", got)
+	}
+}
+
 func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	d := newDemotionTracker()
 	const m = "qwen"
 
-	d.planned(m, 19.5, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6)
 	if d.measured(m, 0) {
 		t.Error("a clean first load changed nothing visible, want changed=false")
 	}
@@ -49,7 +96,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 		t.Fatalf("clean load left penalty %.2f, want 0", p)
 	}
 
-	d.planned(m, 19.5, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6)
 	if !d.measured(m, 1024) {
 		t.Error("a demotion must report a visible change")
 	}
@@ -61,7 +108,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	}
 
 	// The held-back reload demoted again: hold back more, not the same.
-	d.planned(m, 18.5, 0, 20.6)
+	d.planned(m, 18.5, 0, 0, 20.6)
 	d.measured(m, 512)
 	if p := d.penaltyGB(m, 20.6); p != 1.5 {
 		t.Fatalf("penalty after a second demotion = %.2f, want 1.5", p)
@@ -106,7 +153,7 @@ func TestDemotion_ArmTakeOnce(t *testing.T) {
 // Every reader used outside WireDynamicOffload must cope with no tracker.
 func TestDemotion_NilSafe(t *testing.T) {
 	var d *demotionTracker
-	d.planned("m", 1, 0, 1)
+	d.planned("m", 1, 0, 0, 1)
 	if gb, _ := d.heldBack("m", 1, true); gb != 0 {
 		t.Error("nil tracker must hold nothing back")
 	}
@@ -123,7 +170,7 @@ func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
 	if gb, _ := d.heldBack(m, 21.9, true); gb != 0 {
 		t.Fatalf("no demotion yet, held back %.2f", gb)
 	}
-	d.planned(m, 21.5, 0, 21.8)
+	d.planned(m, 21.5, 0, 0, 21.8)
 	d.measured(m, 2765)
 	gb, at := d.heldBack(m, 21.9, true)
 	if gb < 2.69 || gb > 2.71 || at != 21.8 {
