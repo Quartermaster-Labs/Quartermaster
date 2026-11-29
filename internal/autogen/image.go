@@ -676,8 +676,10 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	//
 	// Image models are left on the default: 256x256 tiles are what the rest of
 	// sd.cpp's VAE handling is tuned around, and nothing there is failing.
+	//
+	// The halves are LTX's number, not every family's: see videoVaeRelativeTile.
 	if vid.is() && (ov == nil || ov.VaeTiling != "off") {
-		lines = append(lines, "--vae-relative-tile-size 0.5x0.5")
+		lines = append(lines, "--vae-relative-tile-size "+videoVaeRelativeTile(vid.Kind))
 	}
 	// Video-only VRAM levers. --vae-tiling above chunks the decode spatially; a
 	// clip's decode also grows along TIME with --video-frames and only

@@ -369,7 +369,9 @@ const hashCacheSuffix = ".modelhash"
 // --sigmas hyperflow-h3-flash-6, instead of base H3's unpinned 20 steps.
 // v126: --stream-layers is emitted only when the sd-server binary advertises it;
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
-const genVersion = "v126"
+// v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
+// at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
+const genVersion = "v128"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
