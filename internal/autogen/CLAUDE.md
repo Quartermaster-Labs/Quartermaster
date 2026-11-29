@@ -101,7 +101,9 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
   the requests that actually carry an image. The `-vision` twin is the id that pays VRAM for it
   (`MmprojGB` charged to `Overhead`), which is what it exists for. `LiveOffloadArgs` and the
   editor preview (`configapi_estimate.go`) both skip the `MmprojGB` charge when the argv
-  carries the flag, so all three price the same launch. Two pins, two audiences:
+  carries the flag, so all three price the same launch. The editor also sends its UNSAVED pick as `mmproj=gpu|ram|none`
+  (`mmprojOnGPU`), which outranks the saved argv so the bar moves on the toggle; custom text
+  carrying `--no-mmproj-offload` outranks both, as at spawn. Two pins, two audiences:
   `Override.Mmproj` (the "Image projector" dropdown on the model config modal's Default tab,
   shown only when a projector resolves at all) places it on the non-twin profiles — `gpu` buys
   VRAM residency there too, `none` opts the whole model out of vision including the twin.

@@ -965,6 +965,9 @@ export interface EstimateParams {
    * other params (a pinned -c wins over ctx), so the panel shows the launch the
    * text describes instead of the one the sizer would have picked alone. */
   custom?: string;
+  /** Projector placement the form holds: "gpu" charges its VRAM, "ram"/"none"
+   * charge nothing. Undefined reads it off the saved cmd. */
+  mmproj?: string;
 }
 
 // One token of a rendered launch command, with the provenance the editor needs
@@ -1048,6 +1051,7 @@ export async function estimatePlan(
   if (p.ropeScaling) q.set("ropeScaling", p.ropeScaling);
   if (p.actual) q.set("actual", "true");
   if (p.custom?.trim()) q.set("custom", p.custom);
+  if (p.mmproj) q.set("mmproj", p.mmproj);
   const response = await fetch(
     `/api/models/${encodeURIComponent(model)}/estimate?${q.toString()}`,
   );
