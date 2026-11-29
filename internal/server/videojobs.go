@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quartermaster-labs/quartermaster/internal/process"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -345,6 +346,13 @@ func (s *Server) handleVideoJobCancel(w http.ResponseWriter, r *http.Request) {
 // dispatchToModel forwards r to the model that owns job, bypassing the
 // body/query model extraction the ordinary routes rely on (a job path names no
 // model). Mirrors handleUpstream's pin-and-switch.
+//
+// A local job is only forwarded while its model is Ready. The local router loads
+// a model on demand, so a poll for a job whose process was force-unloaded would
+// otherwise SPAWN a fresh sd-server (minutes of weights for a 14B video model)
+// only to be told the job does not exist, and that process would then sit idle
+// until its TTL. A job lives in exactly one process: once that process is not
+// Ready, the job is gone, and the 503 here is what tells the watcher so.
 func (s *Server) dispatchToModel(w http.ResponseWriter, r *http.Request, job *videoJob) {
 	*r = *r.WithContext(shared.SetContext(r.Context(), shared.ReqContextData{
 		Model:    job.model,
@@ -353,6 +361,10 @@ func (s *Server) dispatchToModel(w http.ResponseWriter, r *http.Request, job *vi
 	}))
 	switch {
 	case s.local.Handles(job.modelID):
+		if s.local.RunningModels()[job.modelID] != process.StateReady {
+			writeVideoJobError(w, http.StatusServiceUnavailable, "model "+job.modelID+" is not running")
+			return
+		}
 		s.local.ServeHTTP(w, r)
 	case s.peer.Handles(job.modelID):
 		s.peer.ServeHTTP(w, r)
