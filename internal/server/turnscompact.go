@@ -36,7 +36,9 @@ import (
 //   - nothing is persisted. The client owns summary + compactedCount.
 
 // POST /api/chats/compact: the body is a turnStart whose messages end with the
-// summary instruction. Synchronous: answers with the upstream completion.
+// instruction. Synchronous: answers with the upstream completion. The chat
+// title is asked through here too (ui-svelte titleInPlace), for the same reason:
+// as a fresh request it evicted the chat on a single-slot model.
 func (s *Server) handleTurnCompact(w http.ResponseWriter, r *http.Request) {
 	tm, user := s.turnAuth(w, r)
 	if tm == nil {

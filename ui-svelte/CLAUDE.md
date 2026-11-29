@@ -286,7 +286,8 @@ message naming where the kept tail begins. The server keys it to the chat's own
 no tools, no conversation id) was a different conversation to the slot cache: it evicted the chat
 it was summarizing, a multi-GB snapshot save on a hybrid model. It survives only as the fallback
 when the in-place call fails. A user message, not a system one: Qwen templates reject a system
-message anywhere but first.
+message anywhere but first. The chat title is asked the same way (`liveTurn` + `titleInPlace`),
+and the date line is frozen per chat: see [`playground-chat.md`](playground-chat.md).
 
 The summary call runs with `enable_thinking: false` and strips any `<think>` block anyway: with
 reasoning on, the model can spend the whole `max_tokens` budget thinking and return an empty

@@ -146,6 +146,16 @@ duplicate.
 
 ## Gotchas
 
+- **A swap is paid before upstream answers, so a rejected request still costs one.** `onSwitch`
+  saves the resident chat and restores the request's conversation before forwarding; if upstream
+  then refuses the request (a 403, a bad body) the swap was pure waste, and the next turn swaps
+  back. Seen 2026-11: llama-server's `--cors-origins localhost` 403'd every browser-direct request
+  from a phone (the proxy forwarded its Origin, now stripped in `internal/process`), and the chat
+  title was such a request, retried after every turn. Side asks about a chat (summary, title) go
+  through `/api/chats/compact` under the chat's own conversation id for this reason
+  (`turnscompact.go`). A per-chat value re-rendered near the top of the prompt (the playground's
+  date line, now frozen per chat) voids reuse the same way, without any swap at all.
+
 - **We mutate the forwarded prompt (timestamp normalization).** `sessionAnchor` strips time-of-day
   from ISO datetimes in the **system prompt** (`normalizeTimestamps`/`isoTimeOfDay`) and rewrites
   the re-attached body, so upstream sees the date-only form. Otherwise an agent stamping the wall

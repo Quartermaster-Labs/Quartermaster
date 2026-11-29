@@ -449,19 +449,33 @@ export interface ChatMessage {
   // so the KV prefix holds, through forModel(). Cleared when the message is edited.
   digest?: string;
   digestInfo?: { parts: number; tokens: number; task?: string };
+  // On a user message: "the date is now ..." when this turn ran on a later
+  // calendar day than the chat's frozen date line (chatHelpers dateChangeNote).
+  // Stored with the message so every later request sends the same bytes, and
+  // put in front of the text by forModel(); never shown in the bubble.
+  dateNote?: string;
 }
 
 /**
  * The message as the model should see it: a digested message's notes in place
  * of its original text, with any images kept after them (the shape the server
- * built, turnsdigest.go joinContent). The display copy is left untouched; the
- * digest fields themselves are not sent.
+ * built, turnsdigest.go joinContent), and a date-change note in front. The
+ * display copy is left untouched; the digest and note fields are not sent.
  */
 export function forModel(m: ChatMessage): ChatMessage {
-  const { digest, digestInfo: _info, ...rest } = m;
-  if (typeof digest !== "string") return m;
-  const media = typeof m.content === "string" ? [] : m.content.filter((p) => p.type !== "text");
-  return { ...rest, content: media.length ? [{ type: "text", text: digest }, ...media] : digest };
+  const { digest, digestInfo: _info, dateNote, ...rest } = m;
+  if (typeof digest !== "string" && !dateNote) return m;
+  let content = m.content;
+  if (typeof digest === "string") {
+    const media = typeof content === "string" ? [] : content.filter((p) => p.type !== "text");
+    content = media.length ? [{ type: "text", text: digest }, ...media] : digest;
+  }
+  if (dateNote) {
+    content = typeof content === "string" ? `${dateNote}
+
+${content}` : [{ type: "text", text: dateNote }, ...content];
+  }
+  return { ...rest, content };
 }
 
 export interface QmApproval {

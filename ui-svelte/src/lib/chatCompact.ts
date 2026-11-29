@@ -35,58 +35,48 @@ export function cleanTitle(text: string): string {
   return line.replace(/^["']|["']$/g, "").slice(0, 48);
 }
 
-// generateTitle names the conversation from its opening exchange, using the CHAT
-// model. Returns "" on any failure so callers can fall back to the first-message
-// heuristic.
+// The instruction appended to the live conversation to name it.
+export const TITLE_PROMPT =
+  "Give a short title (max 6 words) for this conversation so far. Do not call any tools " +
+  "and do not answer anything above. Output only the title, no quotes, no punctuation at the end.";
+
+// titleInPlace names the chat with the CHAT model, as one more user turn on the
+// conversation it already holds: the same POST /api/chats/compact that
+// summarizeInPlace uses, with TITLE_PROMPT as the last message. `turn` is the
+// body a turn would send. Returns the cleaned title ("" when the reply had
+// none); throws TitleError on a refused or failed request, AbortError on abort.
+//
+// It used to be a fresh browser-direct completion over the opening exchange,
+// with no system prompt and no conversation id. On a single-slot model the slot
+// cache took that for another conversation, saved the chat out (gigabytes on a
+// hybrid arch) and swapped it back on the next turn. Asked in place, the title
+// costs one short prefill on top of the resident KV. The next turn diverges
+// where the ask began, so a hybrid model rolls back to its last context
+// checkpoint and re-reads the tokens after it: the last answer, at worst.
 //
 // The vendored 80M CPU title model (POST /api/chats/title, internal/server/
-// titlegen.go) was tried here first and gave poor chat titles: at that size it
+// titlegen.go) was tried first and gave poor chat titles: at that size it
 // tail-copies the opening request instead of naming the topic. It still titles
-// reasoning boxes, where it only ever summarizes prose handed to it. Naming a
-// chat costs the chat model one short round trip and it is warm by definition —
-// the title is generated right after the first answer streamed from it.
-export async function generateTitle(
-  model: string,
-  messages: ChatMessage[],
-  signal?: AbortSignal,
-): Promise<string> {
-  const parts = messages
-    .filter((m) => m.role === "user" || m.role === "assistant")
-    .slice(0, 2)
-    .map((m) => ({ role: m.role, content: m.content }));
-  if (parts.length === 0) return "";
-
-  parts.push({
-    role: "user",
-    content:
-      "Give a short title (max 6 words) for this conversation. Output only the " +
-      "title, no quotes, no punctuation at the end.",
+// reasoning boxes, where it only ever summarizes prose handed to it.
+export async function titleInPlace(turn: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  const res = await fetch("/api/chats/compact", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...turn, temperature: 0.3, max_tokens: 64 }),
+    signal,
   });
+  if (!res.ok) throw new TitleError(res.status);
+  const json = await res.json();
+  const text = json.choices?.[0]?.message?.content;
+  return typeof text === "string" ? cleanTitle(text) : "";
+}
 
-  try {
-    const res = await fetch("/v1/chat/completions", {
-      method: "POST",
-      headers: inferenceHeaders({ "Content-Type": "application/json" }),
-      // enable_thinking:false stops a reasoning model from burning the budget on
-      // a <think> block (which left the title empty); cleanTitle still strips any
-      // think tags a model emits regardless.
-      body: JSON.stringify({
-        model,
-        messages: parts,
-        stream: false,
-        temperature: 0.3,
-        max_tokens: 64,
-        chat_template_kwargs: { enable_thinking: false },
-      }),
-      signal,
-    });
-    if (!res.ok) return "";
-    const json = await res.json();
-    const text = json.choices?.[0]?.message?.content;
-    if (typeof text !== "string") return "";
-    return cleanTitle(text);
-  } catch {
-    return "";
+// TitleError carries the HTTP status so the caller can tell "busy, ask again
+// after this turn" (409) from a failure that will not get better on a retry.
+export class TitleError extends Error {
+  constructor(readonly status: number) {
+    super(`title request returned ${status}`);
+    this.name = "TitleError";
   }
 }
 
