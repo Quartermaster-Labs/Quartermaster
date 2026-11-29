@@ -33,6 +33,12 @@ type tensorScan struct {
 	// model. Only the tensor table can tell these apart.
 	videoKind string
 
+	// videoTwoTime is true on an H3 DiT carrying endpoint_time_embedder, the
+	// second time embedder HyperFlow H3 Flash adds so each step also sees where
+	// it lands. Gated on videoKind so the same tensor name in some other family
+	// cannot switch on an H3 schedule.
+	videoTwoTime bool
+
 	// embedWidth is the model's hidden size read off the token-embedding tensor
 	// (ne[0] of token_embd.weight, or of HF's model.embed_tokens.weight), and is
 	// the fallback for a text encoder whose gguf declares no hyperparameter KVs

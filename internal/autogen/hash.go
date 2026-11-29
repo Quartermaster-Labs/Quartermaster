@@ -364,7 +364,10 @@ const hashCacheSuffix = ".modelhash"
 // detected dflash drafters pair as -md instead of being served alone.
 // v124: a DSpark drafter (Metadata.DflashVariant) defaults --spec-draft-n-max 2,
 // not DFlash's 5 (dsparkDraftNMax: 5 was slower than no drafter on Inkling 2 Mini).
-const genVersion = "v124"
+// v125: a MiniMax-H3 DiT carrying endpoint_time_embedder (HyperFlow H3 Flash)
+// launches on its distilled schedule: --steps 6 --sampling-method euler
+// --sigmas hyperflow-h3-flash-6, instead of base H3's unpinned 20 steps.
+const genVersion = "v125"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

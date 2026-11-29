@@ -106,6 +106,11 @@ type Metadata struct {
 	// metadata at all and arch=wan means ERNIE-Image-Turbo, an image model.
 	VideoKind string
 
+	// VideoTwoTime marks a MiniMax-H3 checkpoint distilled to a fixed few-step
+	// schedule with two-time (start + endpoint) conditioning, i.e. HyperFlow H3
+	// Flash. See tensorScan.videoTwoTime and videoInfo.TwoTime.
+	VideoTwoTime bool
+
 	// HasAudioOut is true when a video DiT also denoises an audio latent, i.e.
 	// it needs an --audio-vae and its output has a soundtrack.
 	HasAudioOut bool
@@ -1227,6 +1232,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		DiffusionKind:     diffKind,
 		CondHidden:        condHidden,
 		VideoKind:         scan.videoKind,
+		VideoTwoTime:      scan.videoTwoTime,
 		HasAudioOut:       scan.hasAudioOut,
 		HasBakedEncoders:  bakedEnc,
 		PoolingType:       deref(poolingType),
@@ -1284,12 +1290,13 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 	var sawImgIn, sawTxtIn, sawTransformerBlocks bool
 	var dflashVariant string
 	var sawVideoPatch, sawAudioPatch, sawTemporalPatch, sawLtxPatch bool
+	var sawEndpointTime bool
 	var embedWidth int64
 	condDims := map[string]int64{}
 	typeBytes := map[uint32]int64{}
 	var paramCount int64
 	out := func() tensorScan {
-		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, embdBytes: embdBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
+		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, embdBytes: embdBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, videoTwoTime: sawEndpointTime && videoKind == VideoFamilyMinimaxH3, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
 	}
 	for i := uint64(0); i < tensorCount; i++ {
 		name, err := r.str()
@@ -1415,6 +1422,14 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 		}
 		if name == "audio_patch_proj.weight" || strings.HasPrefix(name, "final_layer.audio_out.") {
 			sawAudioPatch = true
+		}
+		// HyperFlow H3 Flash: a few-step distill of H3 that conditions on each
+		// step's END time as well as its start, through a second time
+		// embedder. This is the exact tensor sd.cpp keys its two_time path on
+		// (minimax_h3.hpp), so the schedule profile follows the weights rather
+		// than the filename. See videoInfo.TwoTime.
+		if name == "endpoint_time_embedder.proj_in.weight" {
+			sawEndpointTime = true
 		}
 		// LTX-AV (arch "ltxv"): one flat DiT over a joint video+audio token
 		// stream, so it patchifies with a LINEAR layer rather than H3's conv

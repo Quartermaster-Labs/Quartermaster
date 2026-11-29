@@ -132,13 +132,19 @@ func videoComputeOverhead(v videoInfo, name string, def genDefaults) float64 {
 type videoInfo struct {
 	Kind     string // VideoFamily*, "" for an image model
 	AudioOut bool   // also denoises an audio latent => needs --audio-vae
+	// TwoTime is an H3 DiT distilled to a FIXED few-step schedule with
+	// two-time conditioning (HyperFlow H3 Flash): each step is told where it
+	// lands as well as where it starts, through endpoint_time_embedder. Unlike
+	// LTX distilled-vs-dev this IS visible in the weights, so the schedule
+	// follows the tensor table, not the filename. See videoDefaultsFor.
+	TwoTime bool
 }
 
 func (v videoInfo) is() bool { return strings.TrimSpace(v.Kind) != "" }
 
 // videoInfoFrom lifts the scan result off a parsed gguf header.
 func videoInfoFrom(meta Metadata) videoInfo {
-	return videoInfo{Kind: meta.VideoKind, AudioOut: meta.HasAudioOut}
+	return videoInfo{Kind: meta.VideoKind, AudioOut: meta.HasAudioOut, TwoTime: meta.VideoTwoTime}
 }
 
 // IsVideoModel reports whether a gguf is a video-generation DiT. Checked BEFORE
@@ -160,7 +166,31 @@ type genDefaults struct {
 	// flowShift is --flow-shift, the flow-matching timestep shift. No override
 	// field: a hand-written --flow-shift suppresses it through sdFlagTable.
 	flowShift float64
+	// sigmas is --sigmas: a comma list or one of sd-server's named presets. A
+	// launch-level schedule REPLACES the generated one for every request that
+	// does not send its own custom_sigmas, and its length (minus the final 0)
+	// is the step count, so a request's sample_steps cannot drift it. No
+	// override field, same as flowShift: DefaultSteps re-picks the preset (see
+	// resolveGenDefaults) and a hand-written --sigmas owns it outright.
+	sigmas string
 }
+
+// hyperflowSigmas names sd-server's HyperFlow H3 Flash schedule preset for a
+// step count, or "" when it ships none. The presets are the grids the
+// checkpoint was distilled on (shift 12 baked in), and the step's endpoint
+// sigma is an INPUT to a two-time model, so an arbitrary count is not a
+// resampling of the same thing: 4/6/8 are the only counts it was trained for.
+func hyperflowSigmas(steps int) string {
+	switch steps {
+	case 4, 6, 8:
+		return fmt.Sprintf("hyperflow-h3-flash-%d", steps)
+	}
+	return ""
+}
+
+// hyperflowDefaultSteps is the count the upstream recipes ship as default
+// (hyperflow-h3-flash-fl2va / -ref2va), the middle of the three trained grids.
+const hyperflowDefaultSteps = 6
 
 // videoDefaultsFor returns the family profile. An image model gets the zero
 // profile here; its own (much shorter) table is imageDefaultsFor.
@@ -190,6 +220,17 @@ type genDefaults struct {
 // is the only signal there is, the same compromise chroma/klein already make on
 // the image side. A misread here is not subtle: 8 steps on dev is noise, and
 // cfg 3.0 on distilled is a scorched, over-saturated clip.
+//
+// HyperFlow H3 Flash (v.TwoTime) is the exception to "steps unset" above: the
+// distill IS the checkpoint, not a per-request LoRA, so a launch flag knows
+// every request needs the short schedule. It pins the upstream recipe's 6-step
+// euler grid at cfg 1 and also --steps 6, which sd-server ignores once --sigmas
+// is set but which is what /api/models reports, so the Video tab seeds 6 rather
+// than the family table's 20. The FRAMING stays H3's 640x384x56 on purpose,
+// not the recipe's 1344x768x124: videoComputeOverhead prices a profile
+// relative to the family default, so raising the default here would price a 9x
+// bigger clip at the same 4GB and spill it. Bigger clips are DefaultWidth /
+// DefaultFrames overrides, which ARE priced.
 func videoDefaultsFor(v videoInfo, name string) genDefaults {
 	switch v.Kind {
 	case VideoFamilyLtxAV:
@@ -229,7 +270,13 @@ func videoDefaultsFor(v videoInfo, name string) genDefaults {
 		}
 		return d
 	case VideoFamilyMinimaxH3:
-		return genDefaults{cfg: 1.0, width: 640, height: 384, frames: 56, fps: 24}
+		d := genDefaults{cfg: 1.0, width: 640, height: 384, frames: 56, fps: 24}
+		if v.TwoTime {
+			d.steps = hyperflowDefaultSteps
+			d.sampler = "euler"
+			d.sigmas = hyperflowSigmas(hyperflowDefaultSteps)
+		}
+		return d
 	case VideoFamilyWan:
 		// Wan2.x is not distilled: leave steps/cfg at sd-server's defaults and
 		// pin only what is unusable by default (one frame) or wrong for the
@@ -259,6 +306,13 @@ func resolveGenDefaults(v videoInfo, arch, name string, condHidden int64, ov *Ov
 	}
 	if ov.DefaultSteps > 0 {
 		def.steps = ov.DefaultSteps
+		// A two-time checkpoint's schedule is chosen BY step count: 4/6/8 swap
+		// to that trained grid. Any other count drops the preset and lets
+		// sd-server generate a schedule, because the preset would otherwise
+		// win silently and the override would do nothing at all.
+		if v.TwoTime && v.Kind == VideoFamilyMinimaxH3 {
+			def.sigmas = hyperflowSigmas(def.steps)
+		}
 	}
 	if ov.DefaultCfg > 0 {
 		def.cfg = ov.DefaultCfg

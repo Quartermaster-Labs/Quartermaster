@@ -790,6 +790,9 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	if def.flowShift > 0 {
 		lines = append(lines, fmt.Sprintf("--flow-shift %g", def.flowShift))
 	}
+	if def.sigmas != "" {
+		lines = append(lines, "--sigmas "+def.sigmas)
+	}
 	if def.width > 0 {
 		lines = append(lines, fmt.Sprintf("--width %d", def.width))
 	}

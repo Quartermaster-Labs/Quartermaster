@@ -85,6 +85,7 @@ var sdFlagTable = []FlagDef{
 	{Name: "--cfg-scale", Knob: "defaultCfg", Value: true},
 	{Name: "--guidance", Knob: "defaultGuidance", Value: true},
 	{Name: "--flow-shift", Knob: "defaultFlowShift", Value: true},
+	{Name: "--sigmas", Knob: "defaultSigmas", Value: true},
 	{Name: "--sampling-method", Knob: "defaultSampler", Value: true},
 	{Name: "--scheduler", Knob: "sdScheduler", Value: true},
 	{Name: "-W", Aliases: []string{"--width"}, Knob: "defaultWidth", Value: true},

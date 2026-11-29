@@ -75,6 +75,20 @@ and under the 153-frame ceiling the checkpoint's own `positional_embedding_max_p
 latent frames). `Override.DefaultFrames`/`DefaultFps`/`DefaultCfg`/`AudioVaePath` still win over
 the family.
 
+**HyperFlow H3 Flash** is H3 distilled into the checkpoint itself, and unlike LTX it IS visible
+in the weights: `endpoint_time_embedder.proj_in.weight` (the second time embedder that tells each
+step where it lands, and the exact tensor sd.cpp's `two_time` path keys on) sets
+`Metadata.VideoTwoTime` / `videoInfo.TwoTime`, gated on the H3 layout. It launches on the
+upstream recipe's schedule: `--sigmas hyperflow-h3-flash-6` (a named preset in sd-server, shift 12
+baked in) + `euler` + cfg 1, plus `--steps 6`, which sd-server ignores once `--sigmas` is set
+(the sigma count is the step count) but which is what `/api/models` reports, so the Video tab
+seeds 6 instead of the family table's 20. `Override.DefaultSteps` 4/6/8 re-picks that trained
+grid; any other count drops `--sigmas`, because the endpoint sigma is a model INPUT and a preset
+that silently outranked the override would make it do nothing. The framing deliberately stays
+base H3's 640x384x56 rather than the recipe's 1344x768x124: `videoComputeOverhead` prices
+relative to the family default, so a bigger default would be a ~9x clip priced at the same 4GB.
+Needs sd-server >= the Nov 8 2026 build (leejet #2299); `master-1106` already has it.
+
 `videoComponents` resolves the same encoder pool the image path uses, keyed by family. H3 and
 LTX both have an audio branch, wired as `--audio-vae` with `out: [video, audio]`, so
 `EncoderPool.AudioVae` now takes the family first (empty matches any): two soundtrack decoders on
