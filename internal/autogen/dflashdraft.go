@@ -82,16 +82,45 @@ func backendHasFlag(exe, flag string) bool {
 	return false
 }
 
+// dsparkDraftNMax is the default draft length for a DSpark drafter. Own sweep,
+// 2026-11-29: Inkling 2 Mini UD-IQ4_XS + its DSpark Q8_0 head, ROCm b1391, 3
+// prompts (code, explanation, chat) x 2 samplers (t1.0, t0.7/p0.95) x 2 reps,
+// decode geo-mean against the same model with no drafter: n=2 1.14x, 3 1.09x,
+// 4 1.01x, 5 0.94x. n=2 won 5 of the 6 cells. Positions past the first are
+// rarely accepted (1.6-1.9 tokens per verify step at n=2, only ~2.0 at n=5),
+// while each extra one costs a verify token through a 128-expert MoE, which
+// reads fresh expert weights for every token it checks. One target measured:
+// a dense DSpark target may want longer drafts.
+const dsparkDraftNMax = 2
+
 // specDraftNMax is the --spec-draft-n-max a launch runs with: the override's,
-// else 5 for DFlash (it proposes a whole block per pass) and 2 for MTP.
-func specDraftNMax(spec string, ov *Override) int {
+// else dsparkDraftNMax for a DSpark drafter, 5 for other DFlash drafters (they
+// propose a whole block per pass) and 2 for MTP. draftPath is the paired draft
+// gguf, read only to tell DSpark from the other DFlash variants.
+func specDraftNMax(spec, draftPath string, ov *Override) int {
 	if ov != nil && ov.SpecDraftNMax > 0 {
 		return ov.SpecDraftNMax
 	}
 	if specHas(spec, "draft-dflash") {
+		if dflashVariant(draftPath) == "dspark" {
+			return dsparkDraftNMax
+		}
 		return 5
 	}
 	return 2
+}
+
+// dflashVariant is the paired drafter's DFlash-family variant (Metadata.
+// DflashVariant), "" with no drafter or an unreadable one.
+func dflashVariant(draftPath string) string {
+	if strings.TrimSpace(draftPath) == "" {
+		return ""
+	}
+	dm, err := ReadGgufMetadataCached(draftPath)
+	if err != nil {
+		return ""
+	}
+	return dm.DflashVariant
 }
 
 // autoDraftUb is the --spec-draft-n-ubatch the emitter writes, or 0 for none:
