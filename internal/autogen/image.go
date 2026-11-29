@@ -655,11 +655,6 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	if ov == nil || ov.VaeTiling != "off" {
 		lines = append(lines, "--vae-tiling")
 	}
-	// ROCm's unchecked direct-conv VAE kernel renders a latent-cell grid; see
-	// sdconvdirect.go.
-	if l := sdConvDirectLine(sdExe); l != "" {
-		lines = append(lines, l)
-	}
 	// A video VAE needs the tile SIZED as well as switched on, and the default
 	// is wrong for it by two orders of magnitude of memory.
 	//
@@ -992,9 +987,6 @@ func extraImageCmdLines(s Settings, m ExtraImageModel) ComposedCmd {
 	}
 	if m.VaeTiling != "off" {
 		lines = append(lines, "--vae-tiling")
-	}
-	if l := sdConvDirectLine(imageExe(s, &Override{Backend: m.Backend})); l != "" {
-		lines = append(lines, l)
 	}
 	// Opt-in, unlike the discovered path above: an extra model is hand-declared
 	// and never scanned, so there is nothing here that knows it is a video model.

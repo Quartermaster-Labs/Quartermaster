@@ -68,12 +68,8 @@ var sdFlagTable = []FlagDef{
 	// Attention and convolution kernels.
 	{Name: "--diffusion-fa", Knob: "diffusionFa"},
 	{Name: "--fa", Knob: "sdFlashAttn"},
-	// One knob for all three spellings: --conv-direct overrides the legacy
-	// flags inside sd-server, so a user who writes any of them must also
-	// replace the generated ROCm default (sdconvdirect.go) or theirs is ignored.
-	{Name: "--conv-direct", Knob: "sdConvDirect", Value: true},
-	{Name: "--diffusion-conv-direct", Knob: "sdConvDirect"},
-	{Name: "--vae-conv-direct", Knob: "sdConvDirect"},
+	{Name: "--diffusion-conv-direct", Knob: "sdDiffusionConvDirect"},
+	{Name: "--vae-conv-direct", Knob: "sdVaeConvDirect"},
 
 	// VAE tiling. The decode buffer scales with width x height x frames, so
 	// these are the knobs that decide whether a long clip decodes at all.
