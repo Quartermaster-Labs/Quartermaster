@@ -94,6 +94,16 @@ func CreateFilterMiddleware(cfg config.Config) chain.Middleware {
 				}
 			}
 
+			// Last, after every filter that may have read or rewritten `model`.
+			if r.URL.Path == "/sdcpp/v1/vid_gen" {
+				if realName, found := cfg.RealModelName(data.Model); found && isSDServerCmd(cfg.Models[realName].Cmd) {
+					if body, err = dropSDCppRoutingModel(body); err != nil {
+						shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+						return
+					}
+				}
+			}
+
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			r.Header.Del("Transfer-Encoding")
 			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
