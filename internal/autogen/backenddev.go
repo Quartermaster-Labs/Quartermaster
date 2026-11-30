@@ -36,6 +36,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -507,4 +508,36 @@ func DeviceFlagFor(exe string, g GpuSet, mainIndex int) (string, []int) {
 		ordered[i] = ids[p]
 	}
 	return strings.Join(ordered, ","), order
+}
+
+// DeviceNamingNote is the log line for a multi-GPU plan whose devices exe
+// cannot name, or "" when they resolve (or there is nothing to name). It lists
+// the backend's own devices beside the outcome, because the two failure paths
+// in the emitted command (a positional split, or no split at all) look
+// identical to a working one in a bug report: issue #173's rc2 loaded fine on
+// the safety net, and only the ABSENCE of --device said the iGPU was still in
+// the plan. With this line the log carries both lists, and the mismatch reads
+// straight off it.
+func DeviceNamingNote(exe string, g GpuSet) string {
+	if exe == "" || !g.Multi() {
+		return ""
+	}
+	base := filepath.Base(exe)
+	devs, err := ListBackendDevices(exe)
+	if err != nil {
+		return fmt.Sprintf("multi-gpu: cannot list %s's devices (%v); --tensor-split stays positional", base, err)
+	}
+	if len(g.BackendIDs(devs)) == len(g) {
+		return ""
+	}
+	listed := make([]string, len(devs))
+	for i, d := range devs {
+		listed[i] = fmt.Sprintf("%s=%s %.1fGB", d.ID, d.Name, d.TotalGB)
+	}
+	outcome := "--tensor-split stays positional"
+	if !UnnamedSplitSafe(exe, g) {
+		outcome = "no --tensor-split is emitted and llama.cpp picks the devices"
+	}
+	return fmt.Sprintf("multi-gpu: the %d planned devices do not match %s's devices [%s]; %s",
+		len(g), base, strings.Join(listed, ", "), outcome)
 }

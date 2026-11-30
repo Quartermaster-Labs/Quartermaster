@@ -294,6 +294,35 @@ func TestAutogen_UnnamedSplitSafe(t *testing.T) {
 	}
 }
 
+// A dropped or positional split looks like a working launch in a bug report;
+// the log line is what says the devices did not match, and lists the backend's
+// own names beside it so the mismatch reads straight off the log (issue #173).
+func TestAutogen_DeviceNamingNote(t *testing.T) {
+	dual := filepath.Join(t.TempDir(), "llama-server-dual")
+	seedBackendDevCache(t, dual, parseBackendDevices(dualBackendListDevicesOut))
+
+	three := GpuSet{
+		{Index: 0, Name: "amdgpu [1002:13c0]", TotalGB: 4, FreeGB: 3.5},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+		{Index: 2, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+	}
+	note := DeviceNamingNote(dual, three)
+	for _, want := range []string{"3 planned devices", "ROCm0=", "no --tensor-split"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note %q lacks %q", note, want)
+		}
+	}
+	if note := DeviceNamingNote(dual, GpuSet{three[1], three[2]}); note != "" {
+		t.Errorf("devices that resolve logged %q, want nothing", note)
+	}
+	if note := DeviceNamingNote("", three); note != "" {
+		t.Errorf("no backend exe logged %q, want nothing", note)
+	}
+	if note := DeviceNamingNote(dual, GpuSet{three[1]}); note != "" {
+		t.Errorf("a single device logged %q, want nothing", note)
+	}
+}
+
 // The issue #173 launch, end to end through the argv renderer. A dual-backend
 // binary whose cards CAN be named gets them from one family, main last; one
 // whose cards cannot gets no split flags at all, never the positional ratio.

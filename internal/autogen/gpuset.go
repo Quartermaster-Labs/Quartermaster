@@ -819,6 +819,12 @@ func ResolveGpuSet(s *Settings, logf func(string)) {
 	// The main device the PLAN picks, which is the one the config will name.
 	logf(fmt.Sprintf("multi-gpu: %d devices [%s] -> pooled budget %.2fGB, main gpu %d",
 		len(set), strings.Join(names, ", "), set.FreeGB(), set.PlanMainIndex()))
+	// The line above is OUR view of the cards; this one is the backend's, and
+	// is only written when the two disagree. The probe is memoised, and the
+	// generate pass that follows would pay it anyway (DeviceFlagFor).
+	if note := DeviceNamingNote(s.ServerExe, set); note != "" {
+		logf(note)
+	}
 }
 
 // EligibleGpuStats is the exported eligibility rule, for callers outside this
