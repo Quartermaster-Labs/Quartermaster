@@ -122,6 +122,143 @@ func TestAutogen_BackendIDs_IdenticalCards(t *testing.T) {
 	}
 }
 
+// Containment alone cannot tell a 4070 from a 4070 Ti ("4070" is inside
+// "4070ti"), and sd-server reports no size to break the tie. An exact name has
+// to outrank a contained one, or the 4070's share lands on the Ti.
+func TestAutogen_BackendIDs_ExactNameBeatsContainment(t *testing.T) {
+	set := GpuSet{
+		{Index: 0, Name: "NVIDIA GeForce RTX 4070", TotalGB: 12, FreeGB: 11},
+		{Index: 1, Name: "NVIDIA GeForce RTX 4070 Ti", TotalGB: 12, FreeGB: 11},
+	}
+	devs := []BackendDevice{
+		{ID: "cuda0", Name: "NVIDIA GeForce RTX 4070 Ti"},
+		{ID: "cuda1", Name: "NVIDIA GeForce RTX 4070"},
+	}
+	got := set.BackendIDs(devs)
+	if len(got) != 2 || got[0] != "cuda1" || got[1] != "cuda0" {
+		t.Fatalf("BackendIDs = %v, want [cuda1 cuda0]", got)
+	}
+}
+
+// Issue #173's shape: one llama-server built with BOTH ROCm and Vulkan, two
+// identical cards. Every card is listed once per backend, and RADV appends its
+// own "(RADV <chip>)" tag to the Vulkan description. The backend's DEFAULT list
+// is therefore not telemetry's list, so the positional --tensor-split/--main-gpu
+// that shipped addressed the wrong devices and one card was asked for a 63GB
+// buffer.
+const dualBackendListDevicesOut = `ggml_cuda_init: found 2 ROCm devices:
+ggml_vulkan: Found 2 Vulkan devices:
+Available devices:
+  ROCm0: AMD Radeon AI PRO R9700 (32624 MiB, 32422 MiB free)
+  ROCm1: AMD Radeon AI PRO R9700 (32624 MiB, 32422 MiB free)
+  Vulkan0: AMD Radeon AI PRO R9700 (RADV GFX1201) (32624 MiB, 32106 MiB free)
+  Vulkan1: AMD Radeon AI PRO R9700 (RADV GFX1201) (32624 MiB, 32106 MiB free)
+`
+
+// The two cards must be named from ONE backend. Which one is the backend's own
+// preference, i.e. the family it lists first.
+func TestAutogen_BackendIDs_DualBackendBuild(t *testing.T) {
+	// rocm-smi names a card "<Card Series> cardN (gfxNNNN)"; see parseRocmSmiLine.
+	set := GpuSet{
+		{Index: 0, Name: "AMD Radeon AI PRO R9700 card0 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700 card1 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+	}
+	devs := parseBackendDevices(dualBackendListDevicesOut)
+	if len(devs) != 4 {
+		t.Fatalf("parsed %d devices, want 4: %+v", len(devs), devs)
+	}
+	if devs[2].Name != "AMD Radeon AI PRO R9700 (RADV GFX1201)" {
+		t.Fatalf("Vulkan name = %q, want the driver tag kept in the description", devs[2].Name)
+	}
+	got := set.BackendIDs(devs)
+	if len(got) != 2 || got[0] != "ROCm0" || got[1] != "ROCm1" {
+		t.Fatalf("BackendIDs = %v, want [ROCm0 ROCm1]", got)
+	}
+}
+
+// A family that cannot place every card must not be topped up from another
+// family. Here ROCm sees one card (HIP_VISIBLE_DEVICES, or an arch the build
+// lacks) and Vulkan sees both: ROCm0 and Vulkan0 are the SAME physical card, so a
+// mixed [ROCm0 Vulkan0] would put both shares on it and leave the other idle.
+func TestAutogen_BackendIDs_NeverMixesBackends(t *testing.T) {
+	set := GpuSet{
+		{Index: 0, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+	}
+	devs := []BackendDevice{
+		{ID: "ROCm0", Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86},
+		{ID: "Vulkan0", Name: "AMD Radeon AI PRO R9700 (RADV GFX1201)", TotalGB: 31.86},
+		{ID: "Vulkan1", Name: "AMD Radeon AI PRO R9700 (RADV GFX1201)", TotalGB: 31.86},
+	}
+	got := set.BackendIDs(devs)
+	if len(got) != 2 || got[0] != "Vulkan0" || got[1] != "Vulkan1" {
+		t.Fatalf("BackendIDs = %v, want [Vulkan0 Vulkan1] from the one family that holds both", got)
+	}
+}
+
+// When the devices cannot be named, the unnamed fallback is positional against
+// the backend's own list. On a multi-backend build that list counts each card
+// once per backend, so the positions mean nothing and the split must be dropped
+// rather than emitted.
+func TestAutogen_UnnamedSplitSafe(t *testing.T) {
+	set := GpuSet{
+		{Index: 0, Name: "something telemetry made up", TotalGB: 31.86, FreeGB: 31},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+	}
+	dual := filepath.Join(t.TempDir(), "llama-server-dual")
+	seedBackendDevCache(t, dual, parseBackendDevices(dualBackendListDevicesOut))
+	if devs, _ := DeviceFlagFor(dual, set, 1); devs != "" {
+		t.Fatalf("DeviceFlagFor = %q, want a refusal (one card has no match)", devs)
+	}
+	if UnnamedSplitSafe(dual) {
+		t.Fatal("UnnamedSplitSafe = true on a ROCm+Vulkan listing, want false")
+	}
+
+	single := filepath.Join(t.TempDir(), "llama-server-vulkan")
+	seedBackendDevCache(t, single, parseBackendDevices(llamaListDevicesOut))
+	if !UnnamedSplitSafe(single) {
+		t.Fatal("UnnamedSplitSafe = false on a one-backend listing, want the shipped behaviour")
+	}
+	// No listing at all is no evidence either way: keep what shipped.
+	if !UnnamedSplitSafe(filepath.Join(t.TempDir(), "nope")) {
+		t.Fatal("UnnamedSplitSafe = false with no probe, want true")
+	}
+}
+
+// The issue #173 launch, end to end through the argv renderer. A dual-backend
+// binary whose cards CAN be named gets them from one family, main last; one
+// whose cards cannot gets no split flags at all, never the positional ratio.
+func TestAutogen_DualBackend_LaunchFlags(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "llama-server-rocm-vulkan")
+	seedBackendDevCache(t, exe, parseBackendDevices(dualBackendListDevicesOut))
+	row := GgufRow{FullPath: "/m.gguf"}
+	prof := profile{Name: "solo", TensorSplit: []float64{0.51, 0.49}, MainGpu: 0}
+
+	named := Settings{ServerExe: exe, Gpus: GpuSet{
+		{Index: 0, Name: "AMD Radeon AI PRO R9700 card0 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700 card1 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+	}}
+	got := strings.Join(buildCmdLines(named, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, nil), " ")
+	if !strings.Contains(got, "--device ROCm1,ROCm0 -sm layer --main-gpu 1") || !strings.Contains(got, "--tensor-split 0.49,0.51") {
+		t.Fatalf("named dual-backend launch:\n%s", got)
+	}
+
+	unnamed := Settings{ServerExe: exe, Gpus: GpuSet{
+		{Index: 0, Name: "amdgpu [1002:13c0]", TotalGB: 4, FreeGB: 3.5},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700 card1 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+	}}
+	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, nil), " ")
+	if strings.Contains(got, "--tensor-split") || strings.Contains(got, "--main-gpu") || strings.Contains(got, "--device") {
+		t.Fatalf("unnamed dual-backend launch still emitted a positional split:\n%s", got)
+	}
+
+	// The user's own ratio is theirs to keep, named or not.
+	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, &Override{TensorSplit: "1,1"}), " ")
+	if !strings.Contains(got, "-sm layer --main-gpu 0") {
+		t.Fatalf("pinned-split launch lost its split flags:\n%s", got)
+	}
+}
+
 // Vendor prefixes, trademark marks and brand words differ between telemetry and
 // ggml for the same silicon. The model designation is what has to survive.
 func TestAutogen_DeviceNamesMatch(t *testing.T) {
@@ -129,6 +266,12 @@ func TestAutogen_DeviceNamesMatch(t *testing.T) {
 		{"AMD Radeon(TM) Graphics", "Radeon Graphics"},
 		{"NVIDIA GeForce RTX 4070 Ti SUPER", "GeForce RTX 4070 Ti SUPER"},
 		{"AMD Radeon RX 7900 XTX", "Radeon RX 7900 XTX"},
+		// rocm-smi's "cardN (gfx...)" suffix against RADV's "(RADV <chip>)" tag:
+		// each side carries a suffix the other lacks, so neither name contains
+		// the other until both are stripped.
+		{"AMD Radeon AI PRO R9700 card1 (gfx1201)", "AMD Radeon AI PRO R9700 (RADV GFX1201)"},
+		{"Navi 48 [Radeon AI PRO R9700] card0 (gfx1201)", "AMD Radeon AI PRO R9700 (RADV GFX1201)"},
+		{"AMD Radeon RX 7900 XTX card0 (gfx1100)", "AMD Radeon RX 7900 XTX"},
 	}
 	for _, p := range match {
 		if !deviceNamesMatch(p[0], p[1]) {

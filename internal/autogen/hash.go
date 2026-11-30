@@ -371,7 +371,9 @@ const hashCacheSuffix = ".modelhash"
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
 // v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
 // at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
-const genVersion = "v128"
+// v129: multi-backend llama-server builds (ROCm+Vulkan) get --device from ONE
+// backend family, or no positional --tensor-split at all (issue #173).
+const genVersion = "v129"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

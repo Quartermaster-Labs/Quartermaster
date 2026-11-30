@@ -250,20 +250,44 @@ const backendMatchToleranceGB = 1.5
 // card silently drops it from the plan the sizer already budgeted for. The
 // whole mapping is refused and the caller falls back to unnamed placement.
 //
-// Matching is by name, with size as the tiebreak. Identical cards are genuinely
-// interchangeable, so ties resolve in list order: swapping two adapters of the
-// same model and capacity cannot change the outcome.
+// The mapping is drawn from ONE backend family (issue #173). A build compiled
+// with several backends (ROCm + Vulkan, CUDA + Vulkan) lists every card once per
+// backend under the same name, so "ROCm0" and "Vulkan0" are usually the same
+// physical card. Mixing families risks naming one card twice and leaving the
+// other idle, so families are tried whole, in the order the backend lists them,
+// which is its own preference (ggml registers CUDA/ROCm ahead of Vulkan). The
+// first family that places every device wins; none does, nil.
 func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 	if len(g) == 0 || len(devs) == 0 {
 		return nil
 	}
+	for _, fam := range backendFamilies(devs) {
+		if ids := g.backendIDsWithin(fam); ids != nil {
+			return ids
+		}
+	}
+	return nil
+}
+
+// backendIDsWithin is BackendIDs over a single family's devices.
+//
+// Matching is by name, then size. An exact name outranks a contained one, since
+// "4070" is inside "4070ti" and sd-server reports no size to settle it.
+// Identical cards are genuinely interchangeable, so full ties resolve in list
+// order: swapping two adapters of the same model and capacity cannot change the
+// outcome.
+func (g GpuSet) backendIDsWithin(devs []BackendDevice) []string {
 	out := make([]string, len(g))
 	used := make([]bool, len(devs))
 
 	for i, d := range g {
-		best, bestScore := -1, math.Inf(1)
+		best, bestRank, bestScore := -1, math.MaxInt, math.Inf(1)
 		for j, bd := range devs {
-			if used[j] || !deviceNamesMatch(d.Name, bd.Name) {
+			if used[j] {
+				continue
+			}
+			rank := deviceNameRank(d.Name, bd.Name)
+			if rank < 0 {
 				continue
 			}
 			// Size is the tiebreak, not the gate: a backend reporting no size
@@ -274,8 +298,8 @@ func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 					continue
 				}
 			}
-			if score < bestScore {
-				best, bestScore = j, score
+			if rank < bestRank || (rank == bestRank && score < bestScore) {
+				best, bestRank, bestScore = j, rank, score
 			}
 		}
 		if best < 0 {
@@ -287,17 +311,92 @@ func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 	return out
 }
 
+// backendFamily is the backend half of a ggml device id: "ROCm1" -> "rocm",
+// "Vulkan0" -> "vulkan", sd-server's "cuda0" -> "cuda".
+func backendFamily(id string) string {
+	return strings.ToLower(strings.TrimRightFunc(id, func(r rune) bool { return r >= '0' && r <= '9' }))
+}
+
+// backendFamilies splits a listing by backend family, each family in listing
+// order and the families in the order they first appear.
+func backendFamilies(devs []BackendDevice) [][]BackendDevice {
+	var out [][]BackendDevice
+	at := map[string]int{}
+	for _, d := range devs {
+		f := backendFamily(d.ID)
+		i, ok := at[f]
+		if !ok {
+			i = len(out)
+			at[f] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], d)
+	}
+	return out
+}
+
+// UnnamedSplitSafe reports whether a positional --tensor-split/--main-gpu (the
+// fallback when DeviceFlagFor refuses) can mean what the plan meant.
+//
+// Without --device those positions index the BACKEND's default device list.
+// On a single-backend build that list is close enough to telemetry's to be
+// worth the guess, and it is what issue #4 was verified on. On a build listing
+// more than one backend family it is not: every card appears once per backend,
+// and llama.cpp then de-duplicates by PCI id (or, on older builds, does not), so
+// the list a position refers to cannot be known from here. Issue #173: a
+// three-entry ratio against that list put one card's share, and the KV that
+// follows it, on the wrong device, and the load died on a 63GB buffer. Dropping
+// the ratio there lets llama.cpp split by its own free-memory reading, which is
+// what the same binary does when launched by hand.
+//
+// No listing at all (old build, probe failed) is no evidence either way, so it
+// keeps the behaviour that shipped.
+func UnnamedSplitSafe(exe string) bool {
+	devs, err := ListBackendDevices(exe)
+	if err != nil {
+		return true
+	}
+	return len(backendFamilies(devs)) < 2
+}
+
 // deviceNamesMatch compares adapter names across two APIs that describe the same
 // silicon differently: nvidia-smi says "NVIDIA GeForce RTX 4070 Ti SUPER" where
-// ggml may drop the vendor, and Windows adds "(TM)". Containment in either
-// direction is the loosest rule that still cannot confuse two cards on one box,
-// since a 4070 beside a 4070 Ti has neither name contained in the other.
+// ggml may drop the vendor, Windows adds "(TM)", rocm-smi appends
+// "cardN (gfxNNNN)" and RADV appends "(RADV <chip>)". See deviceNameRank.
 func deviceNamesMatch(a, b string) bool {
+	return deviceNameRank(a, b) >= 0
+}
+
+// deviceNameRank grades how well two adapter names agree: 0 identical after
+// normalising, 1 identical once per-API suffixes are stripped, 2 one contained in
+// the other, -1 no match. Lower is better. Containment is the loosest rule, and
+// it does NOT separate a 4070 from a 4070 Ti ("4070" is inside "4070ti"), which
+// is why an exact match has to outrank it rather than tie with it.
+func deviceNameRank(a, b string) int {
 	na, nb := normaliseDeviceName(a), normaliseDeviceName(b)
-	if na == "" || nb == "" {
-		return false
+	ca, cb := coreDeviceName(a), coreDeviceName(b)
+	switch {
+	case na != "" && na == nb:
+		return 0
+	case ca != "" && ca == cb:
+		return 1
+	case na != "" && nb != "" && (strings.Contains(na, nb) || strings.Contains(nb, na)):
+		return 2
+	case ca != "" && cb != "" && (strings.Contains(ca, cb) || strings.Contains(cb, ca)):
+		return 2
 	}
-	return na == nb || strings.Contains(na, nb) || strings.Contains(nb, na)
+	return -1
+}
+
+// deviceNameSuffix matches what an API appends to a name rather than what
+// names the card: any parenthesised group ("(gfx1201)", "(RADV GFX1201)",
+// "(TM)") and rocm-smi's "cardN". Square brackets are deliberately kept: rocm-smi
+// can report "Navi 48 [Radeon AI PRO R9700]", where the bracket IS the name.
+var deviceNameSuffix = regexp.MustCompile(`\([^)]*\)|\bcard\d+\b`)
+
+// coreDeviceName is normaliseDeviceName after deviceNameSuffix is removed.
+func coreDeviceName(s string) string {
+	return normaliseDeviceName(deviceNameSuffix.ReplaceAllString(strings.ToLower(s), " "))
 }
 
 // deviceNameNoise strips the parts that differ per API rather than per card:
