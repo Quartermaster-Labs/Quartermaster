@@ -1248,6 +1248,8 @@
       // parallel charges every slot's KV share, and the custom text's pins win
       // over the form fields server-side (see autogen/pins.go).
       parallel, customArgs, customArgsOff,
+      // Projector placement: GPU charges its weights + CLIP buffer.
+      mmprojMode, selectedV?.mmproj,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.spec,
       selectedV?.vramTargetGB, selectedV?.ub, selectedV?.ctxCheckpoints,
       selectedV?.kvInRam, selectedV?.cpuOffload,
@@ -1335,6 +1337,9 @@
             // (blank inherits, "none" drops it) — same rule as the generator and
             // the panes. Pins in it win over every field above, server-side.
             custom: inheritStr(selectedV.customArgs, customArgsOff ? "" : customArgs) || undefined,
+            // The vision tab places only the twin's projector (blank = GPU);
+            // every other tab inherits the Default tab's pin (blank = RAM).
+            mmproj: selectedV.name === "vision" ? selectedV.mmproj || "gpu" : mmprojMode || "ram",
           }
         : {
             ctx: ctxAuto ? undefined : Number(ctx),
@@ -1354,6 +1359,7 @@
             ropeScaling: adv.ropeScaling || undefined,
             parallel: Number(parallel) || undefined,
             custom: customArgsOff ? undefined : customArgs || undefined,
+            mmproj: mmprojMode || "ram",
           };
       const res = await estimatePlan(estId, params);
       if (seq !== estSeq) return; // a newer request is in flight — drop this reply

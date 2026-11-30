@@ -340,3 +340,24 @@ func TestModelConfigGet_VideoFlag(t *testing.T) {
 		t.Errorf("image model: isVideo=%v isImage=%v, want false/true", got.IsVideo, got.IsImage)
 	}
 }
+
+func TestMmprojOnGPU(t *testing.T) {
+	gpuCmd := "llama-server -m a.gguf --mmproj p.gguf"
+	ramCmd := gpuCmd + " --no-mmproj-offload"
+	cases := []struct {
+		name, cmd, form, custom string
+		want                    bool
+	}{
+		{"saved gpu, no form", gpuCmd, "", "", true},
+		{"saved ram, no form", ramCmd, "", "", false},
+		{"saved ram, form gpu", ramCmd, "gpu", "", true},
+		{"saved gpu, form ram", gpuCmd, "ram", "", false},
+		{"saved gpu, form none", gpuCmd, "none", "", false},
+		{"form gpu, custom pins ram", gpuCmd, "gpu", "-t 8 --no-mmproj-offload", false},
+	}
+	for _, c := range cases {
+		if got := mmprojOnGPU(c.cmd, c.form, c.custom); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

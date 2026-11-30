@@ -243,6 +243,23 @@ func mmprojPathFromCmd(cmd string) string {
 	return ""
 }
 
+// mmprojOnGPU decides whether the estimate charges the vision projector's VRAM.
+// The editor sends its UNSAVED placement as `form` (gpu|ram|none), and that wins
+// over the saved cmd: reading only the cmd moved the bar after a save and a
+// reload of the panel, never on the toggle. Custom launch text that carries
+// --no-mmproj-offload wins over both, as it does at spawn (ComposeCmd appends it
+// last). An empty form falls back to the saved cmd, which is what the
+// dashboard's band (actual=true) relies on.
+func mmprojOnGPU(cmd, form, custom string) bool {
+	if cmdHasFlag(custom, "--no-mmproj-offload") {
+		return false
+	}
+	if form != "" {
+		return strings.EqualFold(form, "gpu")
+	}
+	return !cmdHasFlag(cmd, "--no-mmproj-offload")
+}
+
 func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) {
 	realID, gguf, cmd, ok := s.resolveModelGguf(w, r)
 	if !ok {
@@ -397,8 +414,13 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 	// ctx and the projector's VRAM is misattributed to the CUDA slice.
 	// A twin launched with --no-mmproj-offload runs the CLIP tower on the CPU, so
 	// it has no projector footprint to charge — preview it the way it launches.
-	if in.MmprojGB == 0 && !cmdHasFlag(cmd, "--no-mmproj-offload") {
-		if mp := mmprojPathFromCmd(cmd); mp != "" {
+	gpuMmproj := mmprojOnGPU(cmd, q.Get("mmproj"), q.Get("custom"))
+	if in.MmprojGB == 0 && gpuMmproj {
+		mp := mmprojPathFromCmd(cmd)
+		if mp == "" && q.Get("mmproj") != "" {
+			mp, _, _ = autogen.MmprojSidecarFor(gf.Settings.RootList(), gguf)
+		}
+		if mp != "" {
 			if fi, err := os.Stat(mp); err == nil {
 				// Same footprint generate-time bakes: projector weights + the
 				// per-projector CLIP compute buffer (modeled from mmproj hparams,
