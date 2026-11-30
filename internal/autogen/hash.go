@@ -374,7 +374,10 @@ const hashCacheSuffix = ".modelhash"
 // v129: multi-backend llama-server builds (ROCm+Vulkan) get --device from ONE
 // backend family, or no positional --tensor-split when the deduped runtime list
 // differs in length from the plan (issue #173).
-const genVersion = "v129"
+// v130: an iGPU is recognised by name or KFD without a shared-pool reading (LACT
+// reports none), so it no longer lands in a split beside discrete cards; the
+// unnamed-split count ignores BLAS and the iGPU llama.cpp leaves out (#173).
+const genVersion = "v130"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -196,6 +196,63 @@ func TestAutogen_BackendIDs_NeverMixesBackends(t *testing.T) {
 	}
 }
 
+// The #173 reporter's real listing (llama.cpp 81a22ceb, ROCm + Vulkan): the
+// Ryzen's iGPU is listed once per backend, named after the CPU by HIP, and a
+// zero-size BLAS entry trails. llama.cpp's runtime list is ROCm0 and ROCm1 only:
+// the iGPU is left out beside a discrete card, and Vulkan's cards are skipped as
+// duplicates by PCI id.
+const issue173ListDevicesOut = `Available devices:
+  ROCm0: AMD Radeon AI PRO R9700 (32624 MiB, 32540 MiB free)
+  ROCm1: AMD Radeon AI PRO R9700 (32624 MiB, 32554 MiB free)
+  ROCm2: AMD Ryzen 9 9950X 16-Core Processor (62719 MiB, 62719 MiB free)
+  Vulkan0: AMD Radeon AI PRO R9700 (RADV GFX1201) (32624 MiB, 32218 MiB free)
+  Vulkan1: AMD Radeon AI PRO R9700 (RADV GFX1201) (32624 MiB, 32566 MiB free)
+  Vulkan2: AMD Ryzen 9 9950X 16-Core Processor (RADV RAPHAEL_MENDOCINO) (65791 MiB, 64414 MiB free)
+  BLAS: BLAS (0 MiB, 0 MiB free)
+`
+
+func TestAutogen_Issue173_RealListing(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "llama-server-issue173")
+	seedBackendDevCache(t, exe, parseBackendDevices(issue173ListDevicesOut))
+
+	// The plan that shipped: the iGPU (LACT's name for it, no shared pool
+	// reported) first, then the two cards. Three entries against a runtime
+	// list of two, so no positional split may be emitted.
+	withIGPU := GpuSet{
+		{Index: 0, Name: "Granite Ridge [Radeon Graphics]", TotalGB: 4, FreeGB: 3.5},
+		{Index: 1, Name: "Navi 48 [Radeon AI PRO R9700]", TotalGB: 31.86, FreeGB: 31},
+		{Index: 2, Name: "Navi 48 [Radeon AI PRO R9700]", TotalGB: 31.86, FreeGB: 31},
+	}
+	if devs, _ := DeviceFlagFor(exe, withIGPU, 2); devs != "" {
+		t.Fatalf("DeviceFlagFor = %q, want a refusal (the iGPU's sizes disagree)", devs)
+	}
+	if UnnamedSplitSafe(exe, withIGPU) {
+		t.Fatal("UnnamedSplitSafe = true with the iGPU planned, want false: llama.cpp drops it at run time")
+	}
+
+	// The plan once the iGPU is classified: both cards named from ONE family,
+	// never the iGPU and never a Vulkan duplicate.
+	cards := GpuSet{withIGPU[1], withIGPU[2]}
+	devs, _ := DeviceFlagFor(exe, cards, 1)
+	if devs != "ROCm0,ROCm1" && devs != "ROCm1,ROCm0" {
+		t.Fatalf("DeviceFlagFor = %q, want the two ROCm cards", devs)
+	}
+	if !UnnamedSplitSafe(exe, cards) {
+		t.Fatal("UnnamedSplitSafe = false for two cards on a two-card runtime list, want true")
+	}
+
+	// The BLAS entry is not a family: a one-backend build that lists it keeps
+	// the shipped behaviour whatever the counts.
+	vk := filepath.Join(t.TempDir(), "llama-server-vulkan-blas")
+	seedBackendDevCache(t, vk, parseBackendDevices(`Available devices:
+  Vulkan0: AMD Radeon RX 7900 XTX (24560 MiB, 24000 MiB free)
+  BLAS: BLAS (0 MiB, 0 MiB free)
+`))
+	if !UnnamedSplitSafe(vk, withIGPU) {
+		t.Fatal("UnnamedSplitSafe = false on a Vulkan+BLAS listing, want the one-backend behaviour")
+	}
+}
+
 // When the devices cannot be named, the unnamed fallback is positional against
 // the backend's default list, which on a multi-backend build is the FIRST
 // family's cards (llama.cpp skips later duplicates by PCI id). The positions are

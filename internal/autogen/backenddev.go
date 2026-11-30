@@ -349,10 +349,11 @@ func backendFamilies(devs []BackendDevice) [][]BackendDevice {
 // id", llama_model_load_from_file_impl), and even a backend reporting no id only
 // appends its duplicates AFTER them, where a short ratio never reaches. So the
 // positions address the first family, and the guess is as good as the shipped
-// one exactly when that family has as many cards as the plan. Issue #173 is the
-// case where it does not: three planned devices, a two-card runtime list, and a
-// three-entry ratio that handed one card ~94% of the model and its KV, which
-// died on a 63GB buffer. Dropping the ratio there lets llama.cpp split by its own
+// one exactly when that family, as llama.cpp keeps it (defaultListOf: no iGPU
+// beside a discrete card), has as many cards as the plan. Issue #173 is the case
+// where it does not: the plan held two R9700s plus the Ryzen iGPU, listed as
+// ROCm2 but absent at run time, and a three-entry ratio handed one card ~94% of
+// the model and its KV, which died on a 63GB buffer. Dropping the ratio there lets llama.cpp split by its own
 // free-memory reading, which is what the same binary does when run by hand.
 //
 // No listing at all (old build, probe failed) is no evidence either way, so it
@@ -362,8 +363,45 @@ func UnnamedSplitSafe(exe string, g GpuSet) bool {
 	if err != nil {
 		return true
 	}
-	fams := backendFamilies(devs)
-	return len(fams) < 2 || len(fams[0]) == len(g)
+	fams := backendFamilies(memoryDevices(devs))
+	return len(fams) < 2 || len(defaultListOf(fams[0])) == len(g)
+}
+
+// memoryDevices drops listing entries that report no memory: llama.cpp lists an
+// accelerator such as BLAS beside the GPUs ("BLAS: BLAS (0 MiB, 0 MiB free)"),
+// and it is never a split target, so counting it as a family would make a
+// one-backend build look like two.
+func memoryDevices(devs []BackendDevice) []BackendDevice {
+	var out []BackendDevice
+	for _, d := range devs {
+		if d.TotalGB > 0 {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// defaultListOf is the part of one family that llama.cpp's default device list
+// keeps. An integrated GPU is appended only when there is no discrete one
+// (llama_model_load_from_file_impl; HIP and CUDA report it from the device's
+// `integrated` property, Vulkan from its device type), so a Ryzen iGPU listed as
+// ROCm2 beside two cards is not in the runtime list at all (issue #173). The
+// listing does not print the type, so the APU is recognised by name: HIP names
+// it after the CPU. A family of nothing but iGPUs keeps its first one, which is
+// what llama.cpp does.
+func defaultListOf(fam []BackendDevice) []BackendDevice {
+	var gpus, igpus []BackendDevice
+	for _, d := range fam {
+		if isAPUName(d.Name) {
+			igpus = append(igpus, d)
+		} else {
+			gpus = append(gpus, d)
+		}
+	}
+	if len(gpus) == 0 && len(igpus) > 0 {
+		return igpus[:1]
+	}
+	return gpus
 }
 
 // deviceNamesMatch compares adapter names across two APIs that describe the same

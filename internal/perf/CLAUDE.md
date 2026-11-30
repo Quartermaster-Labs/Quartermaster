@@ -48,6 +48,8 @@ Live system and GPU/VRAM monitoring for the serving host. It samples CPU, memory
 | darwin (Apple Silicon) | mactop (headless JSON) → ioreg (`IOGPU`) | `monitor_darwin.go`, `gpu_parse.go` |
 | unix (Linux/BSD) | LACT (unix socket) → nvidia-smi → rocm-smi (`--showmeminfo vram gtt`) → sysfs (kernel counters + KFD, no tool needed) | `monitor_unix.go`, `gpu_parse.go`, `linux_parse.go` |
 
+LACT wins the Linux chain when its daemon runs, and it is the thinnest reader: no GTT (`Shared*` stay 0), no KFD `Integrated`, and the device names and order are LACT's own (PCI-database style names such as `Granite Ridge [Radeon Graphics]`; on the #173 box the iGPU came FIRST, while rocm-smi lists it last). So nothing kernel-side classifies an iGPU behind it: autogen's APU name markers are the only signal (issue #173).
+
 When no backend works, `getGpuStats` returns `ErrNoGpuTool` and the monitor logs at info and continues with sys stats only.
 
 ## Gotchas / conventions

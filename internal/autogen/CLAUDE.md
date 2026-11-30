@@ -329,7 +329,10 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   `local_mem_size == 0` (the kernel saying the device has no memory of its own, and the only thing
   that classifies a Strix Halo, whose 16GB carve-out and unhelpful name look exactly like a card);
   then a name marker (`ryzen`/`athlon`/`radeon graphics`, which cannot match the `amdgpu [1002:15bf]`
-  a sysfs read synthesizes); then dedicated ≤ 8 GB with shared ≥ 3× dedicated. A device under the floor used to be dropped outright, which on an APU-only box
+  a sysfs read synthesizes); then dedicated ≤ 8 GB with shared ≥ 3× dedicated. The first two
+  name the device and do NOT wait on a shared-pool reading: the LACT reader reports none, and
+  gating them on it let LACT's `Granite Ridge [Radeon Graphics]` iGPU into a split ahead of two
+  R9700s (issue #173). Only the shape test, and whether the pool COUNTS, still need that reading. A device under the floor used to be dropped outright, which on an APU-only box
   hid the ONLY GPU in the machine from every budget in the program (issue #37); the floor still
   drops it, but the pool is folded first, and "do not PAIR an iGPU with a real card" is now a
   separate rule applied to the resulting SET (`dropUnpooledIntegrated`) — an all-integrated set is
@@ -376,11 +379,13 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   one physical card twice. When such a binary cannot be mapped, the unnamed positional split is
   still right as long as the lengths agree: llama.cpp's DEFAULT device list skips a device whose
   PCI id it has already taken (`llama_model_load_from_file_impl`), so at run time it holds the
-  first family's cards only. `UnnamedSplitSafe` is false only when that first family's count
+  first family's cards only, and of those no iGPU when a discrete card exists (`defaultListOf`,
+  by name: HIP calls an APU after its CPU, `ROCm2: AMD Ryzen 9 9950X ...`); zero-size entries
+  such as `BLAS` are not a family (`memoryDevices`). `UnnamedSplitSafe` is false only when that count
   differs from the plan's (#173: three planned devices, two R9700s at run time, ROCm1 handed
   ~94%), and only then does `buildCmdLines` drop `-sm`/`--main-gpu`/`--tensor-split`. Do not
-  widen it to "any multi-backend binary": a CUDA+Vulkan box whose counts agree worked before. Name matching ranks exact over containment (`deviceNameRank`: "4070" is
-  inside "4070ti") and also compares with per-API suffixes stripped (`coreDeviceName`:
+  widen it to "any multi-backend binary": a CUDA+Vulkan box whose counts agree worked before.
+  Name matching ranks exact over containment (`deviceNameRank`: "4070" is inside "4070ti") and also compares with per-API suffixes stripped (`coreDeviceName`:
   rocm-smi's `cardN (gfxNNNN)` and RADV's `(RADV <chip>)`, which otherwise never match each
   other). A backend entry's `Path` can smuggle arguments (`llama-server --device Vulkan0,Vulkan1`
   is spliced into `cmd` verbatim, and users do this): the probe then execs a file that does not

@@ -565,14 +565,24 @@ const (
 // RX ...").
 var apuNameMarkers = []string{"ryzen", "athlon", "radeon graphics"}
 
+// isAPUName reports whether a device name is an APU's by apuNameMarkers. Both
+// telemetry names and llama.cpp's own device descriptions go through it: HIP
+// names an APU after its CPU ("AMD Ryzen 9 9950X 16-Core Processor").
+func isAPUName(name string) bool {
+	name = strings.ToLower(name)
+	for _, marker := range apuNameMarkers {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // detectedIntegrated reports the device's TOPOLOGY: does it allocate out of
 // system memory? Independent of whether the pool is counted, so the pooling
 // rule and the budget rule can differ (a user may budget a discrete card's host
 // aperture without wanting it treated as an iGPU).
 func detectedIntegrated(g perf.GpuStat) bool {
-	if g.SharedTotalMB <= 0 {
-		return false
-	}
 	// The kernel said so: KFD's local_mem_size is zero, meaning the device has no
 	// memory of its own. That outranks every guess below, and it is the only
 	// signal that catches an APU whose carve-out is big enough to look like a
@@ -581,14 +591,17 @@ func detectedIntegrated(g perf.GpuStat) bool {
 	if g.Integrated {
 		return true
 	}
-	if g.MemTotalMB <= 0 {
-		return false
+	// The kernel's verdict and the name answer WHAT the device is, so neither
+	// waits on a shared-pool reading: a reader that supplies no GTT figure (an
+	// older rocm-smi, a sysfs node without mem_info_gtt_total) used to hide an
+	// APU from every test here, which is one way it can end up in a split beside
+	// the real cards (issue #173 had a Ryzen 9950X iGPU there). Whether its pool COUNTS
+	// is a separate question, which sharedPoolCounts still gates on that reading.
+	if isAPUName(g.Name) {
+		return true
 	}
-	name := strings.ToLower(g.Name)
-	for _, marker := range apuNameMarkers {
-		if strings.Contains(name, marker) {
-			return true
-		}
+	if g.SharedTotalMB <= 0 || g.MemTotalMB <= 0 {
+		return false
 	}
 	dedicated := float64(g.MemTotalMB)
 	return dedicated <= maxIntegratedDedicatedGB*1024 &&

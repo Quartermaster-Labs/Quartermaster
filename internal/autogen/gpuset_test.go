@@ -597,6 +597,38 @@ func TestAutogen_IntegratedPairingNeedsTheToggle(t *testing.T) {
 	}
 }
 
+// A reader that reports no shared pool (LACT, an rocm-smi without gtt) used to
+// hide an APU from every integrated test, because the shape test needs that
+// pool and the others waited on it. The #173 box: LACT names the Ryzen 9950X's
+// iGPU "Granite Ridge [Radeon Graphics]" with a 4GB carve-out, and it was
+// planned as a split target ahead of two R9700s.
+func TestAutogen_IntegratedWithoutSharedPool(t *testing.T) {
+	now := time.Now()
+	hist := []perf.GpuStat{
+		{ID: 0, Name: "Granite Ridge [Radeon Graphics]", MemTotalMB: 4096, MemUsedMB: 300, Timestamp: now},
+		{ID: 1, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
+		{ID: 2, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
+	}
+	got := gpuSetFromStats(hist, GpuPolicy{})
+	if len(got) != 2 || got[0].Index != 1 || got[1].Index != 2 {
+		t.Fatalf("set = %+v, want only the two cards", got)
+	}
+
+	// The kernel's verdict needs no pool reading either.
+	kfd := perf.GpuStat{ID: 0, Name: "amdgpu [1002:13c0]", Integrated: true, MemTotalMB: 4096}
+	if !detectedIntegrated(kfd) {
+		t.Fatal("KFD-flagged device without a shared pool not called integrated")
+	}
+	// ...and a card with no pool reading is still a card.
+	if detectedIntegrated(hist[1]) {
+		t.Fatal("R9700 called integrated")
+	}
+	// Its pool still does not COUNT without a reading: only the label moved.
+	if sharedPoolCounts(hist[0], SharedMemoryAuto) {
+		t.Fatal("a pool with no reading was counted")
+	}
+}
+
 // DescribeGpuStats is what cmd/monitor-test prints, and the reason it exists is
 // that the reporter of a device-specific bug has to be able to say which side of
 // the policy their machine landed on.
