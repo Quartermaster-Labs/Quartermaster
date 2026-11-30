@@ -380,7 +380,11 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   on the wrong device. Name matching ranks exact over containment (`deviceNameRank`: "4070" is
   inside "4070ti") and also compares with per-API suffixes stripped (`coreDeviceName`:
   rocm-smi's `cardN (gfxNNNN)` and RADV's `(RADV <chip>)`, which otherwise never match each
-  other). Cost is bounded twice over: `backendProbeTimeout` caps one
+  other). A backend entry's `Path` can smuggle arguments (`llama-server --device Vulkan0,Vulkan1`
+  is spliced into `cmd` verbatim, and users do this): the probe then execs a file that does not
+  exist, fails, and emits no `--device`, which is what keeps the user's own list in charge. Do not
+  "fix" the probe by splitting `Path` without also suppressing ours, since llama.cpp's last
+  `--device` wins. Cost is bounded twice over: `backendProbeTimeout` caps one
   probe, `backendProbeBudget` caps all of them together, since a generate can reach five
   distinct backend binaries and the per-probe window is deliberately generous.
 - **Sidecar SHADOWS the file row, it does not field-merge.** Override resolution is row-level
