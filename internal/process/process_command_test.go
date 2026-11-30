@@ -414,6 +414,68 @@ func TestProcessCommand_ReverseProxyPanicIsRecovered(t *testing.T) {
 	t.Errorf("expected proxy log to contain %q; got:\n%s", want, logBuf.String())
 }
 
+// TestProcessCommand_ProxyStripsBrowserOrigin pins that a browser's Origin and
+// Referer never reach the upstream. llama-server runs with --cors-origins
+// localhost and 403s any other Origin, so forwarding the playground page's
+// origin from a remote device refused every client-side completion.
+func TestProcessCommand_ProxyStripsBrowserOrigin(t *testing.T) {
+	skipIfNoSimpleResponder(t)
+
+	var mu sync.Mutex
+	var seen http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		mu.Lock()
+		seen = r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(upstream.Close)
+
+	cmd, _ := simpleResponderCmd(t, "-silent")
+	p, err := New(context.Background(), t.Name(), config.ModelConfig{
+		Cmd:                cmd,
+		Proxy:              upstream.URL,
+		CheckEndpoint:      "/health",
+		HealthCheckTimeout: 10,
+	}, logmon.NewWriter(io.Discard), logmon.NewWriter(io.Discard))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { p.Stop(testStopTimeout) })
+	_ = runAsync(t, p)
+
+	front := httptest.NewServer(p)
+	t.Cleanup(front.Close)
+
+	req, _ := http.NewRequest(http.MethodPost, front.URL+"/v1/chat/completions", strings.NewReader("{}"))
+	req.Header.Set("Origin", "http://100.116.225.42:8081")
+	req.Header.Set("Referer", "http://100.116.225.42:8081/ui/")
+	req.Header.Set("Authorization", "Bearer k")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	resp.Body.Close()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if seen == nil {
+		t.Fatal("upstream never received the request")
+	}
+	for _, h := range []string{"Origin", "Referer"} {
+		if v := seen.Get(h); v != "" {
+			t.Errorf("upstream got %s %q, want it stripped", h, v)
+		}
+	}
+	if seen.Get("Authorization") != "Bearer k" {
+		t.Errorf("Authorization = %q, other headers must pass through", seen.Get("Authorization"))
+	}
+}
+
 // syncBuffer is a concurrent-safe bytes.Buffer for capturing logmon output.
 type syncBuffer struct {
 	mu  sync.Mutex

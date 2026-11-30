@@ -51,17 +51,26 @@ export function nearestTempIdx(t: number): number {
   return bi;
 }
 
-// currentDateLine is the ONLY volatile part of the built-in system prompt.
-// Appended LAST in the system block so a date change at midnight doesn't rewrite
-// the stable prefix above it — which would invalidate the whole conversation's
-// KV cache once a day (the prefix no longer prefix-matches the cached tokens).
-// Framed as a labelled "Context —" metadata line, NOT a sentence: phrased as
+// The date is the ONLY volatile part of the built-in system prompt, and it is
+// frozen per chat: dateLineFor() renders it once, at the chat's first turn, and
+// the session keeps that string (ChatSession.dateLine) for every later turn.
+//
+// It used to be re-rendered on every turn. Appended last in the system block,
+// that kept the prompt ABOVE it stable, but the whole conversation still comes
+// after the system block: the first turn after midnight changed a token near the
+// top of the prompt and voided the chat's KV cache. A hybrid/recurrent model
+// cannot rewind, so it re-read everything. The same happened when the chat was
+// opened on a device with another locale, which formats the date differently.
+//
+// A day change is instead told on the user message that opens the turn
+// (dateChangeNote, stored as ChatMessage.dateNote and folded in by forModel), so
+// everything before that message stays byte-identical.
+//
+// Framed as a labelled "Context -" metadata line, NOT a sentence: phrased as
 // "The current date is ..." a weak-role-separation model reads it as a user
-// utterance and replies "thanks for the heads-up on the date". The label form
-// reads as ambient system context. Stable prefix ("Context — current date...")
-// is unchanged across midnight; only the date value rolls.
-export function currentDateLine(): string {
-  const date = new Date().toLocaleString(undefined, {
+// utterance and replies "thanks for the heads-up on the date".
+function formatDate(d: Date): string {
+  const date = d.toLocaleString(undefined, {
     weekday: "long",
     year: "numeric",
     month: "long",
@@ -69,7 +78,20 @@ export function currentDateLine(): string {
     timeZoneName: "short",
   });
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `Context - current date and time (for your reference; the user did not send this): ${date}${tz ? ` (${tz})` : ""}.`;
+  return `${date}${tz ? ` (${tz})` : ""}`;
+}
+
+export function dateLineFor(d: Date): string {
+  return `Context - date when this conversation started (for your reference; the user did not send this): ${formatDate(d)}.`;
+}
+
+export function dateChangeNote(d: Date): string {
+  return `Context - the date is now ${formatDate(d)} (for your reference; the user did not send this).`;
+}
+
+// localDay is the calendar day a date note is keyed on, in the device's zone.
+export function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export const REWRITE_SYSTEM =

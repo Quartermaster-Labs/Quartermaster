@@ -68,7 +68,7 @@ export const DEFAULT_FETCH_PROMPT =
 // arithmetic questions from the same confident place they answer everything
 // else, and being wrong there is invisible until it costs the user something.
 export const DEFAULT_ASSISTANT_PROMPT =
-  "The current date and time are in the 'Context - current date' line at the end of this prompt; use get_datetime for anything that line cannot answer. Mental arithmetic is often wrong, so call calculate for every real sum (totals, unit prices, percentages, differences) and convert_units for every unit conversion. They are instant; no need to mention using them.";
+  "The date is in the 'Context - date' line at the end of this prompt, or in a later 'Context - the date is now' note on a user message, which supersedes it; use get_datetime for the time and anything else those cannot answer. Mental arithmetic is often wrong, so call calculate for every real sum (totals, unit prices, percentages, differences) and convert_units for every unit conversion. They are instant; no need to mention using them.";
 
 // Appended with the situational network tools (get_weather / fetch_feed).
 export const DEFAULT_EXTRA_TOOLS_PROMPT =

@@ -19,9 +19,16 @@ export interface ChatSession {
   // marker is drawn there, i.e. where the conversation ended at the time, with
   // the kept tail (compactedCount..compactedAt) above it.
   compactedAt?: number;
-  // Set once the model has named the chat (see generateTitle). Until then the
-  // title is the first-message heuristic and is recomputed on every save.
+  // Set once the chat has been through its one title attempt (titleInPlace in
+  // lib/chatCompact.ts), whether or not the model produced a title. Until then
+  // the title is the first-message heuristic and is recomputed on every save.
   titled?: boolean;
+  // The date line, frozen at the chat's first turn (chatHelpers dateLineFor), and
+  // the local calendar day the model was last told about. A turn on a later day
+  // puts a dateNote on its user message instead of re-rendering the line, which
+  // would change the top of the prompt and void the chat's KV cache.
+  dateLine?: string;
+  dateDay?: string;
   // Model this conversation last ran on. Recorded when a turn starts and when the
   // user picks a model while this chat is open; reopening the chat re-selects it,
   // so a thread stays on the model it was built with (its KV/context, its voice)

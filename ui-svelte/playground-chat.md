@@ -11,10 +11,10 @@ Chat with **vision** (paperclip image attach → `ContentPart`/`getImageUrls`), 
 **reasoning is not** - deciding what to keep, cut and re-register is the hard part of a rewrite,
 and a no-think transform came back visibly worse), **web search**
 (`lib/webSearch.ts` → `/api/websearch`), a live KV context-usage bar, and **auto-compaction**
-(`lib/chatCompact.ts`: `summarizeConversation`/`generateTitle`, `COMPACT_AT`/`KEEP_RECENT`).
+(`lib/chatCompact.ts`: `summarizeConversation`/`summarizeInPlace`/`titleInPlace`, `COMPACT_AT`/`KEEP_RECENT`).
 
 Pure helpers live in `chatHelpers.ts` (`quotePrefix`, `TEMP_STEPS`/`TEMP_LABELS` +
-`nearestTempIdx`, `currentDateLine`, `REWRITE_SYSTEM`, attach limits + `validateImageFile`/
+`nearestTempIdx`, `dateLineFor`/`dateChangeNote`/`localDay`, `REWRITE_SYSTEM`, attach limits + `validateImageFile`/
 `fileToDataUrl`).
 
 ### Finished before the turn is
@@ -112,8 +112,9 @@ that message: `digest` (the text) and `digestInfo` (`{parts, tokens, task}`). Th
 the original; the model never sees it again.
 
 **Every path that sends history to a model goes through `forModel()`** (`lib/types.ts`):
-`regenerateFromIndex`, `summarizeLive` and its fallback, `generateTitle`, and the `textChars`
-estimate. It swaps `digest` in for the text and keeps any images after it, the same shape the
+`regenerateFromIndex`, `liveTurn` (the in-place summary and title asks), the summary fallback,
+and the `textChars` estimate. It swaps `digest` in for the text and keeps any images after it,
+puts a `dateNote` in front, the same shape the
 server built, so the next turn's prefix is byte-identical and the KV is reused. Miss one and that
 path sends the original wall of text: an overflow at best, a second full read at worst.
 `editMessage` drops both fields, since the digest described the old text. `ChatMessage` shows a
@@ -176,11 +177,25 @@ span ordinal exactly like `thinkMs`, and coalesced think rounds keep the first r
 only while collapsed. **Never the chat model**: that round trip would swap a model into VRAM (one
 GPU, one pool) for a label.
 
-**Conversation titles are the opposite call.** `chatCompact.ts` `generateTitle()` asks the chat
-model directly. It routed through `POST /api/chats/title` first and the titles were bad — an 80M
+**Conversation titles are the opposite call.** `maybeTitle` asks the chat model, in place:
+`liveTurn()` (the next turn's body plus `TITLE_PROMPT`) through `titleInPlace()` to the same
+`POST /api/chats/compact` the summary uses, so the title is a short prefill on the KV the slot
+already holds. It routed through `POST /api/chats/title` first and the titles were bad: an 80M
 model summarizing prose it was handed works, naming a topic from a chat opener does not, it copies
-the opening clause. The VRAM argument doesn't apply either: the title is generated right after that
-model streamed the first answer, so it is already resident.
+the opening clause. It then went browser-direct (first two messages, no system prompt, no
+conversation id), which the slot cache read as another conversation: on a one-slot model every
+title saved the chat out and swapped it back. And a failed title never set `titled`, so it was
+retried after EVERY turn; on a remote device it always failed (llama-server's CORS 403, since
+fixed in the proxy), costing a multi-GB swap per turn. Now one attempt per chat: any failure or
+empty reply still sets `titled` (the heuristic title stays); only an abort or a 409 (a turn
+running) waits for the next turn.
+
+**The date line is frozen per chat.** `stampDate()` (called by `regenerateFromIndex`) stores
+`dateLineFor(now)` as `ChatSession.dateLine` on the first turn, and `turnSetup` sends that string
+from then on. On a later local calendar day (`dateDay`) the user message opening the turn gets a
+`dateNote` ("Context - the date is now ..."), stored on the message and put in front of its text
+by `forModel()`. A date line re-rendered every turn changed a token near the top of the prompt at
+midnight (or on a device with another locale), and a hybrid model then re-read the whole chat.
 
 **Sources** renders only when the answer is done — mid-stream it pins under the growing answer and
 its count churns with every tool round. "Done" here means the server's `answer` delta, not `done`:

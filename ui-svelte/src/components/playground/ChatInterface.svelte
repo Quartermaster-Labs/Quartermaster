@@ -4,7 +4,7 @@
   import { tip as tooltip } from "../../lib/tooltip";
   import { get } from "svelte/store";
   import { models, backendMetrics, loadModel } from "../../stores/api";
-  import { summarizeConversation, summarizeInPlace, compactInPlacePrompt, estimateKeptTokens, generateTitle, COMPACT_AT, KEEP_RECENT } from "../../lib/chatCompact";
+  import { summarizeConversation, summarizeInPlace, compactInPlacePrompt, estimateKeptTokens, titleInPlace, TITLE_PROMPT, TitleError, COMPACT_AT, KEEP_RECENT } from "../../lib/chatCompact";
   import {
     selectedModelStore,
     selectedTabStore,
@@ -79,7 +79,7 @@
   import { dropZone } from "../../lib/dropZone";
   import Select from "../Select.svelte";
   import Toggle from "../Toggle.svelte";
-  import { quotePrefix, fmtTokens, TEMP_STEPS, TEMP_LABELS, nearestTempIdx, currentDateLine, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type ToolItem } from "./chatHelpers";
+  import { quotePrefix, fmtTokens, TEMP_STEPS, TEMP_LABELS, nearestTempIdx, dateLineFor, dateChangeNote, localDay, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type ToolItem } from "./chatHelpers";
 
   // Modes are per-conversation: switching chats drops back to a plain chat rather
   // than silently carrying rewrite/shopping into the new one. (They already reset
@@ -789,10 +789,9 @@
   // endpoint speaks. Other endpoints just chat without the tool.
 
   // Built-in system prompt prepended ahead of the user's own. Grounds the model
-  // with basic honesty/tool guidance. Always on. The volatile current-date line is
-  // deliberately NOT here — it's appended at the very END of the system block (see
-  // currentDateLine) so this prefix stays byte-identical across a midnight rollover
-  // and the KV cache isn't invalidated once a day.
+  // with basic honesty/tool guidance. Always on. The date line is deliberately NOT
+  // here: it is the chat's frozen ChatSession.dateLine, appended at the END of the
+  // system block (see dateLineFor in chatHelpers.ts and stampDate below).
   function basePrompt(
     searchAvailable: boolean,
     wikiAvailable: boolean,
@@ -893,13 +892,35 @@
       // Rewrite turns keep the full conversation for context (setting, characters,
       // goals discussed earlier) but add the transform-tool directive on top.
       isRewrite && REWRITE_SYSTEM,
-      // Volatile date LAST: everything above stays byte-identical across a midnight
-      // rollover, so the KV cache prefix survives instead of invalidating daily.
-      currentDateLine(),
+      // The date LAST, and frozen at the chat's first turn (stampDate): a later day
+      // is told on the user message instead, so the KV prefix survives midnight.
+      // The fallback only covers a side ask on a chat that never ran a turn.
+      sessionById(id)?.dateLine ?? dateLineFor(new Date()),
     ]
       .filter(Boolean)
       .join("\n\n");
     return { sys, turnTools, webEnabled, shoppingPrefs };
+  }
+
+  // Freeze the chat's date line at its first turn. On a later calendar day, tell
+  // the model on the user message that opens this turn (its dateNote, stored so
+  // every later request repeats the same bytes) rather than re-rendering the
+  // line near the top of the prompt, which would void the chat's KV cache.
+  function stampDate(id: string, idx: number) {
+    const s = sessionById(id);
+    if (!s) return;
+    const now = new Date();
+    const day = localDay(now);
+    if (!s.dateLine) {
+      patchSession(id, { dateLine: dateLineFor(now), dateDay: day });
+      return;
+    }
+    if (s.dateDay === day) return;
+    const m = s.messages[idx];
+    if (m?.role !== "user" || m.dateNote) return;
+    const messages = [...s.messages];
+    messages[idx] = { ...m, dateNote: dateChangeNote(now) };
+    patchSession(id, { messages, dateDay: day });
   }
 
   async function regenerateFromIndex(id: string, idx: number) {
@@ -934,6 +955,7 @@
     if (pendingCtx?.chatId === id) pendingCtx = null;
     // Remove all messages after the edited user message
     patchSession(id, { messages: sessionById(id)!.messages.slice(0, idx + 1) });
+    stampDate(id, idx);
 
     // Rewrite turn? The user message at idx carries the rewrite instruction;
     // its content is the original prose to diff the model's output against.
@@ -1283,16 +1305,41 @@
     }
   }
 
-  // Name the chat from the opening exchange, once. Best-effort: any failure or
-  // empty result leaves the first-message heuristic title in place.
+  // Name the chat once, asked in place on the conversation the model holds
+  // (titleInPlace). Best-effort, and it is tried ONCE: a failure or an empty
+  // reply still sets `titled`, leaving the first-message heuristic title, so a
+  // model that cannot title does not pay a request after every turn. Only an
+  // abort or a 409 (a turn already running) leaves it for the next turn.
   async function maybeTitle(id: string, modelId: string, signal: AbortSignal) {
     const session = sessionById(id);
     if (!session || session.titled) return;
     if (!session.messages.some((m) => m.role === "assistant" && typeof m.content === "string" && m.content.trim())) return;
-    const title = await generateTitle(modelId, (session.messages as ChatMessage[]).map(forModel), signal);
+    let title = "";
+    try {
+      title = await titleInPlace(liveTurn(id, modelId, TITLE_PROMPT), signal);
+    } catch (e) {
+      if (signal.aborted || (e instanceof Error && e.name === "AbortError")) return;
+      if (e instanceof TitleError && e.status === 409) return;
+      console.warn("chat title failed, keeping the heuristic title:", e);
+    }
     // The user may have renamed the chat while the model was thinking.
-    if (!title || sessionById(id)?.titled) return;
-    patchSession(id, { title, titled: true }); // no bump — a late title shouldn't reorder
+    if (sessionById(id)?.titled) return;
+    // no bump: a late title should not reorder the rail
+    patchSession(id, title ? { title, titled: true } : { titled: true });
+  }
+
+  // The body the next turn would send (system prompt, the uncompacted history,
+  // tools), with `instruction` as one more user message. Sent to
+  // /api/chats/compact it is a continuation of the resident KV, so a side ask
+  // (a summary, a title) neither evicts the chat nor prefills it cold.
+  function liveTurn(id: string, modelId: string, instruction: string): Record<string, unknown> {
+    const s = sessionById(id)!;
+    const { sys, turnTools } = turnSetup(id, modelId, false, s.summary ?? "");
+    const messages: ChatMessage[] = [];
+    if (sys) messages.push({ role: "system", content: sys });
+    messages.push(...(s.messages.slice(s.compactedCount ?? 0) as ChatMessage[]).map(forModel));
+    messages.push({ role: "user", content: instruction });
+    return { chatId: id, model: modelId, messages, tools: turnTools.length ? turnTools : undefined };
   }
 
   // Auto-compact: once the live server KV usage crosses COMPACT_AT, fold every
@@ -1364,18 +1411,12 @@
     const s = sessionById(id)!;
     const summary = s.summary ?? "";
     const curCompacted = s.compactedCount ?? 0;
-    const { sys, turnTools } = turnSetup(id, modelId, false, summary);
-    const messages: ChatMessage[] = [];
-    if (sys) messages.push({ role: "system", content: sys });
-    messages.push(...(s.messages.slice(curCompacted) as ChatMessage[]).map(forModel));
     // `?.`: a tail with no user message in it snaps the boundary to the end.
-    messages.push({ role: "user", content: compactInPlacePrompt(!!summary, getTextContent(s.messages[boundary]?.content ?? "")) });
+    const turn = liveTurn(id, modelId, compactInPlacePrompt(!!summary, getTextContent(s.messages[boundary]?.content ?? "")));
     try {
-      const r = await summarizeInPlace(
-        { chatId: id, model: modelId, messages, tools: turnTools.length ? turnTools : undefined },
-        signal,
-      );
-      const heldChars = JSON.stringify(turnTools).length + textChars(messages) + r.text.length;
+      const r = await summarizeInPlace(turn, signal);
+      const heldChars =
+        JSON.stringify(turn.tools ?? []).length + textChars(turn.messages as ChatMessage[]) + r.text.length;
       return { text: r.text, heldTokens: r.tokens, heldChars };
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") throw e;

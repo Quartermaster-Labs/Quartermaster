@@ -502,6 +502,27 @@ func (p *ProcessCommand) run() {
 	}
 }
 
+// stripBrowserOrigin drops the headers that make a proxied request look like a
+// browser talking to the upstream directly.
+//
+// autogen launches llama-server with --cors-origins localhost (generate_cmd.go),
+// which answers 403 permission_error "Cross-origin request not allowed" to any
+// request whose Origin is not localhost. A browser fetch from the playground
+// carries its page's Origin, and the reverse proxy forwards headers as-is, so
+// every client-side call made from a remote device (the phone over Tailscale:
+// chat titles, the compaction fallback, prompt enhance) was refused upstream.
+// Worse, the refusal landed AFTER the slot cache had already swapped the
+// conversation in, so each one cost a multi-GB KV save and restore for nothing.
+//
+// The browser's origin is quartermaster's concern, not the upstream's: our own
+// listener already authorised the request, and the lockdown exists to keep
+// pages from reaching the upstream port directly, which this does not loosen.
+// Referer goes with it since it carries the same page URL.
+func stripBrowserOrigin(h http.Header) {
+	h.Del("Origin")
+	h.Del("Referer")
+}
+
 // rewritesVoicesPath reports whether this upstream needs /v1/audio/voices mapped
 // onto /v1/voices. Exactly ONE engine does: qwentts.cpp, whose tts-server keeps
 // its voice list at /v1/voices. Every other speech backend here serves the
@@ -569,6 +590,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	origDirector := reverseProxy.Director
 	reverseProxy.Director = func(r *http.Request) {
 		origDirector(r)
+		stripBrowserOrigin(r.Header)
 		if !rewriteVoices {
 			return
 		}
