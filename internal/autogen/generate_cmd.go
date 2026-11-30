@@ -394,9 +394,9 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		// have no CUDA_DEVICE_ORDER to pin it with. When the list cannot be
 		// resolved the flags stay as they were, which is what shipped and what
 		// issue #4 was tested on, EXCEPT on a binary built with several backends
-		// (UnnamedSplitSafe): there the backend's own list counts each card once
-		// per backend, a positional ratio lands on the wrong devices (issue #173),
-		// and emitting no split at all is the safe answer.
+		// whose runtime list provably has a different length from the plan
+		// (UnnamedSplitSafe): a positional ratio then lands on the wrong devices
+		// (issue #173), and emitting no split at all is the safe answer.
 		split := fmt.Sprintf("-sm layer --main-gpu %d", prof.MainGpu)
 		ts := prof.TensorSplit
 		devs, order := DeviceFlagFor(s.ServerExe, s.GpuSetOrEmpty(), prof.MainGpu)
@@ -406,7 +406,7 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		case devs != "":
 			ts = PermuteSplit(ts, order)
 			split = fmt.Sprintf("--device %s -sm layer --main-gpu %d", devs, len(order)-1)
-		case !UnnamedSplitSafe(s.ServerExe):
+		case !UnnamedSplitSafe(s.ServerExe, s.GpuSetOrEmpty()):
 			split = ""
 		}
 		if split != "" {

@@ -46,7 +46,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `budgets.go` | Hardware-derived STARTING budgets: `RecommendedVramGB` (free VRAM) / `RecommendedRamGB` (available RAM), and `seedHardwareBudgets`, which `LoadGenerateFile` uses to replace `applyDefaults`' 7 GB/24 GB placeholders when neither the file nor the sidecar pinned them. One cached probe per process. |
 | `vram.go` | Live free-VRAM sampling via `internal/perf` (`SampleFreeVramGB`, `resolveAutoVram`) for the `autoVram` setting. POOLED across every eligible adapter since issue #4, via `gpuset.go`. Budgets against the **idle high-water mark** (`noteFreeVramGB`), never the raw sample — autoVram re-resolves on every `EnsureConfig` *and* every estimate preview, both of which run while models are loaded. |
 | `gpuset.go` | Multi-GPU device set (`GpuSet`, `GpuDevice`): eligibility (`gpuSetFromStats`, `EligibleGpuStats`, `LiveGpuSet`), the device policy (`GpuPolicy`, `SharedMemoryAuto/On/Off`, `detectedIntegrated`, `effectiveGpuStat`, `DescribeGpuStats`), pooled `FreeGB`/`TotalGB`, `MainIndex`, the `--tensor-split` ratio (`TensorSplit`, `FormatSplit`), the extra-device overhead the sizer must charge (`ExtraDeviceOverheadGB`), and `ResolveGpuSet` (60s-cached resolve into `Settings.Gpus`). The header comment carries the split math. |
-| `backenddev.go` | What the BACKEND calls each device (`ListBackendDevices` over `--list-devices`, memoised per binary), and the map from a resolved `GpuSet` onto those ids (`BackendIDs`, `DeviceFlagFor`), drawn from one backend family on a multi-backend build. Refuses on any unmatched device so the caller degrades to unnamed placement, or to NO split when `UnnamedSplitSafe` says the binary lists several backends. |
+| `backenddev.go` | What the BACKEND calls each device (`ListBackendDevices` over `--list-devices`, memoised per binary), and the map from a resolved `GpuSet` onto those ids (`BackendIDs`, `DeviceFlagFor`), drawn from one backend family on a multi-backend build. Refuses on any unmatched device so the caller degrades to unnamed placement, or to NO split when `UnnamedSplitSafe` sees a multi-backend binary whose runtime list differs in length from the plan. |
 | `liveoffload.go` | Spawn-time placement recompute (`LiveOffloadArgs`), including the live `--tensor-split` retune (`retuneTensorSplit`). → `liveoffload.md` |
 | `pinnedhost.go` | `PinnedHostGB`: host memory a healthy llama-server pins beyond `EstRamGB` (token_embd on a whole-model placement, f16 attention masks at ctx x ub x 8 B, a 128 MB remainder), carried as `PlacedEstimate.PinnedGB` so the post-load demotion check (`internal/server/vramdemotion.go`) does not read it as a spill. The measurements and why 8 B is the high end are in the file. |
 | `vllm.go` | Backend selection (`resolveBackend`, `resolveBackendPreferring`, `kindClass`) + the vllm emitter. → `backends.md` |
@@ -373,11 +373,13 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   Vulkan) lists every card once per backend under the same name** (issue #173). `BackendIDs`
   therefore draws the whole mapping from ONE family (`backendFamilies`, the id minus its
   ordinal), trying families in listing order (the backend's own preference); mixing could name
-  one physical card twice. And "emits exactly what shipped" does NOT hold there: when such a
-  binary cannot be mapped, `UnnamedSplitSafe` is false and `buildCmdLines` drops `-sm`/
-  `--main-gpu`/`--tensor-split` altogether, because positions in a list that counts each card
-  twice (or de-duplicates by PCI id, depending on the llama.cpp version) put a share and its KV
-  on the wrong device. Name matching ranks exact over containment (`deviceNameRank`: "4070" is
+  one physical card twice. When such a binary cannot be mapped, the unnamed positional split is
+  still right as long as the lengths agree: llama.cpp's DEFAULT device list skips a device whose
+  PCI id it has already taken (`llama_model_load_from_file_impl`), so at run time it holds the
+  first family's cards only. `UnnamedSplitSafe` is false only when that first family's count
+  differs from the plan's (#173: three planned devices, two R9700s at run time, ROCm1 handed
+  ~94%), and only then does `buildCmdLines` drop `-sm`/`--main-gpu`/`--tensor-split`. Do not
+  widen it to "any multi-backend binary": a CUDA+Vulkan box whose counts agree worked before. Name matching ranks exact over containment (`deviceNameRank`: "4070" is
   inside "4070ti") and also compares with per-API suffixes stripped (`coreDeviceName`:
   rocm-smi's `cardN (gfxNNNN)` and RADV's `(RADV <chip>)`, which otherwise never match each
   other). A backend entry's `Path` can smuggle arguments (`llama-server --device Vulkan0,Vulkan1`

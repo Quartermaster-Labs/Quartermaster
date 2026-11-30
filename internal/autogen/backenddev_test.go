@@ -197,30 +197,42 @@ func TestAutogen_BackendIDs_NeverMixesBackends(t *testing.T) {
 }
 
 // When the devices cannot be named, the unnamed fallback is positional against
-// the backend's own list. On a multi-backend build that list counts each card
-// once per backend, so the positions mean nothing and the split must be dropped
-// rather than emitted.
+// the backend's default list, which on a multi-backend build is the FIRST
+// family's cards (llama.cpp skips later duplicates by PCI id). The positions are
+// as good as they ever were when that family matches the plan's length, and
+// provably wrong when it does not: issue #173 planned three devices against a
+// two-card runtime list.
 func TestAutogen_UnnamedSplitSafe(t *testing.T) {
-	set := GpuSet{
-		{Index: 0, Name: "something telemetry made up", TotalGB: 31.86, FreeGB: 31},
-		{Index: 1, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
-	}
 	dual := filepath.Join(t.TempDir(), "llama-server-dual")
 	seedBackendDevCache(t, dual, parseBackendDevices(dualBackendListDevicesOut))
-	if devs, _ := DeviceFlagFor(dual, set, 1); devs != "" {
-		t.Fatalf("DeviceFlagFor = %q, want a refusal (one card has no match)", devs)
+
+	three := GpuSet{
+		{Index: 0, Name: "amdgpu [1002:13c0]", TotalGB: 4, FreeGB: 3.5},
+		{Index: 1, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
+		{Index: 2, Name: "AMD Radeon AI PRO R9700", TotalGB: 31.86, FreeGB: 31},
 	}
-	if UnnamedSplitSafe(dual) {
-		t.Fatal("UnnamedSplitSafe = true on a ROCm+Vulkan listing, want false")
+	if devs, _ := DeviceFlagFor(dual, three, 2); devs != "" {
+		t.Fatalf("DeviceFlagFor = %q, want a refusal (one device has no match)", devs)
+	}
+	if UnnamedSplitSafe(dual, three) {
+		t.Fatal("UnnamedSplitSafe = true for 3 planned devices on a 2-card ROCm+Vulkan build, want false")
 	}
 
+	// Same binary, a plan the runtime list agrees with in length: no regression
+	// against what shipped, even though the cards could not be named.
+	two := GpuSet{three[0], three[1]}
+	if !UnnamedSplitSafe(dual, two) {
+		t.Fatal("UnnamedSplitSafe = false when the first family matches the plan's length, want the shipped behaviour")
+	}
+
+	// A single-backend listing never changes, whatever the counts.
 	single := filepath.Join(t.TempDir(), "llama-server-vulkan")
 	seedBackendDevCache(t, single, parseBackendDevices(llamaListDevicesOut))
-	if !UnnamedSplitSafe(single) {
+	if !UnnamedSplitSafe(single, three) {
 		t.Fatal("UnnamedSplitSafe = false on a one-backend listing, want the shipped behaviour")
 	}
 	// No listing at all is no evidence either way: keep what shipped.
-	if !UnnamedSplitSafe(filepath.Join(t.TempDir(), "nope")) {
+	if !UnnamedSplitSafe(filepath.Join(t.TempDir(), "nope"), three) {
 		t.Fatal("UnnamedSplitSafe = false with no probe, want true")
 	}
 }
@@ -243,18 +255,30 @@ func TestAutogen_DualBackend_LaunchFlags(t *testing.T) {
 		t.Fatalf("named dual-backend launch:\n%s", got)
 	}
 
+	// The issue's own shape: three planned devices, one unnameable, against a
+	// runtime list of two. No split at all beats a split on the wrong cards.
 	unnamed := Settings{ServerExe: exe, Gpus: GpuSet{
 		{Index: 0, Name: "amdgpu [1002:13c0]", TotalGB: 4, FreeGB: 3.5},
 		{Index: 1, Name: "AMD Radeon AI PRO R9700 card1 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
+		{Index: 2, Name: "AMD Radeon AI PRO R9700 card2 (gfx1201)", TotalGB: 31.86, FreeGB: 31},
 	}}
-	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, nil), " ")
+	prof3 := profile{Name: "solo", TensorSplit: []float64{0.03, 0.49, 0.47}, MainGpu: 2}
+	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof3, 8192, 99, 0, "f16", "f16", false, nil), " ")
 	if strings.Contains(got, "--tensor-split") || strings.Contains(got, "--main-gpu") || strings.Contains(got, "--device") {
 		t.Fatalf("unnamed dual-backend launch still emitted a positional split:\n%s", got)
 	}
 
+	// Unnameable, but the plan and the deduped runtime list agree in length:
+	// keep the positional split that shipped, no regression.
+	unnamed2 := Settings{ServerExe: exe, Gpus: GpuSet{unnamed.Gpus[0], unnamed.Gpus[1]}}
+	got = strings.Join(buildCmdLines(unnamed2, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, nil), " ")
+	if !strings.Contains(got, "-sm layer --main-gpu 0") || !strings.Contains(got, "--tensor-split 0.51,0.49") || strings.Contains(got, "--device") {
+		t.Fatalf("unnamed 2-device dual-backend launch lost its positional split:\n%s", got)
+	}
+
 	// The user's own ratio is theirs to keep, named or not.
-	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof, 8192, 99, 0, "f16", "f16", false, &Override{TensorSplit: "1,1"}), " ")
-	if !strings.Contains(got, "-sm layer --main-gpu 0") {
+	got = strings.Join(buildCmdLines(unnamed, Metadata{}, row, prof3, 8192, 99, 0, "f16", "f16", false, &Override{TensorSplit: "1,1"}), " ")
+	if !strings.Contains(got, "-sm layer --main-gpu 2") {
 		t.Fatalf("pinned-split launch lost its split flags:\n%s", got)
 	}
 }

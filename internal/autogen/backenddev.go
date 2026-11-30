@@ -340,23 +340,30 @@ func backendFamilies(devs []BackendDevice) [][]BackendDevice {
 //
 // Without --device those positions index the BACKEND's default device list.
 // On a single-backend build that list is close enough to telemetry's to be
-// worth the guess, and it is what issue #4 was verified on. On a build listing
-// more than one backend family it is not: every card appears once per backend,
-// and llama.cpp then de-duplicates by PCI id (or, on older builds, does not), so
-// the list a position refers to cannot be known from here. Issue #173: a
-// three-entry ratio against that list put one card's share, and the KV that
-// follows it, on the wrong device, and the load died on a 63GB buffer. Dropping
-// the ratio there lets llama.cpp split by its own free-memory reading, which is
-// what the same binary does when launched by hand.
+// worth the guess, and it is what issue #4 was verified on, so a single-family
+// listing always answers true: the shipped behaviour, untouched.
+//
+// A build listing several families (ROCm + Vulkan) shows every card once per
+// backend. llama.cpp's default list keeps the FIRST family's cards: it skips a
+// later device whose PCI id it already holds ("skipping device ... with the same
+// id", llama_model_load_from_file_impl), and even a backend reporting no id only
+// appends its duplicates AFTER them, where a short ratio never reaches. So the
+// positions address the first family, and the guess is as good as the shipped
+// one exactly when that family has as many cards as the plan. Issue #173 is the
+// case where it does not: three planned devices, a two-card runtime list, and a
+// three-entry ratio that handed one card ~94% of the model and its KV, which
+// died on a 63GB buffer. Dropping the ratio there lets llama.cpp split by its own
+// free-memory reading, which is what the same binary does when run by hand.
 //
 // No listing at all (old build, probe failed) is no evidence either way, so it
 // keeps the behaviour that shipped.
-func UnnamedSplitSafe(exe string) bool {
+func UnnamedSplitSafe(exe string, g GpuSet) bool {
 	devs, err := ListBackendDevices(exe)
 	if err != nil {
 		return true
 	}
-	return len(backendFamilies(devs)) < 2
+	fams := backendFamilies(devs)
+	return len(fams) < 2 || len(fams[0]) == len(g)
 }
 
 // deviceNamesMatch compares adapter names across two APIs that describe the same
