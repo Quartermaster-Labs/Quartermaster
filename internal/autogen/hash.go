@@ -371,7 +371,11 @@ const hashCacheSuffix = ".modelhash"
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
 // v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
 // at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
-const genVersion = "v128"
+// v131: llama entries drop --kv-unified. A shared KV buffer made each slot's decode
+// attend across every slot's context (~4x slower per slot at --parallel 4); -c was
+// already per-slot x N, which llama.cpp now splits evenly. (v129/v130 are taken by
+// the multi-backend-devices branch.)
+const genVersion = "v131"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
