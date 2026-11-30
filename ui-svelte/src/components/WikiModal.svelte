@@ -2,6 +2,7 @@
   import { BookOpen, Search, X } from "lucide-svelte";
   import { WIKI_ARTICLES, searchWiki, groupWikiArticles, type WikiArticle } from "../lib/wiki";
   import { renderMarkdown } from "../lib/markdown";
+  import VersionStamp from "./VersionStamp.svelte";
 
   // `articleId` opens the modal directly to a given article (e.g. a chat wiki
   // citation chip). Null = default to the first article.
@@ -53,6 +54,8 @@
         <div class="flex items-center gap-2 min-w-0 text-txtmain">
           <BookOpen size={18} class="text-primary" />
           <span class="text-sm font-medium shrink-0">Quartermaster Help</span>
+          <!-- Help is where people look for "About": the version belongs here. -->
+          <VersionStamp />
           <span class="text-txtsecondary text-xs">·</span>
           <span class="text-txtsecondary text-xs truncate">Tip: you can ask the assistant in the playground for help with using Quartermaster</span>
         </div>

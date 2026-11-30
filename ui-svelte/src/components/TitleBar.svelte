@@ -15,7 +15,7 @@
   // by packaging/icons/gen.py. assets/logo.png is the older plated wordmark and
   // would put a second, different icon on screen.
   import mark from "../assets/mark.png";
-  import { versionInfo } from "../stores/api";
+  import VersionStamp from "./VersionStamp.svelte";
   import WindowControls from "./WindowControls.svelte";
   import TabStrip from "./TabStrip.svelte";
   import { showDashboard } from "../stores/appTabs";
@@ -74,11 +74,6 @@
     return () => cancelAnimationFrame(id);
   });
 
-  // The version only becomes known once the event stream connects, and the
-  // store's placeholder until then is the literal string "unknown" -- which is
-  // worse than nothing in a caption bar, so render nothing instead of it.
-  const version = $derived($versionInfo.version === "unknown" ? "" : $versionInfo.version);
-
   // The mark carries the connection state the green dot used to: full colour
   // when connected, pulsing and desaturated while connecting, greyed out and
   // ringed in the error colour when the stream is down. Losing the signal
@@ -135,16 +130,7 @@
          rather than as part of it -- $appTitle is user-editable, and the two
          must not look like one string. shrink-0 keeps the version whole while
          the title above it is the thing that truncates. -->
-    {#if version}
-      <span
-        class="shrink-0 font-mono text-micro tabular-nums text-txtsecondary/60"
-        use:tip={`Version: ${version}
-Commit: ${$versionInfo.commit?.substring(0, 7) ?? "unknown"}
-Build date: ${$versionInfo.build_date ?? "unknown"}`}
-      >
-        {version}
-      </span>
-    {/if}
+    <VersionStamp />
 
     <!-- Tabs sit between the build stamp and the empty middle: they read as
          opened ON the app rather than as part of its name. -->

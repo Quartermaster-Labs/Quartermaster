@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/setup"
 	"github.com/quartermaster-labs/quartermaster/internal/update"
@@ -61,6 +62,7 @@ const minServerBytes = 4 << 20
 // still installs when the release happens to carry binaries, and the failure it
 // reports names something a user can act on.
 func place(c setup.Choices, log func(string)) error {
+	stopRunningInstall(c.Dir, log)
 	if err := placeBinary(c, log); err != nil {
 		return err
 	}
@@ -87,6 +89,46 @@ func placeBinary(c setup.Choices, log func(string)) error {
 		}
 	}, log)
 	return err
+}
+
+// quitTimeout bounds the old instance's -quit. That flag waits up to 30s for a
+// graceful shutdown (a big model releasing VRAM is not instant) and 5s more
+// after a forced kill; the rest is slack for its own boot.
+const quitTimeout = 45 * time.Second
+
+// stopRunningInstall shuts down a Quartermaster already running from dir
+// before its files are replaced: the unix counterpart of PrepareToInstall in
+// packaging/windows/installer.iss.
+//
+// Without it, an upgrade over a running install looked like it worked and did
+// not. Replacing the binary is a rename, which Linux allows under a running
+// process, so nothing failed; then launch() started the new binary, whose
+// packaged -app default hands off to any instance already answering on the
+// port (singleinstance.go) and exits. The user got a window onto the OLD
+// version, still running from a deleted inode, and had to find it with ps.
+// It also keeps the old server's llama-server children from holding bin/ while
+// the backend step rewrites it.
+//
+// The installed binary's own -quit, not a request from here: the listen address
+// comes from the install's stored settings, and that resolution lives in the
+// server (bundle.go, applyAppSettings). Asking the binary that owns those
+// settings finds the port the same way the running instance chose it.
+//
+// Never fatal. A first install has nothing to stop, and a build too old to
+// know -quit exits with a flag error: neither is a reason to refuse an install.
+func stopRunningInstall(dir string, log func(string)) {
+	exe, err := installedBinary(dir)
+	if err != nil {
+		return
+	}
+	log("stopping the running Quartermaster")
+	ctx, cancel := context.WithTimeout(context.Background(), quitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-quit")
+	cmd.Dir = dir
+	if err := cmd.Run(); err != nil {
+		log(fmt.Sprintf("could not stop the running Quartermaster (%v); restart it after setup to pick up the new version", err))
+	}
 }
 
 // placeEmbedded writes the payload into the install directory under the name
