@@ -14,26 +14,60 @@ import (
 const bytesPerMB = 1024 * 1024
 
 // kfdNodeProps is the part of a KFD topology node's properties file that
-// decides "integrated". An APU is a GPU node whose local_mem_size is zero:
-// the kernel's own statement that the device has no memory of its own, which is
-// worth more than any product-name or size-ratio heuristic.
+// decides "integrated": the node's graphics IP, as gfx_target_version.
+//
+// NOT local_mem_size. That key looks like the answer ("no memory of its own")
+// and is not one: kfd_topology.c prints it as a literal 0ULL for EVERY GPU node,
+// so reading it as the APU verdict classified every AMD card on the rocm-smi and
+// sysfs readers as integrated, folding a discrete card's GTT aperture into its
+// budget. Issue #173's dump shows it: two R9700s and the iGPU, all 0.
+//
+// The graphics IP does answer it. AMD gives its APUs their own GC versions
+// (gfx1036 is Raphael/Granite Ridge's iGPU and nothing else), so a version on
+// apuGfxTargets is the kernel naming the silicon. A version that is not on the
+// list is "not known to be an APU", and the name and shape heuristics in
+// autogen still get their say.
 type kfdNodeProps struct {
 	LocationID uint64
 	SimdCount  uint64
-	// LocalMemBytes is local_mem_size, and HasLocalMem records that the file
-	// carried the key at all: a kernel too old to report it, or a file that was
-	// read in a truncated state, must answer "unknown" rather than "zero".
-	LocalMemBytes uint64
-	HasLocalMem   bool
+	// GfxTarget is gfx_target_version (major*10000 + minor*100 + step, so
+	// gfx1036 is 100306). Zero when the key is absent: a kernel too old to
+	// report it must answer "unknown", not "discrete".
+	GfxTarget uint64
+}
+
+// apuGfxTargets are the gfx_target_version values KFD gives an APU's iGPU, from
+// kfd_device.c's table. Shared versions are left out on purpose: 9.4.3
+// (90402) is both the MI300A APU and the MI300X card, and an MI300A's HBM is
+// its own memory anyway, so treating it as a card is the right budget.
+var apuGfxTargets = map[uint64]string{
+	70000:  "Kaveri",
+	80001:  "Carrizo",
+	90002:  "Raven / Picasso",
+	90012:  "Renoir / Cezanne",
+	100103: "Cyan Skillfish",
+	100303: "Van Gogh",
+	100305: "Rembrandt",
+	100306: "Raphael / Granite Ridge / Mendocino",
+	110003: "Phoenix / Hawk Point",
+	110500: "Strix Point",
+	110501: "Strix Halo",
+	110502: "Krackan Point",
+	110503: "GFX 11.5.3",
+	110504: "GFX 11.5.4",
 }
 
 // HasGPU reports whether this is a GPU node. KFD lists CPU nodes in the same
-// topology, and they have no local memory either; they also have no SIMDs.
+// topology, and they have no SIMDs.
 func (p kfdNodeProps) HasGPU() bool { return p.SimdCount > 0 }
 
-// IsAPU reports whether the node is a GPU with no dedicated memory.
+// Known reports whether the node can be classified at all.
+func (p kfdNodeProps) Known() bool { return p.HasGPU() && p.GfxTarget != 0 }
+
+// IsAPU reports whether the node is an APU's iGPU by its graphics IP.
 func (p kfdNodeProps) IsAPU() bool {
-	return p.HasGPU() && p.HasLocalMem && p.LocalMemBytes == 0
+	_, apu := apuGfxTargets[p.GfxTarget]
+	return p.HasGPU() && apu
 }
 
 // parseKFDProps reads a KFD node's properties ("key value" per line).
@@ -53,9 +87,8 @@ func parseKFDProps(text string) kfdNodeProps {
 			p.LocationID = v
 		case "simd_count":
 			p.SimdCount = v
-		case "local_mem_size":
-			p.LocalMemBytes = v
-			p.HasLocalMem = true
+		case "gfx_target_version":
+			p.GfxTarget = v
 		}
 	}
 	return p

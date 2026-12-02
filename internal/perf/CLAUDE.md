@@ -28,7 +28,7 @@ Live system and GPU/VRAM monitoring for the serving host. It samples CPU, memory
 
   `SharedTotalMB` / `SharedUsedMB` are the SECOND pool: system memory the device can address (AMD GTT, and the host aperture a discrete card maps too) — **not** the device's own memory. They are reported raw and NOT part of `MemTotalMB`; whether they count toward inference VRAM is a policy decision made in `internal/autogen` (`GpuPolicy.SharedMemory`), because the same signal means "this is the whole GPU" on an APU (issue #37) and "this is slow host memory" on a card. Every platform fills them where it can: rocm-smi's `GTT Total*` columns, the Linux sysfs reader's `mem_info_gtt_*`, and on Windows DXGI's `SharedSystemMemory` (size) with PDH `\GPU Adapter Memory(*)\Shared Usage` (usage, by LUID). An nvidia-smi card reports none — NVML has no aperture figure — so the fields stay 0 there and every consumer behaves exactly as it did before.
 
-  `Integrated` is the KERNEL's verdict rather than a size guess: on Linux the reader asks KFD, whose topology reports `local_mem_size == 0` for a device with no memory of its own. False also covers "no kernel source available" (Windows, NVIDIA, a container without KFD), so it only ever ADDS confidence — `internal/autogen` still runs its name/shape heuristics when it is false. `NodeID` is rocm-smi's `Node ID` column, carried (`json:"-"`) so the Linux poll loop can ask KFD about that node; -1 means the tool did not report one.
+  `Integrated` is the KERNEL's verdict rather than a size guess: on Linux the reader asks KFD for the node's graphics IP (`gfx_target_version`), and a version on `apuGfxTargets` is an APU's iGPU. False also covers "no kernel source available" (Windows, NVIDIA, a container without KFD), so it only ever ADDS confidence — `internal/autogen` still runs its name/shape heuristics when it is false. `NodeID` is rocm-smi's `Node ID` column, carried (`json:"-"`) so the Linux poll loop can ask KFD about that node; -1 means the tool did not report one.
 - `SysStat` (`types.go`) — CPU per-core, memory, swap, load average, and network IO.
 - `Monitor` (`monitor.go`) — owns RW-locked ring buffers and listener sets.
   - `New` (`monitor.go`) — clamps `Every` to ≥100ms; sizes ring to ~1 hour of samples.
@@ -48,7 +48,7 @@ Live system and GPU/VRAM monitoring for the serving host. It samples CPU, memory
 | darwin (Apple Silicon) | mactop (headless JSON) → ioreg (`IOGPU`) | `monitor_darwin.go`, `gpu_parse.go` |
 | unix (Linux/BSD) | LACT (unix socket) → nvidia-smi → rocm-smi (`--showmeminfo vram gtt`) → sysfs (kernel counters + KFD, no tool needed) | `monitor_unix.go`, `gpu_parse.go`, `linux_parse.go` |
 
-LACT wins the Linux chain when its daemon runs, and it is the thinnest reader: no GTT (`Shared*` stay 0), no KFD `Integrated`, and the device names and order are LACT's own (PCI-database style names such as `Granite Ridge [Radeon Graphics]`; on the #173 box the iGPU came FIRST, while rocm-smi lists it last). So nothing kernel-side classifies an iGPU behind it: autogen's APU name markers are the only signal (issue #173).
+LACT wins the Linux chain when its daemon runs, and it is the thinnest reader: no GTT (`Shared*` stay 0), no KFD `Integrated`, and the device names and order are LACT's own (PCI-database style `<codename> [<marketing name>]`: the #173 box's iGPU reads `Granite Ridge [Radeon 610M]`, and came FIRST, while rocm-smi lists it last). So nothing kernel-side classifies an iGPU behind it: autogen's APU name markers are the only signal (issue #173).
 
 When no backend works, `getGpuStats` returns `ErrNoGpuTool` and the monitor logs at info and continues with sys stats only.
 
@@ -73,10 +73,16 @@ When no backend works, `getGpuStats` returns `ErrNoGpuTool` and the monitor logs
   the kernel has no `product_name` (an APU has none) — `amdgpu [1002:15bf]` — deliberately not
   product-shaped, so the sizer's name heuristics cannot match a string this reader made up. The walk
   is covered by a fixture-tree test (`sysfs_linux_test.go`), since CI has no AMD card.
-- **KFD is the only classification signal that comes from the kernel, and it wins.** An APU's KFD
-  node reports `local_mem_size == 0`; `applyKFDIntegration` (rocm-smi path, by `Node ID`) and
-  `kfdIsAPUByBDF` (sysfs path, by PCI address) set `GpuStat.Integrated` from it. That is what catches
-  the APUs no heuristic can: a Strix Halo with a 16GB carve-out reads like a card's VRAM, its name
+- **KFD is the only classification signal that comes from the kernel, and it wins.** The signal is
+  the node's graphics IP: AMD gives its APUs their own GC versions, so `gfx_target_version` on
+  `apuGfxTargets` (`linux_parse.go`, from the kernel's `kfd_device.c` table) names the silicon.
+  `applyKFDIntegration` (rocm-smi path, by `Node ID`) and `kfdIsAPUByBDF` (sysfs path, by PCI
+  address) set `GpuStat.Integrated` from it. **Never `local_mem_size`**: it reads like "no memory
+  of its own" and `kfd_topology.c` prints it as a literal `0ULL` for every GPU node, so until
+  v1.11.1 every AMD card on these two readers was classified integrated and had its GTT aperture
+  folded into its budget (issue #173's KFD dump: two R9700s and the iGPU, all 0). An unknown
+  version is "not known to be an APU", and autogen's name/shape heuristics still run. The table is
+  what catches the APUs no heuristic can: a Strix Halo with a 16GB carve-out reads like a card's VRAM, its name
   matches no marker, and the aperture ratio is under 3x. "Not an APU" and "KFD cannot answer" are
   separate returns — a missing file must not look like a discrete card. On the sysfs path an
   integrated card's used GTT is also reconciled against `kfdProcBytes`, because ROCm can hand out

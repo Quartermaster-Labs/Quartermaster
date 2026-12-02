@@ -2,47 +2,66 @@ package perf
 
 import "testing"
 
-func TestParseKFDProps_ApuHasNoLocalMemory(t *testing.T) {
-	// A 780M as KFD describes it: a GPU node with no local memory of its own.
+func TestParseKFDProps_ApuGraphicsIP(t *testing.T) {
+	// A 780M as KFD describes it. local_mem_size is 0 here, and it is 0 on a
+	// discrete card too (kfd_topology.c hardcodes it), so only the graphics IP
+	// says what this is.
 	const props = `cpu_cores_count 0
 simd_count 12
 mem_banks_count 1
 local_mem_size 0
+gfx_target_version 110003
 location_id 1024
 name gfx1103
 `
 	p := parseKFDProps(props)
-	if !p.HasGPU() {
-		t.Fatalf("simd_count 12 must read as a GPU node: %+v", p)
-	}
-	if !p.HasLocalMem {
-		t.Fatalf("local_mem_size was present: %+v", p)
+	if !p.Known() {
+		t.Fatalf("a GPU node with a gfx target must be answerable: %+v", p)
 	}
 	if !p.IsAPU() {
-		t.Errorf("local_mem_size 0 must read as an APU: %+v", p)
+		t.Errorf("gfx 11.0.3 (Phoenix) must read as an APU: %+v", p)
 	}
 	if p.LocationID != 1024 {
 		t.Errorf("LocationID = %d, want 1024", p.LocationID)
 	}
 }
 
-func TestParseKFDProps_DiscreteCardHasLocalMemory(t *testing.T) {
-	const props = "simd_count 96\nlocal_mem_size 25753026560\nlocation_id 25856\n"
-	p := parseKFDProps(props)
-	if !p.HasGPU() || !p.HasLocalMem {
-		t.Fatalf("expected a GPU node with local memory: %+v", p)
+// The values every GPU node in the field reports, APU or not. The discrete
+// rows are the regression: under the old local_mem_size rule all of them read
+// as integrated, because KFD reports 0 for every node.
+func TestParseKFDProps_GfxTargetTable(t *testing.T) {
+	cases := []struct {
+		name   string
+		target string
+		apu    bool
+	}{
+		{"Radeon AI PRO R9700 (gfx1201)", "120001", false},
+		{"RX 7900 XTX (gfx1100)", "110000", false},
+		{"RX 6800 (gfx1030)", "100300", false},
+		{"MI300X (gfx942), not the MI300A APU", "90402", false},
+		{"Granite Ridge iGPU (gfx1036), issue #173", "100306", true},
+		{"Phoenix 780M (gfx1103)", "110003", true},
+		{"Strix Halo 8060S (gfx1151)", "110501", true},
+		{"Renoir/Cezanne (gfx90c)", "90012", true},
 	}
-	if p.IsAPU() {
-		t.Errorf("local_mem_size > 0 must NOT read as an APU: %+v", p)
+	for _, c := range cases {
+		p := parseKFDProps("simd_count 64\nlocal_mem_size 0\ngfx_target_version " + c.target + "\n")
+		if !p.Known() {
+			t.Errorf("%s: must be answerable: %+v", c.name, p)
+			continue
+		}
+		if p.IsAPU() != c.apu {
+			t.Errorf("%s: IsAPU = %v, want %v", c.name, p.IsAPU(), c.apu)
+		}
 	}
 }
 
 func TestParseKFDProps_CPUNodeIsNotAnApu(t *testing.T) {
-	// KFD lists CPU nodes in the same topology, and they have no local memory
-	// either. simd_count is what separates them from a GPU.
-	const props = "simd_count 0\nlocal_mem_size 0\nlocation_id 0\n"
+	// KFD lists CPU nodes in the same topology. simd_count is what separates
+	// them from a GPU, and a CPU node cannot answer the question at all.
+	const props = "simd_count 0\nlocal_mem_size 0\ngfx_target_version 0\nlocation_id 0\n"
 	p := parseKFDProps(props)
-	if p.HasGPU() {
+	if p.HasGPU() || p.Known() {
 		t.Fatalf("simd_count 0 is not a GPU node: %+v", p)
 	}
 	if p.IsAPU() {
@@ -51,11 +70,11 @@ func TestParseKFDProps_CPUNodeIsNotAnApu(t *testing.T) {
 }
 
 func TestParseKFDProps_MissingKeyIsUnknown(t *testing.T) {
-	// An older kernel that does not report local_mem_size must answer
-	// "unknown", not "zero": zero is the APU answer.
-	p := parseKFDProps("simd_count 12\nlocation_id 1024\n")
-	if p.HasLocalMem {
-		t.Fatalf("HasLocalMem must be false when the key is absent: %+v", p)
+	// A kernel that does not report gfx_target_version must answer "unknown",
+	// so the name and shape fallbacks still get their turn.
+	p := parseKFDProps("simd_count 12\nlocal_mem_size 0\nlocation_id 1024\n")
+	if p.Known() {
+		t.Fatalf("Known must be false when gfx_target_version is absent: %+v", p)
 	}
 	if p.IsAPU() {
 		t.Errorf("an unanswerable node must not read as an APU: %+v", p)

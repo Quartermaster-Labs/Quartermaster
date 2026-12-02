@@ -8,9 +8,10 @@ type GpuStat struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
 	UUID string `json:"uuid"`
-	// Integrated is the KERNEL's verdict that the adapter has no memory of its
-	// own: on Linux, KFD's topology reports local_mem_size == 0 for an APU, and
-	// /sys/class/kfd is asked when the card is read. It is not a size guess, but
+	// Integrated is the KERNEL's verdict that the adapter is an APU's iGPU: on
+	// Linux, KFD's topology node carries the graphics IP (gfx_target_version),
+	// and AMD gives its APUs their own (see kfdNodeProps); /sys/class/kfd is
+	// asked when the card is read. It is not a size guess, but
 	// it IS a hint that can only add confidence: false also covers "no kernel
 	// source was available" (Windows, NVIDIA, a container without KFD), so the
 	// sizer still falls back to naming/shape heuristics when it is false.
