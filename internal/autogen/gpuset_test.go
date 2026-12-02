@@ -482,12 +482,13 @@ func TestAutogen_SmallDiscreteCardIsNotCalledIntegrated(t *testing.T) {
 }
 
 // The kernel's own verdict outranks every heuristic, and it is the only signal
-// that catches a Strix Halo: a 16GB carve-out reads like a card's VRAM, the name
-// matches no APU marker, and the aperture ratio is under 3x, so all three
-// guesses say "discrete". KFD's local_mem_size says otherwise.
+// that catches a Strix Halo on the sysfs reader: a 16GB carve-out reads like a
+// card's VRAM, sysfs synthesizes a name no marker can match, and the aperture
+// ratio is under 3x, so every guess says "discrete". KFD's graphics IP says
+// otherwise.
 func TestAutogen_KernelFlagClassifiesOversizedApu(t *testing.T) {
 	apu := perf.GpuStat{
-		ID: 0, Name: "AMD Radeon 8060S Graphics",
+		ID: 0, Name: "amdgpu [1002:1586]",
 		MemTotalMB: 16384, MemUsedMB: 0,
 		SharedTotalMB: 32768, SharedUsedMB: 0,
 		Integrated: true,
@@ -506,6 +507,14 @@ func TestAutogen_KernelFlagClassifiesOversizedApu(t *testing.T) {
 	set = gpuSetFromStats([]perf.GpuStat{apu}, GpuPolicy{})
 	if len(set) != 1 || set[0].Integrated || set[0].TotalGB != 16 {
 		t.Fatalf("without the flag = %+v, want a 16GB dedicated device", set)
+	}
+
+	// A reader that names it (Windows, LACT, rocm-smi) needs no flag: the
+	// marketing number with an S suffix is an APU's.
+	apu.Name = "AMD Radeon 8060S Graphics"
+	set = gpuSetFromStats([]perf.GpuStat{apu}, GpuPolicy{})
+	if len(set) != 1 || !set[0].Integrated {
+		t.Fatalf("named Strix Halo = %+v, want it classified by name", set)
 	}
 }
 
@@ -664,5 +673,64 @@ func TestAutogen_DescribeGpuStats(t *testing.T) {
 	off := strings.Join(DescribeGpuStats(stats[:1], true, GpuPolicy{SharedMemory: SharedMemoryOff}), "\n")
 	if !strings.Contains(off, "not counted") || !strings.Contains(off, "no GPU counts") {
 		t.Fatalf("sharedMemory=off output = %q, want the pool uncounted and no budget", off)
+	}
+}
+
+// The names an APU's iGPU goes by across the readers, against the discrete
+// mobile and workstation cards that sit closest to them. LACT's PCI-database
+// "<codename> [<marketing>]" form is the #173 miss: the 9950X's iGPU reads
+// "Granite Ridge [Radeon 610M]", which no substring marker caught.
+func TestAutogen_IsAPUName(t *testing.T) {
+	cases := []struct {
+		name string
+		apu  bool
+	}{
+		{"Granite Ridge [Radeon 610M]", true},
+		{"Granite Ridge [Radeon Graphics]", true},
+		{"AMD Radeon 780M Graphics", true},
+		{"Phoenix1 [Radeon 780M]", true},
+		{"Strix Halo [Radeon 8060S]", true},
+		{"Strix [Radeon 890M]", true},
+		{"AMD Ryzen 9 9950X 16-Core Processor", true},
+		{"Picasso/Raven 2 [Radeon Vega Mobile Series]", true},
+		{"AMD Radeon RX 7900M", false},
+		{"AMD Radeon AI PRO R9700", false},
+		{"Navi 48 [Radeon AI PRO R9700]", false},
+		{"Radeon Pro W6600M", false},
+		{"Radeon 540X", false},
+		{"AMD Radeon RX 7900 XTX", false},
+		{"amdgpu [1002:13c0]", false},
+		{"NVIDIA GeForce RTX 4090", false},
+	}
+	for _, c := range cases {
+		if got := isAPUName(c.name); got != c.apu {
+			t.Errorf("isAPUName(%q) = %v, want %v", c.name, got, c.apu)
+		}
+	}
+}
+
+// End to end on the #173 box as LACT reports it (rc2 log): the iGPU's real name
+// carries no "Graphics", no shared pool is reported, and the plan must still
+// come out as the two cards named from ROCm.
+func TestAutogen_Issue173_LactNamesToDeviceFlag(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "llama-server-issue173-lact")
+	seedBackendDevCache(t, exe, parseBackendDevices(issue173ListDevicesOut))
+
+	now := time.Now()
+	stats := []perf.GpuStat{
+		{ID: 0, Name: "Granite Ridge [Radeon 610M]", MemTotalMB: 4096, MemUsedMB: 300, Timestamp: now},
+		{ID: 1, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
+		{ID: 2, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
+	}
+	set := gpuSetFromStats(stats, GpuPolicy{})
+	if len(set) != 2 || set[0].Index != 1 || set[1].Index != 2 {
+		t.Fatalf("set = %+v, want only the two R9700s", set)
+	}
+	devs, _ := DeviceFlagFor(exe, set, set.MainIndex())
+	if devs != "ROCm0,ROCm1" && devs != "ROCm1,ROCm0" {
+		t.Fatalf("DeviceFlagFor = %q, want the two ROCm cards", devs)
+	}
+	if note := DeviceNamingNote(exe, set); note != "" {
+		t.Fatalf("DeviceNamingNote = %q, want silence on a fully named plan", note)
 	}
 }

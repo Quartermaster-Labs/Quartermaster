@@ -325,14 +325,20 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   nothing at all from nvidia-smi), but they are raw fields on `perf.GpuStat` — no platform decides
   eligibility.
   `SharedMemory: auto` (default) counts the pool only for a device that looks
-  integrated. Strongest signal first: `perf.GpuStat.Integrated`, which is KFD's
-  `local_mem_size == 0` (the kernel saying the device has no memory of its own, and the only thing
-  that classifies a Strix Halo, whose 16GB carve-out and unhelpful name look exactly like a card);
-  then a name marker (`ryzen`/`athlon`/`radeon graphics`, which cannot match the `amdgpu [1002:15bf]`
-  a sysfs read synthesizes); then dedicated ≤ 8 GB with shared ≥ 3× dedicated. The first two
+  integrated. Strongest signal first: `perf.GpuStat.Integrated`, which is KFD naming an APU's
+  graphics IP (`gfx_target_version`, see `internal/perf/CLAUDE.md`; NOT `local_mem_size`, which KFD
+  reports as 0 for every GPU and which marked every Linux AMD card integrated until v1.11.1). It
+  is the only thing that classifies a Strix Halo on the sysfs reader, whose 16GB carve-out and
+  synthesized `amdgpu [1002:1586]` name look exactly like a card. Then the name (`isAPUName`):
+  the markers `ryzen`/`athlon`/`radeon graphics`/`radeon vega mobile series`, and
+  `apuMarketingName`, "Radeon" followed directly by a 3-4 digit number with an M or S suffix
+  (`Radeon 610M`, `780M`, `8060S`). A discrete card always puts a series in between (`RX 7900M`,
+  `Pro W6600M`, `AI PRO R9700`), and the suffix-less `Radeon 540X` mobile cards fail the suffix.
+  Then dedicated ≤ 8 GB with shared ≥ 3× dedicated. The first two
   name the device and do NOT wait on a shared-pool reading: the LACT reader reports none, and
-  gating them on it let LACT's `Granite Ridge [Radeon Graphics]` iGPU into a split ahead of two
-  R9700s (issue #173). Only the shape test, and whether the pool COUNTS, still need that reading. A device under the floor used to be dropped outright, which on an APU-only box
+  LACT's PCI-database name for the 9950X's iGPU, `Granite Ridge [Radeon 610M]`, matched no marker,
+  so it was planned into a split ahead of two R9700s and the plan no longer matched llama.cpp's
+  device list (issue #173). Only the shape test, and whether the pool COUNTS, still need that reading. A device under the floor used to be dropped outright, which on an APU-only box
   hid the ONLY GPU in the machine from every budget in the program (issue #37); the floor still
   drops it, but the pool is folded first, and "do not PAIR an iGPU with a real card" is now a
   separate rule applied to the resulting SET (`dropUnpooledIntegrated`) — an all-integrated set is
