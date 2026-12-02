@@ -718,9 +718,9 @@ func TestAutogen_Issue173_LactNamesToDeviceFlag(t *testing.T) {
 
 	now := time.Now()
 	stats := []perf.GpuStat{
-		{ID: 0, Name: "Granite Ridge [Radeon 610M]", MemTotalMB: 4096, MemUsedMB: 300, Timestamp: now},
-		{ID: 1, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
-		{ID: 2, Name: "Navi 48 [Radeon AI PRO R9700]", MemTotalMB: 32624, MemUsedMB: 100, Timestamp: now},
+		{ID: 0, Name: "Granite Ridge [Radeon 610M]", MemTotalMB: 3072, MemUsedMB: 1340, Timestamp: now},
+		{ID: 1, Name: "AMD Radeon AI PRO R9700", MemTotalMB: 32624, MemUsedMB: 616, Timestamp: now},
+		{ID: 2, Name: "AMD Radeon AI PRO R9700", MemTotalMB: 32624, MemUsedMB: 57, Timestamp: now},
 	}
 	set := gpuSetFromStats(stats, GpuPolicy{})
 	if len(set) != 2 || set[0].Index != 1 || set[1].Index != 2 {
