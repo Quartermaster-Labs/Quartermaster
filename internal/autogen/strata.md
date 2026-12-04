@@ -127,17 +127,23 @@ parsed or converted: model preparation is Strata's own `setup.py`.
 
 ```
 cmd: >
-  <strata.cmd> serve --config <derived or source run config>
-    --host 127.0.0.1 --port ${PORT} [extra args from Override.CustomArgs]
-env: STRATA_DATA_DIR=..., STRATA_COMPONENTS_DIR=..., STRATA_INSTALL_DIR=..., STRATA_CONTROL_INSTALL=1,
-     PYTHONUTF8=1, PYTHONNOUSERSITE=1, PYTHONPATH=<terminal root>
+  <strata.cmd> serve --host 127.0.0.1 --port ${PORT} [extra args from Override.CustomArgs]
+     # no --config here: the spawn hook appends the derived one
+env: STRATA_DATA_DIR=..., STRATA_COMPONENTS_DIR=..., STRATA_INSTALL_DIR=..., STRATA_CONTROL_INSTALL=1
+     # strata.cmd sets PYTHONUTF8/PYTHONNOUSERSITE and clears PYTHONPATH itself
 checkEndpoint: /health
 healthCheckTimeout: 600     # a real load is 1-3 minutes of RAM fill
 strata:                     # typed block, see config.StrataConfig
   source: <install\strata-X.json>
-  reserveMiB: <from QM headroom>
-  hipOrdinal: <from the plan's main device, when known>
+  reserveMiB: <card total - budget, never under 2048>
+  maxContext: <Override.Ctx, when pinned>
+  hipOrdinal: <Settings.StrataHipOrdinal, only when set>
 ```
+
+Per-model overrides match on the run config path (`*/strata-X.json`); `skip`, `ctx`, `customArgs` and
+`unlisted` apply, every llama/vllm knob is ignored. `strata.go` is the whole emitter; the tests are
+`strata_test.go` (autogen) and `strataconfig_test.go` (server), with a real run config as
+`testdata/strata-run-config.json`.
 
 `estVramGB` is the device's whole usable budget (Strata sizes its GPU use itself, so QM reserves the
 card for it). `estRamGB` is the run config's `custom_bytes` when present (live: the Windows expert
@@ -147,12 +153,13 @@ arena is read into pinned RAM, ~20 GB for a 19.9 GB model), else a documented co
 
 `strataSpawnArgs` (one half of the single `SetSpawnArgs` slot, composed in `WireDynamicOffload` in
 both branches) reads `strata.source`, writes a derived copy under `apppaths.CacheDir()/strata/` (atomic
-tmp+rename, fnv-hashed name) with the QM-owned changes, and swaps the argv's `--config` value. A model
+tmp+rename, fnv-hashed name) with the QM-owned changes, and appends `--config <derived>` to the argv. A model
 without a `strata:` block, or an argv with a hand-written `--config`, passes through. The derived copy:
 
 - `lazy_load=false`, `idle_unload_s=0`, `min_free_vram_mib=0`, `before_load` removed;
 - `--vram-reserve-mib` (and `--max-context` when the model pins a ctx) set inside `args`;
-- `hip_ordinal` set when QM knows the device;
+- `hip_ordinal` set only when `Settings.StrataHipOrdinal` is given (QM does not derive it: the
+  mapping from a QM device to a HIP ordinal is unverified, so the run config's own value stands);
 - the source file and all other keys untouched, and the user's own file is never edited.
 
 The live-offload guard (`LiveOffloadPlan`) already leaves this argv alone: it has no `-m`/`.gguf`
@@ -161,12 +168,18 @@ and no `--max-vram`, so it falls through the "not a llama.cpp model load" return
 ### Regen hash
 
 The run configs' size+mtime are folded into the regen hash input and `genVersion` is bumped (v135),
-so installing or removing a Strata model regenerates the config.
+so installing or removing a Strata model regenerates the config. `buildHashInput` now takes the
+`Settings` for this. The v135 history comment in `hash.go` sits where the release-next branch has
+v129-v133, so merging the two is a likely textual conflict there (take both comments, keep the
+highest number).
 
 ## Phase 2 plan
 
 - **Readiness**: the port only binds when the engine is ready, so a 200 on `/health` already means
-  resident. `healthCheckTimeout` is raised per model for the 1-3 minute load. A `loaded:false` body
+  resident. `healthCheckTimeout` is raised per model for the 1-3 minute load: `config.go` used to
+  overwrite every model's value with the global one, and now honors a per-model value ONLY for a model
+  with a `strata:` block and ONLY when it is longer than the global (tested in
+  `TestLoadConfig_HealthCheckTimeoutScopedToStrata`). A `loaded:false` body
   (a Strata-side unload we forbid) would still read as healthy; QM checks status only, so this stays
   an open question rather than a code path.
 - **Stop**: QM's tree kill is enough for python -> engine. No change to `internal/process`.

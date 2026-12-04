@@ -1,0 +1,284 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/autogen"
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+func redirectStrataDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	old := strataConfigDir
+	strataConfigDir = func() string { return dir }
+	t.Cleanup(func() { strataConfigDir = old })
+	return dir
+}
+
+// recordedStrataRunConfig is the run config Strata's own setup wrote for the
+// Qwen4 model, with its scheduler fields live.
+func recordedStrataRunConfig(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join("..", "autogen", "testdata", "strata-run-config.json")
+	if _, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func decodeDerived(t *testing.T, raw []byte) map[string]json.RawMessage {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("derived config is not JSON: %v\n%s", err, raw)
+	}
+	return doc
+}
+
+func engineArgs(t *testing.T, doc map[string]json.RawMessage) []string {
+	t.Helper()
+	var args []string
+	if err := json.Unmarshal(doc["args"], &args); err != nil {
+		t.Fatal(err)
+	}
+	return args
+}
+
+func flagValue(args []string, flag string) (string, bool) {
+	for i, a := range args {
+		if a == flag && i+1 < len(args) {
+			return args[i+1], true
+		}
+	}
+	return "", false
+}
+
+func TestDeriveStrataConfig_ForcesSchedulerOffAndKeepsTheRest(t *testing.T) {
+	raw, err := os.ReadFile(recordedStrataRunConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := decodeDerived(t, raw)
+
+	hip := 1
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", ReserveMiB: 4096, MaxContext: 32768, HipOrdinal: &hip})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(out), "\n") {
+		t.Error("no trailing newline")
+	}
+	doc := decodeDerived(t, out)
+
+	for key, want := range map[string]string{"lazy_load": "false", "idle_unload_s": "0", "min_free_vram_mib": "0", "hip_ordinal": "1"} {
+		if string(doc[key]) != want {
+			t.Errorf("%s = %s, want %s", key, doc[key], want)
+		}
+	}
+	if _, ok := doc["before_load"]; ok {
+		t.Error("before_load survived: it is Strata's own scheduling hook")
+	}
+	args := engineArgs(t, doc)
+	if v, _ := flagValue(args, "--vram-reserve-mib"); v != "4096" {
+		t.Errorf("--vram-reserve-mib = %q in %v", v, args)
+	}
+	if v, _ := flagValue(args, "--max-context"); v != "32768" {
+		t.Errorf("--max-context = %q in %v", v, args)
+	}
+	// Everything QM does not own is carried across exactly as Strata wrote it.
+	for _, key := range []string{"exe", "cwd", "tokenizer", "model_name", "arch", "custom_bytes", "env", "base_family"} {
+		if before[key] == nil {
+			continue
+		}
+		var a, b any
+		_ = json.Unmarshal(before[key], &a)
+		_ = json.Unmarshal(doc[key], &b)
+		aj, _ := json.Marshal(a)
+		bj, _ := json.Marshal(b)
+		if string(aj) != string(bj) {
+			t.Errorf("%s changed: %s -> %s", key, aj, bj)
+		}
+	}
+	// The source bytes are never the thing edited.
+	if string(raw) == string(out) {
+		t.Error("derived config identical to the source")
+	}
+}
+
+func TestDeriveStrataConfig_NoOptionsLeavesEngineArgs(t *testing.T) {
+	raw := []byte(`{"model_name":"m","args":["--a","1","--vram-reserve-mib=100"],"lazy_load":true,"future_key":{"x":[1,2]}}`)
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decodeDerived(t, out)
+	if got := strings.Join(engineArgs(t, doc), " "); got != "--a 1 --vram-reserve-mib=100" {
+		t.Errorf("args touched: %s", got)
+	}
+	if string(doc["lazy_load"]) != "false" {
+		t.Error("lazy_load not forced off")
+	}
+	var fk bytes.Buffer
+	if err := json.Compact(&fk, doc["future_key"]); err != nil || fk.String() != `{"x":[1,2]}` {
+		t.Errorf("unknown key not preserved: %s", doc["future_key"])
+	}
+	if _, ok := doc["hip_ordinal"]; ok {
+		t.Error("hip_ordinal invented without a setting")
+	}
+}
+
+func TestSetEngineFlag(t *testing.T) {
+	cases := []struct {
+		in   []string
+		want string
+	}{
+		{[]string{"--a", "1"}, "--a 1 --f 9"},
+		{[]string{"--f", "5", "--a", "1"}, "--f 9 --a 1"},
+		{[]string{"--f=5", "--a", "1"}, "--f=9 --a 1"},
+		{[]string{"--a", "1", "--f"}, "--a 1 --f 9"},
+		{nil, "--f 9"},
+	}
+	for _, c := range cases {
+		in := append([]string(nil), c.in...)
+		if got := strings.Join(setEngineFlag(c.in, "--f", "9"), " "); got != c.want {
+			t.Errorf("setEngineFlag(%v) = %q, want %q", in, got, c.want)
+		}
+		if strings.Join(c.in, " ") != strings.Join(in, " ") {
+			t.Errorf("input mutated: %v -> %v", in, c.in)
+		}
+	}
+}
+
+func TestDeriveStrataConfig_RejectsNonRunConfig(t *testing.T) {
+	if _, err := deriveStrataConfig([]byte("not json"), config.StrataConfig{Source: "x"}); err == nil {
+		t.Error("garbage accepted")
+	}
+	if _, err := deriveStrataConfig([]byte(`{"args":"not-a-list"}`), config.StrataConfig{Source: "x", ReserveMiB: 1}); err == nil {
+		t.Error("a non-list args accepted")
+	}
+}
+
+func TestStrataSpawnArgs(t *testing.T) {
+	dir := redirectStrataDir(t)
+	src := recordedStrataRunConfig(t)
+	s := audioCppTestServer(map[string]config.ModelConfig{
+		"strata-qwen4": {Strata: config.StrataConfig{Source: src, ReserveMiB: 4096}},
+		"strata-mine":  {Strata: config.StrataConfig{Source: src, ReserveMiB: 4096}},
+		"llm-model":    {},
+		"broken":       {Strata: config.StrataConfig{Source: filepath.Join(dir, "missing.json")}},
+	})
+
+	in := []string{"strata.cmd", "serve", "--host", "127.0.0.1", "--port", "5801"}
+	args, err := s.strataSpawnArgs("strata-qwen4", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(args) != len(in)+2 || args[len(in)] != "--config" {
+		t.Fatalf("args = %v, want --config appended", args)
+	}
+	if len(in) != 6 {
+		t.Error("input slice grew in place")
+	}
+	written, err := os.ReadFile(args[len(in)+1])
+	if err != nil {
+		t.Fatalf("--config points at no file: %v", err)
+	}
+	if v, _ := flagValue(engineArgs(t, decodeDerived(t, written)), "--vram-reserve-mib"); v != "4096" {
+		t.Errorf("written config has reserve %q", v)
+	}
+	// The source file is never touched.
+	if _, err := os.Stat(filepath.Join(dir, "strata-qwen4.json")); err == nil {
+		t.Error("wrote beside the source name")
+	}
+
+	// Respawn is stable: the same model lands on the same path.
+	again, err := s.strataSpawnArgs("strata-qwen4", in)
+	if err != nil || again[len(in)+1] != args[len(in)+1] {
+		t.Errorf("respawn path changed: %v %v", again, err)
+	}
+
+	// A model with no strata block, and an unknown id, pass through untouched.
+	other := []string{"llama-server", "--model", "x.gguf"}
+	if out, err := s.strataSpawnArgs("llm-model", other); err != nil || strings.Join(out, " ") != strings.Join(other, " ") {
+		t.Errorf("non-strata model rewritten: %v %v", out, err)
+	}
+	if out, err := s.strataSpawnArgs("nope", other); err != nil || len(out) != len(other) {
+		t.Errorf("unknown model rewritten: %v %v", out, err)
+	}
+
+	// A hand-written --config or --profile stands as written.
+	for _, extra := range [][]string{{"--config", "/mine.json"}, {"--config=/mine.json"}, {"--profile", "p"}, {"--profile=p"}} {
+		mine := append(append([]string{}, in...), extra...)
+		out, err := s.strataSpawnArgs("strata-mine", mine)
+		if err != nil || strings.Join(out, " ") != strings.Join(mine, " ") {
+			t.Errorf("%v: user config overridden: %v %v", extra, out, err)
+		}
+	}
+
+	// An unreadable source refuses the spawn: bare `strata serve` is a usage error.
+	if _, err := s.strataSpawnArgs("broken", in); err == nil || !strings.Contains(err.Error(), "strata:") {
+		t.Errorf("missing source did not refuse the spawn: %v", err)
+	}
+}
+
+func TestStrataConfigName(t *testing.T) {
+	a, b := strataConfigName("strata-a/b"), strataConfigName("strata-a_b")
+	if a == b {
+		t.Errorf("distinct ids share a file: %s", a)
+	}
+	if strings.ContainsAny(a, `/\:`) || !strings.HasSuffix(a, ".json") {
+		t.Errorf("unsafe name %q", a)
+	}
+	if n := strataConfigName(strings.Repeat("x", 300)); len(n) > 100 {
+		t.Errorf("name length %d, want bounded", len(n))
+	}
+}
+
+// The materializer composition: audio.cpp's and Strata's writers share one hook,
+// and a model with neither block is untouched.
+func TestMaterializeSpawnArgs_Compose(t *testing.T) {
+	redirectStrataDir(t)
+	redirectAudioCppDir(t)
+	src := recordedStrataRunConfig(t)
+	s := audioCppTestServer(map[string]config.ModelConfig{
+		"strata-m": {Strata: config.StrataConfig{Source: src, ReserveMiB: 2048}},
+		"plain":    {},
+	})
+	out, err := s.materializeSpawnArgs("strata-m", []string{"strata.cmd", "serve"})
+	if err != nil || len(out) != 4 || out[2] != "--config" {
+		t.Errorf("strata not materialized: %v %v", out, err)
+	}
+	in := []string{"llama-server"}
+	if out, err := s.materializeSpawnArgs("plain", in); err != nil || len(out) != 1 {
+		t.Errorf("plain model rewritten: %v %v", out, err)
+	}
+}
+
+func TestStrataRowNeverTakesTheStar(t *testing.T) {
+	list := []autogen.BackendEntry{
+		{ID: "llama", Kind: "llama", Default: true},
+		{ID: "strata", Kind: "strata"},
+	}
+	out := setClassDefault(append([]autogen.BackendEntry(nil), list...), "strata")
+	if !out[0].Default || out[1].Default {
+		t.Errorf("a Strata row captured the star: %+v", out)
+	}
+	if isDef, _, implicit := classDefaultForKind(list, "strata", 1); !isDef || implicit {
+		// Strata is always launched by an explicit pin, never by a class pick.
+		t.Errorf("classDefaultForKind(strata) = %v implicit=%v, want in use and explicit", isDef, implicit)
+	}
+	// With llama unstarred and Strata listed first, llama still owns the class.
+	rev := []autogen.BackendEntry{{ID: "strata", Kind: "strata"}, {ID: "llama", Kind: "llama"}}
+	if isDef, _, _ := classDefaultFor(rev, "llm", 0); isDef {
+		t.Error("a Strata row first in the list was reported as the class default")
+	}
+	if isDef, _, _ := classDefaultFor(rev, "llm", 1); !isDef {
+		t.Error("llama not reported as the class default behind a Strata row")
+	}
+}

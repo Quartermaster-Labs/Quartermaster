@@ -48,6 +48,14 @@ type Settings struct {
 	// TtsServerExe/AsrServerExe above stay as the fallback when no registry entry
 	// matches a model's class.
 	Backends []BackendEntry `yaml:"backends"`
+	// StrataDataDir is the Strata install's data dir (the folder holding
+	// terminal\, components\ and install\). Empty derives it from the path of a
+	// kind "strata" backend row, which covers the standard layout; set it only
+	// for an install whose launcher does not sit at <data>\terminal\...\bin.
+	StrataDataDir string `yaml:"strataDataDir"`
+	// StrataHipOrdinal pins the HIP device of every Strata model. nil leaves each
+	// run config's own hip_ordinal alone (see config.StrataConfig.HipOrdinal).
+	StrataHipOrdinal *int `yaml:"strataHipOrdinal"`
 	// KvQuant pins the fleet-wide default KV cache type (-ctk/-ctv) for every
 	// llama-backed LLM: f32 | f16 | bf16 | q8_0 | q5_1 | q5_0 | q4_1 | q4_0.
 	// Empty (default) => auto, which prefers f16 and steps down to q8_0 only when

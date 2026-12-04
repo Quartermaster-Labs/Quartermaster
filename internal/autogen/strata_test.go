@@ -1,0 +1,345 @@
+package autogen
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+// strataFixture lays down a Strata data dir (terminal\current\bin\strata.cmd,
+// components\, install\) holding the recorded run config under the given file
+// names, each with its model_name rewritten to the paired name. It returns the
+// data dir and the launcher path a registry row would carry.
+func strataFixture(t *testing.T, models map[string]string) (dataDir, launcher string) {
+	t.Helper()
+	dataDir = filepath.Join(t.TempDir(), "Strata")
+	bin := filepath.Join(dataDir, "terminal", "current", "bin")
+	for _, d := range []string{bin, filepath.Join(dataDir, "components"), filepath.Join(dataDir, "install")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher = filepath.Join(bin, "strata.cmd")
+	if err := os.WriteFile(launcher, []byte("@echo off\r\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "strata-run-config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const recorded = `"model_name": "qwen4-35b-a3b-custom-qwen4-ud-iq4xs"`
+	if !strings.Contains(string(raw), recorded) {
+		t.Fatal("fixture no longer carries the recorded model_name")
+	}
+	for file, name := range models {
+		body := strings.Replace(string(raw), recorded, `"model_name": "`+name+`"`, 1)
+		if err := os.WriteFile(filepath.Join(dataDir, "install", file), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dataDir, launcher
+}
+
+func strataSettings(t *testing.T, launcher string) Settings {
+	t.Helper()
+	return Settings{
+		ModelsRoot:   t.TempDir(),
+		TargetVramGB: 20,
+		TtlSec:       300,
+		Backends: []BackendEntry{
+			{ID: "llama", Kind: "llama", Path: "llama-server", Default: true},
+			{ID: "strata", Kind: "strata", Path: launcher},
+		},
+	}
+}
+
+func TestStrataKind_ClassAndAutoPick(t *testing.T) {
+	if kindClass("strata") != "llm" || !kindServesClass("Strata", "llm") {
+		t.Fatalf("strata must be class llm, got %v", kindClasses("strata"))
+	}
+	strata := BackendEntry{ID: "s", Kind: "strata", Path: "strata.cmd"}
+	llama := BackendEntry{ID: "l", Kind: "llama", Path: "llama-server"}
+
+	// A star on a Strata row never captures auto-pick: it cannot run a gguf.
+	starred := strata
+	starred.Default = true
+	if got := resolveBackend(Settings{Backends: []BackendEntry{starred, llama}}, nil, "llm"); got.ID != "l" {
+		t.Errorf("auto-pick landed on %q, want the llama row", got.ID)
+	}
+	// With nothing else registered the answer is the zero value (legacy exe), not Strata.
+	if got := resolveBackend(Settings{Backends: []BackendEntry{starred}}, nil, "llm"); got.ID != "" {
+		t.Errorf("auto-pick with only a Strata row = %+v, want zero", got)
+	}
+	// An explicit pin still reaches it, which is how a gguf gets refused.
+	if got := resolveBackend(Settings{Backends: []BackendEntry{llama, strata}}, &Override{Backend: "s"}, "llm"); got.ID != "s" {
+		t.Errorf("pin resolved to %q, want s", got.ID)
+	}
+	if got := resolveBackendPreferring(Settings{Backends: []BackendEntry{starred, llama}}, nil, "llm", "vllm"); got.ID != "l" {
+		t.Errorf("preferring-resolve landed on %q, want the llama row", got.ID)
+	}
+}
+
+func TestStrataKind_ClassTaken(t *testing.T) {
+	strata := BackendEntry{ID: "s", Kind: "strata", Path: "x"}
+	llama := BackendEntry{ID: "l", Kind: "llama", Path: "x"}
+	if !ClassTaken(nil, "strata") {
+		t.Error("a Strata install must never take the star, even into an empty registry")
+	}
+	if ClassTaken([]BackendEntry{strata}, "llama") {
+		t.Error("an installed Strata row must not stop llama taking the llm star")
+	}
+	if !ClassTaken([]BackendEntry{strata, llama}, "vllm") {
+		t.Error("a llama row still fills the class for vllm")
+	}
+}
+
+func TestDiscoverStrataModels(t *testing.T) {
+	dataDir, _ := strataFixture(t, map[string]string{"strata-a.json": "alpha", "strata-b.json": "beta"})
+	// Not run configs: ignored, never an error.
+	for name, body := range map[string]string{"strata-bad.json": "{not json", "strata-noname.json": `{"arch":"x"}`, "other.json": `{"model_name":"z"}`} {
+		if err := os.WriteFile(filepath.Join(dataDir, "install", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := DiscoverStrataModels(dataDir)
+	if len(got) != 2 || got[0].Name != "alpha" || got[1].Name != "beta" {
+		t.Fatalf("discovered %+v, want alpha then beta", got)
+	}
+	m := got[0]
+	if m.Arch != "qwen4exp_q4_lite" || m.Family != "qwen4-35b-a3b" || m.Display != "qwen4-ud-iq4xs" || m.SizeBytes != 19922402432 {
+		t.Errorf("labels not read from the run config: %+v", m)
+	}
+}
+
+func TestStrataDataDirOf(t *testing.T) {
+	dataDir, launcher := strataFixture(t, nil)
+	if got := strataDataDirOf(Settings{}, BackendEntry{Path: launcher}); got != dataDir {
+		t.Errorf("derived %q, want %q", got, dataDir)
+	}
+	if got := strataDataDirOf(Settings{StrataDataDir: dataDir}, BackendEntry{Path: "elsewhere/strata.cmd"}); got != dataDir {
+		t.Errorf("explicit setting ignored: %q", got)
+	}
+	if got := strataDataDirOf(Settings{}, BackendEntry{Path: filepath.Join(t.TempDir(), "strata.cmd")}); got != "" {
+		t.Errorf("a launcher outside any Strata layout resolved to %q", got)
+	}
+}
+
+func TestGenerate_StrataModel(t *testing.T) {
+	withCard(t, 24, true)
+	dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	s := strataSettings(t, launcher)
+	hip := 0
+	s.StrataHipOrdinal = &hip
+
+	out, err := Generate(GenerateFile{Settings: s}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("generated config does not load: %v\n%s", err, out)
+	}
+	m, ok := cfg.Models["strata-demo"]
+	if !ok {
+		t.Fatalf("model not emitted:\n%s", out)
+	}
+	for _, want := range []string{"strata.cmd serve", "--host 127.0.0.1", "--port "} {
+		if !strings.Contains(m.Cmd, want) {
+			t.Errorf("cmd missing %q: %q", want, m.Cmd)
+		}
+	}
+	// The spawn hook owns --config; the engine's own flags never appear here.
+	for _, bad := range []string{"--config", "--profile", "--vram-reserve-mib", "-ngl", "-m "} {
+		if strings.Contains(m.Cmd, bad) {
+			t.Errorf("cmd must not carry %q: %q", bad, m.Cmd)
+		}
+	}
+	env := strings.Join(m.Env, "\n")
+	for _, want := range []string{
+		"STRATA_DATA_DIR=" + dataDir,
+		"STRATA_COMPONENTS_DIR=" + filepath.Join(dataDir, "components"),
+		"STRATA_INSTALL_DIR=" + filepath.Join(dataDir, "install"),
+		"STRATA_CONTROL_INSTALL=1",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env missing %q: %v", want, m.Env)
+		}
+	}
+	if m.CheckEndpoint != "/health" || m.HealthCheckTimeout != strataHealthTimeoutSec {
+		t.Errorf("readiness = %q / %d", m.CheckEndpoint, m.HealthCheckTimeout)
+	}
+	// Strata sizes its own GPU use: the scheduler is told the whole budget is taken.
+	if m.EstVramGB != 20 {
+		t.Errorf("estVramGB = %v, want the 20 GB budget", m.EstVramGB)
+	}
+	// 19922402432 B = 18.55 GiB, plus the 1 GB engine overhead.
+	if m.EstRamGB != 19.55 {
+		t.Errorf("estRamGB = %v, want 19.55", m.EstRamGB)
+	}
+	sc := m.Strata
+	if sc.Source != filepath.ToSlash(filepath.Join(dataDir, "install", "strata-demo.json")) {
+		t.Errorf("source = %q", sc.Source)
+	}
+	// 24 GB card minus the 20 GB budget = 4096 MiB left free.
+	if sc.ReserveMiB != 4096 || sc.MaxContext != 0 || sc.HipOrdinal == nil || *sc.HipOrdinal != 0 {
+		t.Errorf("strata block = %+v", sc)
+	}
+}
+
+func TestStrataReserveMiB(t *testing.T) {
+	// The floor holds when the budget leaves the card almost whole.
+	withCard(t, 24, true)
+	if got := strataReserveMiB(Settings{TargetVramGB: 23.5}, nil); got != strataMinReserveMiB {
+		t.Errorf("reserve = %d, want the %d floor", got, strataMinReserveMiB)
+	}
+	// A per-model budget wins over the fleet one.
+	if got := strataReserveMiB(Settings{TargetVramGB: 23.5}, &Override{VramTargetGB: 16}); got != 8192 {
+		t.Errorf("reserve = %d, want 8192", got)
+	}
+	// No card reading: the floor, never a guess.
+	withCard(t, 0, false)
+	if got := strataReserveMiB(Settings{TargetVramGB: 8}, nil); got != strataMinReserveMiB {
+		t.Errorf("no-GPU reserve = %d, want the floor", got)
+	}
+}
+
+func TestStrataEstRamGB(t *testing.T) {
+	if got := strataEstRamGB(StrataModel{}); got != strataFallbackRamGB {
+		t.Errorf("sizeless model = %v, want the %v GB fallback", got, strataFallbackRamGB)
+	}
+}
+
+func TestGenerate_StrataOverrides(t *testing.T) {
+	withCard(t, 24, true)
+	_, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo", "strata-gone.json": "gone"})
+	s := strataSettings(t, launcher)
+	gf := GenerateFile{Settings: s, Overrides: []Override{
+		{Match: "*/strata-gone.json", Skip: true},
+		{Match: "*/strata-demo.json", Ctx: 16384, CustomArgs: "--engine mock", Unlisted: true},
+	}}
+	out, err := Generate(gf, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("generated config does not load: %v\n%s", err, out)
+	}
+	if _, ok := cfg.Models["strata-gone"]; ok {
+		t.Error("a skipped Strata model was emitted")
+	}
+	m := cfg.Models["strata-demo"]
+	if !strings.Contains(m.Cmd, "--engine mock") {
+		t.Errorf("custom args not appended: %q", m.Cmd)
+	}
+	if m.Strata.MaxContext != 16384 || !m.Unlisted {
+		t.Errorf("override not applied: %+v unlisted=%v", m.Strata, m.Unlisted)
+	}
+}
+
+func TestGenerate_StrataIDCollisions(t *testing.T) {
+	withCard(t, 24, true)
+	_, launcher := strataFixture(t, map[string]string{"strata-a.json": "twin", "strata-b.json": "twin", "strata-c.json": "demo"})
+	s := strataSettings(t, launcher)
+	// A gguf whose id is exactly strata-demo: it keeps the id, Strata is numbered.
+	seededGguf(t, s.ModelsRoot, "strata-demo.gguf")
+	out, err := Generate(GenerateFile{Settings: s}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertUniqueKeys(t, out)
+	keys := modelKeys(out)
+	for _, want := range []string{"strata-demo", "strata-demo-2", "strata-twin", "strata-twin-2"} {
+		found := false
+		for _, k := range keys {
+			found = found || k == want
+		}
+		if !found {
+			t.Errorf("missing model %q in %v", want, keys)
+		}
+	}
+	// The gguf block is the llama one, the numbered one is Strata's.
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Models["strata-demo"].Strata.Empty() {
+		t.Error("the gguf lost its id to a Strata model")
+	}
+	if cfg.Models["strata-demo-2"].Strata.Empty() {
+		t.Error("the Strata model was not numbered after the gguf")
+	}
+}
+
+func TestGenerate_GgufPinnedToStrataIsSkipped(t *testing.T) {
+	withCard(t, 24, true)
+	_, launcher := strataFixture(t, nil)
+	s := strataSettings(t, launcher)
+	seededGguf(t, s.ModelsRoot, "tiny-Q4_K_M.gguf")
+	out, err := Generate(GenerateFile{Settings: s, Overrides: []Override{{Match: "*/tiny-Q4_K_M.gguf", Backend: "strata"}}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "# SKIPPED") || !strings.Contains(out, "Strata cannot run a gguf") {
+		t.Errorf("want an in-band skip reason:\n%s", out)
+	}
+	for _, k := range modelKeys(out) {
+		if strings.Contains(k, "tiny") {
+			t.Errorf("gguf pinned to Strata was emitted as %q", k)
+		}
+	}
+	// Unpinned, the same gguf serves from llama: a Strata row never captures auto-pick.
+	out, err = Generate(GenerateFile{Settings: s}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Strata cannot run a gguf") {
+		t.Errorf("an unpinned gguf must not be routed to Strata:\n%s", out)
+	}
+}
+
+func TestGenerate_NoStrataRowEmitsNothing(t *testing.T) {
+	withCard(t, 24, true)
+	dataDir, _ := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	s := Settings{ModelsRoot: t.TempDir(), TargetVramGB: 20, StrataDataDir: dataDir,
+		Backends: []BackendEntry{{ID: "llama", Kind: "llama", Path: "llama-server", Default: true}}}
+	out, err := Generate(GenerateFile{Settings: s}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "strata") {
+		t.Errorf("run configs were emitted with no Strata backend registered:\n%s", out)
+	}
+}
+
+func TestStrataHashInput_TracksRunConfigs(t *testing.T) {
+	dataDir, launcher := strataFixture(t, map[string]string{"strata-a.json": "a"})
+	s := strataSettings(t, launcher)
+	before := string(buildHashInput(nil, nil, nil, s))
+	if string(buildHashInput(nil, nil, nil, s)) != before {
+		t.Fatal("hash input is not stable")
+	}
+	raw, _ := os.ReadFile(filepath.Join(dataDir, "install", "strata-a.json"))
+	if err := os.WriteFile(filepath.Join(dataDir, "install", "strata-b.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if string(buildHashInput(nil, nil, nil, s)) == before {
+		t.Error("installing a Strata model did not change the regen hash input")
+	}
+	if genVersion != "v135" {
+		t.Errorf("genVersion = %q, want v135", genVersion)
+	}
+}
+
+// The spawn guard must leave a Strata argv alone: it has no model file and no
+// layer knob, and re-placing it would be a second scheduler by another name.
+func TestLiveOffloadPlan_LeavesStrataArgvAlone(t *testing.T) {
+	args := []string{"E:/Strata/terminal/current/bin/strata.cmd", "serve", "--host", "127.0.0.1", "--port", "5801", "--config", "C:/cache/strata/x.json"}
+	out, est, err := LiveOffloadPlan(Settings{TargetVramGB: 20}, args, 3, true, nil)
+	if err != nil || est != (PlacedEstimate{}) || strings.Join(out, " ") != strings.Join(args, " ") {
+		t.Errorf("argv rewritten or refused: %v est=%+v err=%v", out, est, err)
+	}
+}

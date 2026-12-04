@@ -371,7 +371,10 @@ const hashCacheSuffix = ".modelhash"
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
 // v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
 // at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
-const genVersion = "v128"
+//
+// v135: the Strata backend (kind "strata", strata.go) emits one block per installed
+// run config, with a typed strata: block, per-model env and a 600 s readiness wait.
+const genVersion = "v135"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
@@ -458,11 +461,15 @@ func readHashCache(path string) string {
 // time; without this, moving or renaming the install dir leaves the stale
 // config pointing --slot-save-path/slotCache.path at the old location
 // forever, since none of the gguf/generate/sidecar inputs changed.
-func buildHashInput(roots []string, rawGenerate, sidecarBytes []byte) []byte {
+func buildHashInput(roots []string, rawGenerate, sidecarBytes []byte, s Settings) []byte {
 	out := append([]byte("genver\x00"+genVersion+"\x00"), []byte(strings.Join(roots, "\x00")+"\x00")...)
 	out = append(out, rawGenerate...)
 	out = append(out, "\x00sidecar\x00"...)
 	out = append(out, sidecarBytes...)
+	// Strata's run configs live in its own data dir, outside the models root the
+	// walk covers, so installing or removing a model is folded in here.
+	out = append(out, "\x00strata\x00"...)
+	out = append(out, strataHashInput(s)...)
 	out = append(out, "\x00exedir\x00"...)
 	if exe, err := os.Executable(); err == nil {
 		out = append(out, []byte(filepath.ToSlash(filepath.Dir(exe)))...)
@@ -502,7 +509,7 @@ func CurrentInputsHash(generatePath, modelsDirOverride string) (string, error) {
 	}
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	return InputsHashRoots(roots, buildHashInput(roots, rawGenerate, sidecarBytes))
+	return InputsHashRoots(roots, buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings))
 }
 
 // CachedConfigHash returns the inputs hash recorded alongside the last generated
@@ -545,7 +552,7 @@ func EnsureConfig(generatePath, outConfigPath, modelsDirOverride string, logf fu
 	// UI-owned sidecar so editing an override there forces a regen.
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	hashInput := buildHashInput(roots, rawGenerate, sidecarBytes)
+	hashInput := buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings)
 	hash, err := InputsHashRoots(roots, hashInput)
 	if err != nil {
 		return false, fmt.Errorf("hashing models: %w", err)
