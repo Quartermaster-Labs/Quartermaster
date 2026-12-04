@@ -371,8 +371,8 @@ func trySysfs(ctx context.Context, every time.Duration, logger *logmon.Monitor) 
 	return ch, nil
 }
 
-// applyKFDIntegration marks the stats whose KFD node has no local memory. That
-// is the kernel's own APU verdict, and it is what catches the APUs neither a
+// applyKFDIntegration marks the stats whose KFD node carries an APU's graphics
+// IP. That is the kernel's own APU verdict, and it is what catches the APUs neither a
 // name nor a size ratio can: a Strix Halo whose carve-out is large enough to
 // look like a discrete card's VRAM.
 func applyKFDIntegration(stats []GpuStat) {
@@ -397,8 +397,8 @@ func defaultSysfsRoots() sysfsRoots {
 	return sysfsRoots{DRM: "/sys/class/drm", KFD: "/sys/class/kfd/kfd", DevDRI: "/dev/dri"}
 }
 
-// kfdIsAPU asks KFD whether the topology node rocm-smi numbered has no local
-// memory. The second return says whether KFD could answer at all (no KFD, no
+// kfdIsAPU asks KFD whether the topology node rocm-smi numbered is an APU's
+// iGPU (see kfdNodeProps for why that is the graphics IP). The second return says whether KFD could answer at all (no KFD, no
 // such node, an older kernel): "this is not an APU" and "no idea" must not be
 // conflated, or a missing file would look like a discrete card.
 func kfdIsAPU(nodeID int) (bool, bool) {
@@ -414,7 +414,7 @@ func kfdIsAPUIn(kfdRoot string, nodeID int) (bool, bool) {
 		return false, false
 	}
 	p := parseKFDProps(string(b))
-	if !p.HasGPU() || !p.HasLocalMem {
+	if !p.Known() {
 		return false, false
 	}
 	return p.IsAPU(), true
@@ -434,7 +434,7 @@ func kfdIsAPUByBDF(kfdRoot, bdf string) (bool, bool) {
 			continue
 		}
 		p := parseKFDProps(string(b))
-		if !p.HasGPU() || !p.HasLocalMem || p.LocationID != want {
+		if !p.Known() || p.LocationID != want {
 			continue
 		}
 		return p.IsAPU(), true

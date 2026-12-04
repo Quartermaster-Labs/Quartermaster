@@ -43,14 +43,14 @@ func TestReadSysfsFrom_WalksTheKernelTree(t *testing.T) {
 	writeFile(t, filepath.Join(apuDir, "hwmon", "hwmon3", "temp1_input"), "45000")
 	writeFile(t, filepath.Join(apuDir, "hwmon", "hwmon3", "power1_average"), "25000000")
 
-	// KFD: node 1 is that APU (no local memory), and a process holds 8GiB of
+	// KFD: node 1 is that APU (Phoenix graphics IP), and a process holds 8GiB of
 	// fine-grained memory the DRM counter never saw.
 	loc, ok := kfdLocationID("0000:c1:00.0")
 	if !ok {
 		t.Fatal("fixture BDF must parse")
 	}
 	writeFile(t, filepath.Join(roots.KFD, "topology", "nodes", "1", "properties"),
-		"simd_count 12\nlocal_mem_size 0\nlocation_id "+strconv.FormatUint(loc, 10)+"\n")
+		"simd_count 12\nlocal_mem_size 0\ngfx_target_version 110003\nlocation_id "+strconv.FormatUint(loc, 10)+"\n")
 	writeFile(t, filepath.Join(roots.KFD, "proc", "1234", "vram_1"), "8589934592")
 
 	// card1: a discrete card, so the aperture must stay out of the budget.
@@ -62,7 +62,7 @@ func TestReadSysfsFrom_WalksTheKernelTree(t *testing.T) {
 	writeFile(t, filepath.Join(gpuDir, "mem_info_gtt_used"), "536870912")
 	loc, _ = kfdLocationID("0000:03:00.0")
 	writeFile(t, filepath.Join(roots.KFD, "topology", "nodes", "2", "properties"),
-		"simd_count 96\nlocal_mem_size 25753026560\nlocation_id "+strconv.FormatUint(loc, 10)+"\n")
+		"simd_count 96\nlocal_mem_size 0\ngfx_target_version 110000\nlocation_id "+strconv.FormatUint(loc, 10)+"\n")
 
 	// card2: an amdgpu the container was NOT given, and card3: another vendor.
 	writeFile(t, filepath.Join(roots.DRM, "card2", "device", "uevent"), "DRIVER=amdgpu\nPCI_ID=1002:164E\nPCI_SLOT_NAME=0000:0b:00.0\n")
@@ -147,9 +147,9 @@ func TestReadSysfsFrom_NoCardsIsNoTool(t *testing.T) {
 // kernel's only classification signal.
 func TestKFDIsAPUIn(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "topology", "nodes", "1", "properties"), "simd_count 12\nlocal_mem_size 0\n")
-	writeFile(t, filepath.Join(root, "topology", "nodes", "2", "properties"), "simd_count 96\nlocal_mem_size 25753026560\n")
-	writeFile(t, filepath.Join(root, "topology", "nodes", "3", "properties"), "simd_count 0\nlocal_mem_size 0\n")
+	writeFile(t, filepath.Join(root, "topology", "nodes", "1", "properties"), "simd_count 12\nlocal_mem_size 0\ngfx_target_version 110003\n")
+	writeFile(t, filepath.Join(root, "topology", "nodes", "2", "properties"), "simd_count 96\nlocal_mem_size 0\ngfx_target_version 120001\n")
+	writeFile(t, filepath.Join(root, "topology", "nodes", "3", "properties"), "simd_count 0\nlocal_mem_size 0\ngfx_target_version 0\n")
 
 	if apu, known := kfdIsAPUIn(root, 1); !known || !apu {
 		t.Errorf("node 1 = (%v, %v), want (true, true)", apu, known)

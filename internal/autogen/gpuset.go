@@ -42,6 +42,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -562,33 +563,57 @@ const (
 // apuNameMarkers name an APU where the shape test cannot. "Ryzen" appears in
 // rocm-smi's Card Series on an APU and never on a discrete card; "Radeon
 // Graphics" is the generic name an APU's iGPU reports (a card reports "Radeon
-// RX ...").
-var apuNameMarkers = []string{"ryzen", "athlon", "radeon graphics"}
+// RX ..."); "Radeon Vega Mobile Series" is the PCI database's name for the
+// Raven/Renoir/Cezanne iGPUs, which LACT reports.
+var apuNameMarkers = []string{"ryzen", "athlon", "radeon graphics", "radeon vega mobile series"}
+
+// apuMarketingName is the other shape an iGPU's name takes: "Radeon" followed
+// directly by a model number with an M or S suffix (610M, 780M, 890M, 8060S).
+// LACT reports the PCI database's "Granite Ridge [Radeon 610M]" (issue #173),
+// and Windows says "AMD Radeon 780M Graphics", which "radeon graphics" misses.
+// A discrete card never has the number right after "Radeon": its name puts a
+// series between them ("Radeon RX 7900M", "Radeon Pro W6600M"), and AMD's
+// suffix-less "Radeon 540" style mobile cards have no M/S.
+var apuMarketingName = regexp.MustCompile(`\bradeon \d{3,4}[ms]\b`)
+
+// isAPUName reports whether a device name is an APU's by apuNameMarkers. Both
+// telemetry names and llama.cpp's own device descriptions go through it: HIP
+// names an APU after its CPU ("AMD Ryzen 9 9950X 16-Core Processor").
+func isAPUName(name string) bool {
+	name = strings.ToLower(name)
+	for _, marker := range apuNameMarkers {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return apuMarketingName.MatchString(name)
+}
 
 // detectedIntegrated reports the device's TOPOLOGY: does it allocate out of
 // system memory? Independent of whether the pool is counted, so the pooling
 // rule and the budget rule can differ (a user may budget a discrete card's host
 // aperture without wanting it treated as an iGPU).
 func detectedIntegrated(g perf.GpuStat) bool {
-	if g.SharedTotalMB <= 0 {
-		return false
-	}
-	// The kernel said so: KFD's local_mem_size is zero, meaning the device has no
-	// memory of its own. That outranks every guess below, and it is the only
+	// The kernel said so: KFD's node carries an APU's graphics IP (see
+	// perf.kfdNodeProps; local_mem_size, which looks like the answer, is 0 on
+	// every GPU). That outranks every guess below, and it is the only
 	// signal that catches an APU whose carve-out is big enough to look like a
 	// card's VRAM (Strix Halo) or whose name matches nothing (Linux sysfs has no
 	// marketing name to match, so it reports a PCI id).
 	if g.Integrated {
 		return true
 	}
-	if g.MemTotalMB <= 0 {
-		return false
+	// The kernel's verdict and the name answer WHAT the device is, so neither
+	// waits on a shared-pool reading: a reader that supplies no GTT figure (an
+	// older rocm-smi, a sysfs node without mem_info_gtt_total) used to hide an
+	// APU from every test here, which is one way it can end up in a split beside
+	// the real cards (issue #173 had a Ryzen 9950X iGPU there). Whether its pool COUNTS
+	// is a separate question, which sharedPoolCounts still gates on that reading.
+	if isAPUName(g.Name) {
+		return true
 	}
-	name := strings.ToLower(g.Name)
-	for _, marker := range apuNameMarkers {
-		if strings.Contains(name, marker) {
-			return true
-		}
+	if g.SharedTotalMB <= 0 || g.MemTotalMB <= 0 {
+		return false
 	}
 	dedicated := float64(g.MemTotalMB)
 	return dedicated <= maxIntegratedDedicatedGB*1024 &&
@@ -806,6 +831,12 @@ func ResolveGpuSet(s *Settings, logf func(string)) {
 	// The main device the PLAN picks, which is the one the config will name.
 	logf(fmt.Sprintf("multi-gpu: %d devices [%s] -> pooled budget %.2fGB, main gpu %d",
 		len(set), strings.Join(names, ", "), set.FreeGB(), set.PlanMainIndex()))
+	// The line above is OUR view of the cards; this one is the backend's, and
+	// is only written when the two disagree. The probe is memoised, and the
+	// generate pass that follows would pay it anyway (DeviceFlagFor).
+	if note := DeviceNamingNote(s.ServerExe, set); note != "" {
+		logf(note)
+	}
 }
 
 // EligibleGpuStats is the exported eligibility rule, for callers outside this

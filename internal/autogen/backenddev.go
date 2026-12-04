@@ -36,6 +36,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -250,20 +251,44 @@ const backendMatchToleranceGB = 1.5
 // card silently drops it from the plan the sizer already budgeted for. The
 // whole mapping is refused and the caller falls back to unnamed placement.
 //
-// Matching is by name, with size as the tiebreak. Identical cards are genuinely
-// interchangeable, so ties resolve in list order: swapping two adapters of the
-// same model and capacity cannot change the outcome.
+// The mapping is drawn from ONE backend family (issue #173). A build compiled
+// with several backends (ROCm + Vulkan, CUDA + Vulkan) lists every card once per
+// backend under the same name, so "ROCm0" and "Vulkan0" are usually the same
+// physical card. Mixing families risks naming one card twice and leaving the
+// other idle, so families are tried whole, in the order the backend lists them,
+// which is its own preference (ggml registers CUDA/ROCm ahead of Vulkan). The
+// first family that places every device wins; none does, nil.
 func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 	if len(g) == 0 || len(devs) == 0 {
 		return nil
 	}
+	for _, fam := range backendFamilies(devs) {
+		if ids := g.backendIDsWithin(fam); ids != nil {
+			return ids
+		}
+	}
+	return nil
+}
+
+// backendIDsWithin is BackendIDs over a single family's devices.
+//
+// Matching is by name, then size. An exact name outranks a contained one, since
+// "4070" is inside "4070ti" and sd-server reports no size to settle it.
+// Identical cards are genuinely interchangeable, so full ties resolve in list
+// order: swapping two adapters of the same model and capacity cannot change the
+// outcome.
+func (g GpuSet) backendIDsWithin(devs []BackendDevice) []string {
 	out := make([]string, len(g))
 	used := make([]bool, len(devs))
 
 	for i, d := range g {
-		best, bestScore := -1, math.Inf(1)
+		best, bestRank, bestScore := -1, math.MaxInt, math.Inf(1)
 		for j, bd := range devs {
-			if used[j] || !deviceNamesMatch(d.Name, bd.Name) {
+			if used[j] {
+				continue
+			}
+			rank := deviceNameRank(d.Name, bd.Name)
+			if rank < 0 {
 				continue
 			}
 			// Size is the tiebreak, not the gate: a backend reporting no size
@@ -274,8 +299,8 @@ func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 					continue
 				}
 			}
-			if score < bestScore {
-				best, bestScore = j, score
+			if rank < bestRank || (rank == bestRank && score < bestScore) {
+				best, bestRank, bestScore = j, rank, score
 			}
 		}
 		if best < 0 {
@@ -287,17 +312,137 @@ func (g GpuSet) BackendIDs(devs []BackendDevice) []string {
 	return out
 }
 
+// backendFamily is the backend half of a ggml device id: "ROCm1" -> "rocm",
+// "Vulkan0" -> "vulkan", sd-server's "cuda0" -> "cuda".
+func backendFamily(id string) string {
+	return strings.ToLower(strings.TrimRightFunc(id, func(r rune) bool { return r >= '0' && r <= '9' }))
+}
+
+// backendFamilies splits a listing by backend family, each family in listing
+// order and the families in the order they first appear.
+func backendFamilies(devs []BackendDevice) [][]BackendDevice {
+	var out [][]BackendDevice
+	at := map[string]int{}
+	for _, d := range devs {
+		f := backendFamily(d.ID)
+		i, ok := at[f]
+		if !ok {
+			i = len(out)
+			at[f] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], d)
+	}
+	return out
+}
+
+// UnnamedSplitSafe reports whether a positional --tensor-split/--main-gpu (the
+// fallback when DeviceFlagFor refuses) can mean what the plan meant.
+//
+// Without --device those positions index the BACKEND's default device list.
+// On a single-backend build that list is close enough to telemetry's to be
+// worth the guess, and it is what issue #4 was verified on, so a single-family
+// listing always answers true: the shipped behaviour, untouched.
+//
+// A build listing several families (ROCm + Vulkan) shows every card once per
+// backend. llama.cpp's default list keeps the FIRST family's cards: it skips a
+// later device whose PCI id it already holds ("skipping device ... with the same
+// id", llama_model_load_from_file_impl), and even a backend reporting no id only
+// appends its duplicates AFTER them, where a short ratio never reaches. So the
+// positions address the first family, and the guess is as good as the shipped
+// one exactly when that family, as llama.cpp keeps it (defaultListOf: no iGPU
+// beside a discrete card), has as many cards as the plan. Issue #173 is the case
+// where it does not: the plan held two R9700s plus the Ryzen iGPU, listed as
+// ROCm2 but absent at run time, and a three-entry ratio handed one card ~94% of
+// the model and its KV, which died on a 63GB buffer. Dropping the ratio there lets llama.cpp split by its own
+// free-memory reading, which is what the same binary does when run by hand.
+//
+// No listing at all (old build, probe failed) is no evidence either way, so it
+// keeps the behaviour that shipped.
+func UnnamedSplitSafe(exe string, g GpuSet) bool {
+	devs, err := ListBackendDevices(exe)
+	if err != nil {
+		return true
+	}
+	fams := backendFamilies(memoryDevices(devs))
+	return len(fams) < 2 || len(defaultListOf(fams[0])) == len(g)
+}
+
+// memoryDevices drops listing entries that report no memory: llama.cpp lists an
+// accelerator such as BLAS beside the GPUs ("BLAS: BLAS (0 MiB, 0 MiB free)"),
+// and it is never a split target, so counting it as a family would make a
+// one-backend build look like two.
+func memoryDevices(devs []BackendDevice) []BackendDevice {
+	var out []BackendDevice
+	for _, d := range devs {
+		if d.TotalGB > 0 {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// defaultListOf is the part of one family that llama.cpp's default device list
+// keeps. An integrated GPU is appended only when there is no discrete one
+// (llama_model_load_from_file_impl; HIP and CUDA report it from the device's
+// `integrated` property, Vulkan from its device type), so a Ryzen iGPU listed as
+// ROCm2 beside two cards is not in the runtime list at all (issue #173). The
+// listing does not print the type, so the APU is recognised by name: HIP names
+// it after the CPU. A family of nothing but iGPUs keeps its first one, which is
+// what llama.cpp does.
+func defaultListOf(fam []BackendDevice) []BackendDevice {
+	var gpus, igpus []BackendDevice
+	for _, d := range fam {
+		if isAPUName(d.Name) {
+			igpus = append(igpus, d)
+		} else {
+			gpus = append(gpus, d)
+		}
+	}
+	if len(gpus) == 0 && len(igpus) > 0 {
+		return igpus[:1]
+	}
+	return gpus
+}
+
 // deviceNamesMatch compares adapter names across two APIs that describe the same
 // silicon differently: nvidia-smi says "NVIDIA GeForce RTX 4070 Ti SUPER" where
-// ggml may drop the vendor, and Windows adds "(TM)". Containment in either
-// direction is the loosest rule that still cannot confuse two cards on one box,
-// since a 4070 beside a 4070 Ti has neither name contained in the other.
+// ggml may drop the vendor, Windows adds "(TM)", rocm-smi appends
+// "cardN (gfxNNNN)" and RADV appends "(RADV <chip>)". See deviceNameRank.
 func deviceNamesMatch(a, b string) bool {
+	return deviceNameRank(a, b) >= 0
+}
+
+// deviceNameRank grades how well two adapter names agree: 0 identical after
+// normalising, 1 identical once per-API suffixes are stripped, 2 one contained in
+// the other, -1 no match. Lower is better. Containment is the loosest rule, and
+// it does NOT separate a 4070 from a 4070 Ti ("4070" is inside "4070ti"), which
+// is why an exact match has to outrank it rather than tie with it.
+func deviceNameRank(a, b string) int {
 	na, nb := normaliseDeviceName(a), normaliseDeviceName(b)
-	if na == "" || nb == "" {
-		return false
+	ca, cb := coreDeviceName(a), coreDeviceName(b)
+	switch {
+	case na != "" && na == nb:
+		return 0
+	case ca != "" && ca == cb:
+		return 1
+	case na != "" && nb != "" && (strings.Contains(na, nb) || strings.Contains(nb, na)):
+		return 2
+	case ca != "" && cb != "" && (strings.Contains(ca, cb) || strings.Contains(cb, ca)):
+		return 2
 	}
-	return na == nb || strings.Contains(na, nb) || strings.Contains(nb, na)
+	return -1
+}
+
+// deviceNameSuffix matches what an API appends to a name rather than what
+// names the card: any parenthesised group ("(gfx1201)", "(RADV GFX1201)",
+// "(TM)") and rocm-smi's "cardN". Square brackets are deliberately kept: rocm-smi
+// can report "Navi 48 [Radeon AI PRO R9700]", where the bracket IS the name.
+var deviceNameSuffix = regexp.MustCompile(`\([^)]*\)|\bcard\d+\b`)
+
+// coreDeviceName is normaliseDeviceName after deviceNameSuffix is removed.
+func coreDeviceName(s string) string {
+	return normaliseDeviceName(deviceNameSuffix.ReplaceAllString(strings.ToLower(s), " "))
 }
 
 // deviceNameNoise strips the parts that differ per API rather than per card:
@@ -363,4 +508,36 @@ func DeviceFlagFor(exe string, g GpuSet, mainIndex int) (string, []int) {
 		ordered[i] = ids[p]
 	}
 	return strings.Join(ordered, ","), order
+}
+
+// DeviceNamingNote is the log line for a multi-GPU plan whose devices exe
+// cannot name, or "" when they resolve (or there is nothing to name). It lists
+// the backend's own devices beside the outcome, because the two failure paths
+// in the emitted command (a positional split, or no split at all) look
+// identical to a working one in a bug report: issue #173's rc2 loaded fine on
+// the safety net, and only the ABSENCE of --device said the iGPU was still in
+// the plan. With this line the log carries both lists, and the mismatch reads
+// straight off it.
+func DeviceNamingNote(exe string, g GpuSet) string {
+	if exe == "" || !g.Multi() {
+		return ""
+	}
+	base := filepath.Base(exe)
+	devs, err := ListBackendDevices(exe)
+	if err != nil {
+		return fmt.Sprintf("multi-gpu: cannot list %s's devices (%v); --tensor-split stays positional", base, err)
+	}
+	if len(g.BackendIDs(devs)) == len(g) {
+		return ""
+	}
+	listed := make([]string, len(devs))
+	for i, d := range devs {
+		listed[i] = fmt.Sprintf("%s=%s %.1fGB", d.ID, d.Name, d.TotalGB)
+	}
+	outcome := "--tensor-split stays positional"
+	if !UnnamedSplitSafe(exe, g) {
+		outcome = "no --tensor-split is emitted and llama.cpp picks the devices"
+	}
+	return fmt.Sprintf("multi-gpu: the %d planned devices do not match %s's devices [%s]; %s",
+		len(g), base, strings.Join(listed, ", "), outcome)
 }
