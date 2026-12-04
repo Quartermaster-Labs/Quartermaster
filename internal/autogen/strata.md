@@ -162,6 +162,15 @@ without a `strata:` block, or an argv with a hand-written `--config`, passes thr
   mapping from a QM device to a HIP ordinal is unverified, so the run config's own value stands);
 - the source file and all other keys untouched, and the user's own file is never edited.
 
+**Live RAM guard.** Before anything else, `strataRAMCheck` refuses the spawn when the box's free RAM
+right now (`GlobalMemoryStatusEx` ullAvailPhys on Windows, MemAvailable on Linux, `sysmem_*.go`) is
+below `estRamGB + 4 GB`. The check also runs when the argv names its own `--config`. This is needed
+because Strata copies experts into a RAM arena instead of mapping the file, so it cannot shed pages
+under pressure. The router's `ramBudgetGB` counts only QM's own residents, and Strata's own 2.5 GB
+floor did not stop the live run that reached 0.98 GB free. The guard runs at spawn time, after
+eviction, so RAM freed by evicted models is already counted. With no reading (darwin) it allows the
+spawn.
+
 The live-offload guard (`LiveOffloadPlan`) already leaves this argv alone: it has no `-m`/`.gguf`
 and no `--max-vram`, so it falls through the "not a llama.cpp model load" return.
 

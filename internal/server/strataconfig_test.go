@@ -282,3 +282,41 @@ func TestStrataRowNeverTakesTheStar(t *testing.T) {
 		t.Error("llama not reported as the class default behind a Strata row")
 	}
 }
+
+func pinAvailRAM(t *testing.T, gb float64, ok bool) {
+	t.Helper()
+	old := availRAMGB
+	availRAMGB = func() (float64, bool) { return gb, ok }
+	t.Cleanup(func() { availRAMGB = old })
+}
+
+// A Strata load copies its experts into RAM and cannot shed pages, so a spawn
+// that would leave less than the margin free is refused before anything starts.
+func TestStrataSpawnArgs_RefusesWhenRAMShort(t *testing.T) {
+	redirectStrataDir(t)
+	src := recordedStrataRunConfig(t)
+	s := audioCppTestServer(map[string]config.ModelConfig{
+		"strata-qwen4": {EstRamGB: 20.5, Strata: config.StrataConfig{Source: src}},
+	})
+	in := []string{"strata.cmd", "serve"}
+
+	pinAvailRAM(t, 19.0, true) // the measured idle figure on the 31 GB box
+	_, err := s.strataSpawnArgs("strata-qwen4", in)
+	if err == nil || !strings.Contains(err.Error(), "not enough free RAM") {
+		t.Fatalf("spawn with 19 GB free for a 20.5 GB model: err = %v, want a RAM refusal", err)
+	}
+	// A hand-written --config does not bypass the check: the engine is the same.
+	if _, err := s.strataSpawnArgs("strata-qwen4", append(in, "--config", "/mine.json")); err == nil {
+		t.Error("user --config bypassed the RAM check")
+	}
+
+	pinAvailRAM(t, 24.6, true) // 20.5 + 4 margin
+	if _, err := s.strataSpawnArgs("strata-qwen4", in); err != nil {
+		t.Errorf("spawn with enough RAM refused: %v", err)
+	}
+
+	pinAvailRAM(t, 0, false) // no reading: never block on a missing sensor
+	if _, err := s.strataSpawnArgs("strata-qwen4", in); err != nil {
+		t.Errorf("spawn with no RAM reading refused: %v", err)
+	}
+}

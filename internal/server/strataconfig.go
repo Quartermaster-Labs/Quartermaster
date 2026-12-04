@@ -46,6 +46,36 @@ func (s *Server) materializeSpawnArgs(modelID string, args []string) ([]string, 
 	return s.strataSpawnArgs(modelID, args)
 }
 
+// availRAMGB reads the physical memory free right now. A variable so tests can
+// pin it.
+var availRAMGB = sysAvailRAMGB
+
+// strataRAMMarginGB is the free RAM a Strata load must leave behind.
+const strataRAMMarginGB = 4.0
+
+// strataRAMCheck refuses a Strata spawn that would run the box out of memory.
+// Strata copies its experts into a RAM arena at load (about 20 GB for Qwen4
+// UD-IQ4_XS) instead of mapping the file, so unlike llama-server it cannot shed
+// pages under pressure. A live run on a 31 GB box fell to 0.98 GB available
+// before it was killed, under Strata's own 2.5 GB floor. QM's RAM budget only
+// counts QM's own residents, so this check reads the live figure, which covers
+// every other program as well. It runs after eviction, when the RAM freed by
+// evicted models is already back.
+func strataRAMCheck(estGB float64) error {
+	if estGB <= 0 {
+		return nil
+	}
+	avail, ok := availRAMGB()
+	if !ok {
+		return nil
+	}
+	if need := estGB + strataRAMMarginGB; avail < need {
+		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+			estGB, strataRAMMarginGB, need, avail)
+	}
+	return nil
+}
+
 // strataSpawnArgs derives this model's run config and appends --config. A model
 // with no `strata:` block passes through untouched, and so does an argv that
 // already names a config: a --config (or --profile) typed into the custom
@@ -55,6 +85,9 @@ func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error
 	mc, ok := s.config().Models[modelID]
 	if !ok || mc.Strata.Empty() {
 		return args, nil
+	}
+	if err := strataRAMCheck(mc.EstRamGB); err != nil {
+		return nil, fmt.Errorf("strata: %w", err)
 	}
 	for _, a := range args {
 		if a == "--config" || a == "--profile" || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--profile=") {
