@@ -417,11 +417,11 @@ func estForOffload(meta Metadata, prof profile, kvReserve, ckptGB float64, ngl, 
 		nonExpert := size * (1.0 - share)
 		expertGpuFrac := (blocks - float64(ncpuMoe)) / blocks
 		estVram = nonExpert + size*share*expertGpuFrac + kvReserve + ckptGB + overhead
-		estRam = size * share * (float64(ncpuMoe) / blocks)
+		estRam = size*share*(float64(ncpuMoe)/blocks) + hostResidentGB(meta)
 		return round(estVram, 2), round(estRam, 2)
 	}
 	estVram, estRam = denseCost(size, meta.IoWeightsGB, kvReserve+ckptGB, ngl, int(blocks))
-	return round(estVram+overhead, 2), round(estRam, 2)
+	return round(estVram+overhead, 2), round(estRam+hostResidentGB(meta), 2)
 }
 
 // Empirical compute-graph constants. With flash attention on (the default), the

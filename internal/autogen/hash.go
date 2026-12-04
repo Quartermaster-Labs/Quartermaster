@@ -371,7 +371,11 @@ const hashCacheSuffix = ".modelhash"
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
 // v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
 // at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
-const genVersion = "v128"
+// v129: per_layer_token_embd.weight (Gemma 3n per-layer embeddings, Qwen4's
+// n-gram hash table) is host-only: kept out of FileSizeGB on every shard of a
+// split set (Metadata.HostWeightsGB), charged to RAM only below llama's 4 GiB
+// lazy-mode threshold, and its presence keeps mmap on so --lazy-mode works.
+const genVersion = "v129"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

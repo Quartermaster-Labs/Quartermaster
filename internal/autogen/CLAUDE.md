@@ -84,7 +84,19 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
   `io.ErrUnexpectedEOF`, the caller's signal to re-fetch a longer prefix (a header carries no
   length of its own).
 - `ReadGgufMetadataCached` (`metacache.go`) — size+mtime-keyed wrapper; what `Generate`/
-  `emitModel` and the API actually call.
+  `emitModel` and the API actually call. The size half is the whole split SET's, so a later
+  shard finishing its download invalidates the entry.
+- `Metadata.HostWeightsGB` — `per_layer_token_embd.weight` (Gemma 3n/4 per-layer embeddings,
+  Qwen4's 20B n-gram table). Upstream llama.cpp maps it to `LLM_TENSOR_LAYER_INPUT`, and the
+  input layer is ALWAYS on the CPU, so it is never VRAM: it is subtracted from `FileSizeGB` and
+  kept out of the expert-share denominator. unsloth's Qwen4 split puts it alone in the LAST
+  shard, which shard-1-only scans miss, so `ReadGgufMetadata` also scans the sibling shards
+  (`siblingHostBytes`). RAM: above 4 GiB (`lazyTableMinGB`) llama's `--lazy-mode auto` leaves it
+  on disk and pages rows in through the mmap, so RAM is charged 0; at or below, it is resident
+  and `hostResidentGB` charges it. Its presence keeps mmap on (`buildCmdLines`): mmap pages are
+  file-backed and reclaimable, while `--load-mode none` would make the table private RAM.
+  Gemma 4 E2B goldens in `real_models_test.go` intentionally diverge from the PowerShell parity
+  numbers because of this.
 - `GgufRow` / `DiscoverGgufModels` (`discover.go`) — one served-model row per gguf (shard-1
   only), `ID = baseID-quant`; `DraftPath`/`DraftKind`/`DraftSizeGB` auto-pair a same-dir MTP
   sidecar or DFlash drafter, `MmprojPath` a same-dir clip projector. When a dir ships neither,

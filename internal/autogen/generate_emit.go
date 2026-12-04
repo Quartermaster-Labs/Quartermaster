@@ -610,7 +610,11 @@ func writeDisplayName(b *strings.Builder, s Settings, id string) {
 }
 
 func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, prof profile, ctx, ngl, ncpuMoe int, plan LoadPlan, kvK, kvV string, kvInRam bool, ov *Override) {
-	fmt.Fprintf(b, "\n  # arch=%s size=%gGB blocks=%d moe=%v\n", meta.Architecture, meta.FileSizeGB, meta.BlockCount, meta.IsMoE)
+	host := ""
+	if meta.HostWeightsGB > 0 {
+		host = fmt.Sprintf(" host=%gGB", meta.HostWeightsGB)
+	}
+	fmt.Fprintf(b, "\n  # arch=%s size=%gGB%s blocks=%d moe=%v\n", meta.Architecture, meta.FileSizeGB, host, meta.BlockCount, meta.IsMoE)
 	fmt.Fprintf(b, "  # est vram=%gGB ram=%gGB\n", plan.EstVramGB, plan.EstRamGB)
 	fmt.Fprintf(b, "  %q:\n", prof.Name)
 	// The user's custom launch arguments are the last layer of the emitted

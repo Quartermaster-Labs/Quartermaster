@@ -16,6 +16,10 @@ type tensorScan struct {
 	// embdBytes is token_embd.weight alone, the half of ioBytes llama.cpp keeps
 	// in host memory even on a whole-model placement (Metadata.TokenEmbdGB).
 	embdBytes int64
+	// hostBytes is per_layer_token_embd.weight (Metadata.HostWeightsGB): a
+	// gather table llama.cpp never puts on a GPU. Kept OUT of the expert-share
+	// denominator, so the share describes the device-placeable weights only.
+	hostBytes int64
 	diffKind  string
 	bakedEnc  bool
 	// condHidden is the hidden width of the TEXT ENCODER a diffusion transformer
