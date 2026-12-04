@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
+  import * as native from "../lib/native";
   import { push } from "svelte-spa-router";
   import {
     models,
@@ -18,6 +19,7 @@
   import VramGauge from "./VramGauge.svelte";
   import DownloadsMenu from "./DownloadsMenu.svelte";
   import CaptureDialog from "./CaptureDialog.svelte";
+  import VersionStamp from "./VersionStamp.svelte";
 
   // Models currently occupying the GPU (or about to). The whole tool is
   // VRAM-exclusive single-model, so this is the headline state.
@@ -276,6 +278,14 @@
        mounting it right of Downloads shoved the icon sideways.) Red at rest,
        not just on hover: it is the one destructive verb on every page. -->
   <div class="ml-auto flex items-center gap-3 shrink-0">
+    <!-- The running version, browser only: the native window already stamps
+         it in its title bar, and a second copy one row down would be the same
+         fact twice. In a browser tab this was the only place it could go
+         without hunting (it used to live in a hover tooltip on Settings).
+         Leftmost in the group so Downloads keeps the right edge. -->
+    {#if !native.isNative}
+      <VersionStamp />
+    {/if}
     {#if liveModels.length > 0}
       <button
         class="btn btn--sm btn--danger-outline"

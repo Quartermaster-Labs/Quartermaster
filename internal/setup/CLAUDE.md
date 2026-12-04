@@ -193,6 +193,14 @@ install's own settings.
   in `place_windows.go` tries both names, in that order, so a dev-tree `placeCopy` (which only has
   the build artifact) still starts. `filepath.Glob` is case-sensitive, hence the explicit
   `Quartermaster.exe` entry in `devCopyGlobs`.
+- **An upgrade stops the running instance first, on every platform.** Windows does it in Inno's
+  `PrepareToInstall` (`<app>\Quartermaster.exe -quit`); unix does it in `stopRunningInstall`
+  (`place_other.go`), the first thing `place` runs, with the installed binary's own `-quit` from the
+  install dir so the port comes from the install's stored settings. Skipping it on Linux was
+  invisible: renaming over a running binary succeeds, then `launch()` started the new binary, whose
+  packaged `-app` default handed off to the old instance still answering on the port (see below) and
+  exited. The user saw the OLD version and had to find it with `ps`. Failure is logged, never fatal
+  (first install, or a build too old to know `-quit`).
 - **A second double-click raises the first window instead of failing.** `-app` probes
   `GET /api/app/show` on loopback before it touches the config, and exits if a running instance
   answers -- see `singleinstance.go`. Doing this later would be too late: the boot path in between
