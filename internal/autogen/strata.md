@@ -189,13 +189,38 @@ highest number).
   figure as null, `buildMetrics` now only overrides the usage counts with a timings figure that is a JSON
   number: a null used to zero the token counts. llama-server always sends numbers, so nothing changes there.
 
-## Phase 3 plan (installer)
+## Phase 3 (installer): stopped at a design note, catalogued as Manual
 
-Terminal zip `strata-control-0.1.74-windows-x86_64.zip` plus the engine package of the GPU flavour,
-both from GitHub releases and checked against `SHA256SUMS.txt`. Open: the engine package is delivered
-through Strata's SIGNED feed (`strata-feed.json` + `.sig`), not as a GitHub release asset, and Strata's
-own `setup.py` is what verifies and installs it. If QM cannot obtain the engine without running that
-installer, Phase 3 stops at a design note (see "Open questions").
+What is verified from the release assets and the installed tree:
+
+- The Terminal is a plain release asset (`strata-control-0.1.74-windows-x86_64.zip`, 63 MB, sha256 in
+  `SHA256SUMS.txt` and `strata-feed.json`). It extracts to `terminal\<ver>` with a directory JUNCTION
+  `terminal\current` pointing at it. `internal/backends` has neither a junction step nor any SHA256
+  verification today.
+- The engine is also a release asset (`strata-q4-lite-0.1.74-windows-x86_64-hip-rdna3.tar.gz` and the
+  other flavours, in the same SHA256SUMS), but it is not just unpacked: an installed engine is
+  `components\shapes\q4_lite\engine\<ver>-windows-x86_64-hip-<variant>\` carrying an
+  `engine-component.json` (per-file sha256 + bytes, archs, backend, entrypoint) beside
+  `components\.updates\state.json` (feed key id, sequence, source). Those are Strata's own bookkeeping.
+- Strata ships its own non-interactive installer for exactly this: `strata update [--backend B]
+  [--no-control] [--yes] [--check] [--output jsonl]` "download and install the engine for this PC (and
+  Control) from the signed feed; switches only after a test start". `--check` only reads the feed.
+
+Why QM does not install it: the supported path for the engine is Strata's signed-feed updater, which
+verifies the feed signature, the per-file manifest and does a test start before switching. Re-implementing
+that from outside would fake a trust chain QM cannot check, and a hand-unpacked engine that Strata's
+`doctor` rejects is worse than no install. The test start also needs an installed model, so `strata
+update` on a fresh data dir was NOT run (it would download 0.2-0.8 GB and its behaviour with no model is
+unverified). Hence the catalog entry `strata` is `Manual` with setup text (the vllm precedent), kind
+`strata`, never installable, and the user adds the `strata.cmd` path as a backend row.
+
+Design for a later managed install (not built): (1) download the Terminal zip, verify its sha256 against
+the release's `SHA256SUMS.txt`, extract to `<strata>	erminal\<ver>`, point the `current` junction at it;
+(2) run `strata update --yes --no-control --output jsonl` with the `STRATA_*` environment from "Entrypoint
+and environment", mapping its events onto the existing job phases; (3) update and rollback = repeat (1)
+for the new version and re-point the junction (the old `terminal\<ver>` stays for rollback), and let
+`strata update` own the engine's own rollback. This needs a junction-aware layout, a SHA256SUMS check and a
+post-extract exec step in `internal/backends`, which is a package-level change rather than a catalog row.
 
 ## Phase 4 design (not built)
 
@@ -205,6 +230,9 @@ installer, Phase 3 stops at a design note (see "Open questions").
   models dir. Progress maps onto the existing download-job UI. A custom GGUF goes in through
   `--gguf-dir D --custom-label L`; a sharded GGUF needs its shards staged under the names Strata
   expects (live: hardlinks).
+  **Requirement**: setup wanted shard 2 under the Q4_K_XL name for an IQ4_XS model, so QM stages each
+  job's shards in a per-job folder under its own cache/data dir (never hardlinks inside the user's model
+  folders) and removes it when the job ends.
 - **UI knobs**: the flag table gets a Strata entry (`--vram-reserve-mib`, `--kv`, `--max-context`,
   `--spec`, `--prefill`, `--expert-cache`) so the editor locks QM-owned flags and validates the rest.
 - **Dashboard stats**: Strata `/metrics` (draft acceptance, expert cache hit rate) shown next to the
@@ -296,7 +324,8 @@ free, which is why a busy box overshoots.
    the real engine child's job-object cleanup is by design, not observed.
 4. **`/health` `loaded:false`** with a real engine after an engine crash: Strata restarts it on the next
    request; QM's status-only check sees 200. Behaviour under a crash loop is unobserved.
-5. **Engine delivery for the installer**: GitHub release asset vs Strata's signed feed (Phase 3).
+5. **Engine delivery for the installer**: resolved as above (release asset AND signed feed, installed only
+   through `strata update`). Open: how `strata update` behaves on a data dir with no installed model.
 6. **`before_load`**: removed in the derived copy on the assumption it is a Strata-side hook; its
    semantics were not read in full.
 7. **Spec off**: not expressible on a native pack (`--spec >= 2`), so the baseline runs spec 2.
