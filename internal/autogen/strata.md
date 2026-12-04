@@ -202,20 +202,58 @@ installer, Phase 3 stops at a design note (see "Open questions").
 - Mock engine (`--engine mock`): server up in ~0.3 s, `/health`, `/v1/models`, chat (stream and not)
   recorded, JSONL lifecycle (`starting`/`ready`/`stopping`/`draining`/`stopped`) confirmed, forced
   tree-kill stops it cleanly.
-- Real engine: three start failures were each a finding (no `STRATA_COMPONENTS_DIR`; `--spec 0`
-  invalid for a native pack; `gpu:1` with no `hip_ordinal`). The fourth start reached the expert load
-  and was **aborted by the safety watchdog**: loading ~20 GB of experts into pinned RAM drove
-  available RAM from 18.6 GB to 1.0 GB on a 31 GB box. Verified afterwards that no Strata process
-  remained and VRAM was back at baseline. No pp/tg number exists for the real engine.
+- Real engine, first four starts: three start failures were each a finding (no `STRATA_COMPONENTS_DIR`;
+  `--spec 0` invalid for a native pack; `gpu:1` with no `hip_ordinal`). The fourth reached the expert
+  load and was **aborted by the safety watchdog**: loading ~20 GB of experts into pinned RAM drove
+  available RAM from 18.6 GB to 1.0 GB on a 31 GB box.
+- Real engine, low-RAM attempts (after reading the engine's own memory flags, see "Memory modes"):
+  `--ram-budget-mib` is a `strata-q4-lite` (`.strata` build) flag; the GGUF build runs on `strata.exe`,
+  which answers "unknown argument: --ram-budget-mib" and then access-violates while printing its usage
+  (0xC0000005, harmless, no model touched). With `--resident-budget-gib 8` the engine loaded only 8 GiB
+  of experts into RAM (available RAM stayed >= 16.6 GB, so the RAM problem IS solved by the flag), then
+  started "filling the GPU's expert cache (9643 experts, 15.30 GiB of VRAM)": GPU dedicated usage went
+  2.4 -> 21.5 GB and the Windows COMMIT headroom (commit limit 59.2 GB minus committed bytes) fell from
+  26.9 GB to 6.2 GB in about 5 s and was still falling. The watchdog (commit headroom floor 8 GB) killed
+  the tree. This box already commits ~30 GB to other applications, so the run would have driven the
+  system toward commit exhaustion (other programs' allocations failing). Not forced.
+- After every aborted run: no `strata*.exe` process remained, GPU dedicated usage was back at the
+  ~2.1 GB baseline and available RAM at ~19 GB, so a forced tree-kill of a REAL engine releases VRAM
+  (observed from the aborted runs, not from a QM-driven stop).
+- Verified finding: **Qwen4 UD-IQ4_XS on Strata needs about 20 GB of free RAM on a 24 GB card in its
+  default mode, and even in the low-RAM mode (`--resident-budget-gib 8`) it charges about 20 GB of
+  system commit for the GPU expert cache and pinned buffers. This 31 GB box (with ~30 GB already
+  committed) cannot run it without closing applications.** Strata's own setup warns the same: "UD-IQ4_XS
+  runs best with about 64 GB of RAM". No pp/tg number exists for the real engine.
+- Preparing the user's GGUF: setup wanted shard 2 under the **Q4_K_XL** name
+  (`Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf`, the PLE table lives there), so the IQ4_XS shard 2 was
+  hardlinked into a staging dir (no extra disk). QM's model-install design (Phase 4) must handle that
+  name expectation itself (a per-job staging folder inside QM's cache/data dir, removed afterwards),
+  never by dropping hardlinks into the user's model folders.
+
+## Memory modes (engine flags, read from the v0.2.26 source and the engine binary)
+
+| Flag | Applies to | Effect |
+|---|---|---|
+| (default, GGUF build) | `strata.exe` | all experts are read into a pinned RAM arena (`STRATA_ARENA_PIN_GIB`, default up to 29, `auto`, or a cap; `STRATA_ARENA_FALLBACK_RESIDENT`, `STRATA_ARENA_RAM_WAIT_S`) and part is locked for the GPU |
+| `--mmap-experts` | `strata.exe` | opt out of the arena: experts are `MapViewOfFile`d and read through the OS file cache (`serve/server_parts/engines.py` `experts_loading_words`, setup uses it on unified-memory GPUs) |
+| `--resident-budget-gib N` | `strata.exe` | the N GiB most-used experts in RAM, the rest read from the model files; setup's rule is `nominal RAM - 17`, at least 8 (`setup.py` `resident_budget_gib`) and it is only written for a low-RAM PC |
+| `--resident-experts` | `strata.exe` | low-RAM resident mode: copied only when it fits beside the engine's own headroom |
+| `--ple-io direct\|mmap\|ram` | `strata.exe` | PLE n-gram table reads; default `direct` (unbuffered SSD, no RAM). `ram` locks 10.7 GiB |
+| `--ram-budget-mib N` / `--ssd-experts` | `strata-q4-lite.exe` / NVFP4 | the `.strata` build's RAM budget (`auto` = physical RAM minus `ENGINE_RAM_RESERVE_GIB` 10), the rest stays on the drive; NOT accepted by `strata.exe` |
+
+The engine's own "memory guard: limit X GiB (source: ...), available Y GiB, floor 2560 MiB" line is
+informational: it is the floor below which session parking and save/restore are refused, it never fails a
+start (`strata_control/tune_session.py`). The arena size is computed from PHYSICAL RAM, not from what is
+free, which is why a busy box overshoots.
 
 ## Open questions
 
-1. **Host RAM**: the Windows expert arena needs ~20 GB free of pinned RAM (`STRATA_ARENA_PIN_GIB`
-   defaults to 29). On a 31 GB box that also runs other apps the load drops free RAM to ~1 GB. Is the
-   arena size tunable below that, or does Strata need a smaller model on this box? `estRamGB` makes QM
-   refuse a load that does not fit, but the figure is an estimate.
+1. **Host memory**: see the verified finding above. Open: whether the GPU expert-cache fill really charges
+   system commit on every WDDM box or only here, and whether `--mmap-experts` (no arena) plus a smaller
+   `--expert-cache N` runs inside this box's commit headroom. Not tried (the commit floor was hit before
+   it could be).
 2. **Real-engine throughput** against the llama.cpp HIP baseline (~1887 pp / 89 tg for QM's config):
-   not measured (see RAM).
+   not measured (see 1).
 3. **Parent-only kill with a real engine**: job-object cleanup is by design, not observed.
 4. **`/health` `loaded:false`** with a real engine after an engine crash: Strata restarts it on the next
    request; QM's status-only check sees 200. Behaviour under a crash loop is unobserved.
