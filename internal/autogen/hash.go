@@ -377,10 +377,12 @@ const hashCacheSuffix = ".modelhash"
 // v130: an iGPU is recognised by name or KFD without a shared-pool reading (LACT
 // reports none), so it no longer lands in a split beside discrete cards; the
 // unnamed-split count ignores BLAS and the iGPU llama.cpp leaves out (#173).
+// v131: llama entries drop --kv-unified. A shared KV buffer made each slot's decode
+// attend across every slot's context (~4x slower per slot at --parallel 4); -c was
+// already per-slot x N, which llama.cpp now splits evenly.
 // v132: KFD classifies by gfx_target_version (local_mem_size was 0 on every card,
 // so every Linux AMD dGPU read as integrated and had its GTT budgeted), and an
-// iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173). Skips v131,
-// which the --kv-unified PR holds.
+// iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173).
 const genVersion = "v132"
 
 // hashedInput reports whether a file under a models root can change what

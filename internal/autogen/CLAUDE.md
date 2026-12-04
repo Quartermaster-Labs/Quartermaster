@@ -513,14 +513,25 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   that preserves every other section's fields.
 - **Empty `modelsRoot` is valid, not an error** — the server boots with an empty catalog so a
   setup UI can point it at a folder later; discovery and hashing short-circuit on blank.
-- **`Parallel` > 1: sized per slot, emitted as a pool.** `--kv-unified` makes `-c` ONE KV buffer
-  shared by all `--parallel N` slots, so N conversations of the sized window need N x that pool.
+- **`Parallel` > 1: sized per slot, emitted as a total.** llama.cpp splits `-c` evenly across the
+  `--parallel N` slots (`n_ctx_seq = n_ctx / n_seq_max`, each slot its own KV stream), so N
+  conversations of the sized window need `-c` = N x that window.
   `Generate` multiplies the per-token KV cost by `profileParallel` **before** `sizeProfile` (so the
   clamp shrinks the per-slot ctx to what VRAM holds) and `emitProfile` multiplies the result back
   out into `-c ctx*parallel`. Both read the slot count through `EffectiveParallel`/`profileParallel`
   (variant wins over the model-wide override, capped at `MaxParallelSlots`) — if one side ever reads
   a different number, the server either over-commits VRAM or hands slot 1 the whole card.
   `/api/models` divides `-c` back down so the UI reports the per-conversation window.
+- **No `--kv-unified` (dropped in v131).** It puts every slot in ONE shared KV buffer, and each
+  slot's decode then attends across the whole buffer, so per-slot speed falls with the TOTAL
+  context in flight. Measured on ROCm, qwen3-4b Q6_K, ~7k-token prompts: 4 slots ran ~15 tok/s each
+  (30-40 aggregate, below a single slot's ~107) unified, ~55 each (~180 aggregate) split. All it
+  bought was one slot growing past its share while the others idle (and llama-server purging idle
+  slots to make room), which the per-slot sizing above never promised. Side effects of the split:
+  the SWA cache is N x (n_swa + n_ubatch), which is what `kcg *= pSlots` already charged (unified
+  was slightly less), and each slot's window is padded UP to a multiple of 256, so a pinned `-c`
+  that is not N x a multiple of 256 grows by up to 255 tokens per slot. Sized ctx is
+  4096-aligned and never hits that. At `--parallel 1` the two modes are identical.
 - **Determinism for tests** — `Generate` takes the timestamp as an argument (`DefaultNow()` is
   separate) so output is reproducible.
 - **Caching** — metadata by size+mtime (`metacache.go`); replacing a gguf invalidates its entry.

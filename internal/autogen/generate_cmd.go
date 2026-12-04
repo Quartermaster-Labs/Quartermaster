@@ -350,14 +350,20 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		"--host 127.0.0.1",
 		corsOriginsFlag,
 		fmt.Sprintf("-ngl %d", ngl),
-		// -c is the TOTAL KV pool: --kv-unified makes all slots share one buffer, so
-		// N slots each keeping the sized per-slot context needs N x that pool. ctx is
-		// already the PER-SLOT window (sizing charged N x the per-token KV cost and
-		// clamped to VRAM), so multiplying here is what actually reserves it.
+		// -c is the TOTAL context, which llama.cpp splits evenly across the
+		// --parallel slots (n_ctx_seq = n_ctx / n_seq_max). ctx is already the
+		// PER-SLOT window (sizing charged N x the per-token KV cost and clamped to
+		// VRAM), so multiplying here gives every slot exactly that window.
 		fmt.Sprintf("-c %d", ctx*parallel),
 		fmt.Sprintf("-ub %d -b %d", ub, bTok),
 		fmt.Sprintf("-fa %s -ctk %s -ctv %s", fa, kvK, kvV),
-		fmt.Sprintf("--parallel %d %s%s--kv-unified --no-warmup --no-ui --metrics --props", parallel, loadModeFlag, kvoFlag),
+		// No --kv-unified. It puts every slot in one shared KV buffer, and decode
+		// then attends across all of it for each slot: on ROCm, 4 slots on ~7k
+		// prompts ran ~15 tok/s each (30-40 aggregate, below ONE slot's ~107)
+		// against ~55 each (~180 aggregate) split. What it buys is one slot
+		// growing past its share while the others idle, which the per-slot sizing
+		// above never promises anyway. At --parallel 1 the two modes are identical.
+		fmt.Sprintf("--parallel %d %s%s--no-warmup --no-ui --metrics --props", parallel, loadModeFlag, kvoFlag),
 	}
 	if ov.CpuDevice() {
 		// -ngl 0 alone still opens the GPU: a compute buffer and runtime context
