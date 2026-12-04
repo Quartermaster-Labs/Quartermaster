@@ -485,8 +485,8 @@ const ctxTrimFloorFrac = 0.6
 // the BAKED placement under the live budget, stepping down one 4096-token block
 // per slot at a time. Returns the trimmed TOTAL -c value and its estimate.
 //
-// -c is total context (per-slot x --parallel, because --kv-unified shares one KV
-// pool), so the step is scaled by the slot count: anything else would leave slots
+// -c is total context (per-slot x --parallel, split evenly across the slots), so
+// the step is scaled by the slot count: anything else would leave slots
 // holding a non-multiple of the 4096 block the sizer rounds to, and the next
 // probe would re-round to the same place and loop without progress.
 //

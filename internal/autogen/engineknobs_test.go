@@ -289,8 +289,8 @@ func TestEmitProfile_EngineDefaults(t *testing.T) {
 	}
 }
 
-// Multi-slot sizing contract: --kv-unified shares ONE KV pool across the slots,
-// so N slots each holding a full conversation cost N x the KV. Sizing charges
+// Multi-slot sizing contract: llama.cpp gives each slot its own KV stream of
+// -c / N, so N slots each holding a full conversation cost N x the KV. Sizing charges
 // that by scaling the per-token cost, which yields a smaller PER-SLOT ctx; emit
 // then multiplies it back out into -c (the pool). The two must agree, or the
 // server either over-commits VRAM or hands slot 1 the whole card.
@@ -322,8 +322,8 @@ func TestSizeProfile_SlotsShrinkPerSlotCtx(t *testing.T) {
 	}
 }
 
-// -c is the SHARED pool under --kv-unified, so emit multiplies the per-slot ctx
-// by the slot count. EffectiveParallel is the single source of that number.
+// -c is the TOTAL context, split evenly per slot, so emit multiplies the per-slot
+// ctx by the slot count. EffectiveParallel is the single source of that number.
 func TestEmitProfile_ParallelScalesCtx(t *testing.T) {
 	emit := func(ov *Override) string {
 		var b strings.Builder
@@ -339,6 +339,11 @@ func TestEmitProfile_ParallelScalesCtx(t *testing.T) {
 	}
 	if out := emit(&Override{Parallel: 4}); !strings.Contains(out, "-c 65536") || !strings.Contains(out, "--parallel 4") {
 		t.Errorf("4 slots should emit a 4x pool (-c 65536):\n%s", out)
+	}
+	// No shared KV buffer: under --kv-unified each slot's decode attends across
+	// every slot's context, ~4x slower per slot at 4 slots on ROCm.
+	if out := emit(&Override{Parallel: 4}); strings.Contains(out, "--kv-unified") {
+		t.Errorf("multi-slot entries must not share one KV buffer:\n%s", out)
 	}
 	// A typo must not size a pool nothing can hold.
 	if got := EffectiveParallel(&Override{Parallel: 400}); got != MaxParallelSlots {

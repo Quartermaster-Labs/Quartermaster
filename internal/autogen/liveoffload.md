@@ -46,8 +46,8 @@ placement under the live budget. If it finds one, only `-c` is rewritten (`rewri
 placement rewrite never happens; if it doesn't, the guard falls through to the old behaviour
 and spills as before.
 
-- The step is `4096 x --parallel` because `-c` is TOTAL context (`--kv-unified` shares one KV
-  pool across slots): a step that isn't a whole slot-block leaves each slot on a non-multiple of
+- The step is `4096 x --parallel` because `-c` is TOTAL context (llama.cpp splits it evenly
+  across the slots): a step that isn't a whole slot-block leaves each slot on a non-multiple of
   the block the sizer rounds to.
 - `ctxTrimFloorFrac` (0.6) bounds the trim. Below ~60% of the configured window the *window* is
   the thing the user notices, and spilling a layer becomes the better trade again.

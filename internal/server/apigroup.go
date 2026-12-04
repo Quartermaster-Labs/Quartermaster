@@ -38,9 +38,8 @@ type apiModel struct {
 	Listeners []string `json:"listeners,omitempty"`
 	// Ctx is the context window ONE conversation gets, 0 when the command takes
 	// no such flag (image/audio backends). On a multi-slot model that is the
-	// launched -c divided by Slots: --kv-unified makes -c the shared pool across
-	// all slots, so reporting it raw would promise 4x the context any single chat
-	// can hold.
+	// launched -c divided by Slots: llama.cpp splits -c evenly across the slots,
+	// so reporting it raw would promise 4x the context any single chat can hold.
 	Ctx int `json:"ctx,omitempty"`
 	// Slots is the number of concurrent conversation slots the model serves
 	// (--parallel N). Omitted for the single-slot default.

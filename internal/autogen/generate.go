@@ -742,8 +742,9 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			}
 		}
 
-		// Multi-slot: --kv-unified gives every slot one shared KV pool, so N slots
-		// each holding a full-size conversation cost N x the KV. Charge that here —
+		// Multi-slot: every slot gets its own KV stream of the full per-slot window
+		// (llama.cpp splits -c evenly), so N slots cost N x the KV, the SWA window
+		// constant included. Charge that here —
 		// sizing then yields a PER-SLOT ctx that N of can actually fit (buildCmdLines
 		// multiplies it back out for -c), and every downstream number (kvReserve,
 		// checkpoint reserve, estVramGB) describes the whole pool. Sizing against the
