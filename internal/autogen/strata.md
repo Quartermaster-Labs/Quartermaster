@@ -1,0 +1,226 @@
+# autogen - the Strata backend
+
+`strata.go` (emitter, discovery), `internal/server/strataconfig.go` (spawn-time run-config
+materializer). Strata (https://github.com/Niko1221/Strata, MIT) is a Python control server plus a
+C++ engine that runs MoE models too big for VRAM by streaming experts from host RAM. QM treats it as
+a backend KIND `strata`, class `llm`, beside `llama` and `vllm`.
+
+Pinned release: **v0.2.26** (Terminal `strata-control-0.1.74`, engine `strata-q4-lite` 0.1.74).
+File references below are to that release's source; "live" means observed on the dev box (AMD RX
+7900 XTX, `hip-rdna3` engine flavour, Windows 11, 31 GB RAM).
+
+## The one rule
+
+QM has ONE scheduler (`AGENTS.md`, "Architectural invariant"). Strata ships its own: lazy load, idle
+unload, a free-VRAM admission floor, a before-load hook, an activity lease. Every one of those is
+forced off in the run config QM launches, so Strata is a model server QM starts and stops, never a
+second thing deciding residency.
+
+## Verified facts
+
+### Install layout (live, `E:\Apps\LLM\Strata`)
+
+| Path | What |
+|---|---|
+| `terminal\<ver>\` + `terminal\current` (link) | the Terminal: bundled `python\python.exe`, `strata.py`, `setup.py`, `serve\server.py`, `bin\strata.cmd` |
+| `components\shapes\q4_lite\engine\<ver>-windows-x86_64-hip-rdna3\` | engine package: `strata.exe`, `strata-q4-lite.exe`, `strata-device.exe`, HIP dlls |
+| `install\strata-<model>.json` | one RUN CONFIG per installed model (plus a `.log` and a `run-*.bat`) |
+| `<models dir>\packs\<model>\` | converted weights (`dense.bin`, `tokenizer\`, index files) |
+
+The data dir is the parent of `terminal\`, `components\` and `install\`. The Terminal finds the engine
+only through `STRATA_COMPONENTS_DIR` (live: without it the start fails with "no engine package").
+
+### Entrypoint and environment
+
+- `bin\strata.cmd` hands over to the bundled python with `strata.py %*` (`bin/strata.cmd`, the
+  `:bundled` label sets `PYTHONNOUSERSITE=1`, clears `PYTHONHOME`/`PYTHONPATH`; line 7 sets
+  `PYTHONUTF8=1`).
+- `strata serve --config CONFIG.json [--host H] [--port P] [--engine strata|mock] [--ready-file F]
+  [--shutdown-timeout S] [--plan --output json] [--output human|json|jsonl]` (`strata_cli/cli.py`
+  `_serve` ~1005, `_serve_jsonl` ~928; `--profile` is an alias of `--config`). `--plan --output json`
+  prints the effective `engine_argv` without starting anything.
+- `serve` runs the Python server IN-PROCESS (no second python) and takes a shared activity lease.
+  Run configs written by Strata's own launcher use `serve\server.py --engine strata --config ... --port`
+  directly (the generated `run-*.bat`), which is the same server.
+- Env that mattered live: `STRATA_DATA_DIR`, `STRATA_COMPONENTS_DIR`, `STRATA_INSTALL_DIR`,
+  `STRATA_CONTROL_INSTALL=1`, `PYTHONUTF8=1`, `PYTHONNOUSERSITE=1`, `PYTHONPATH=<terminal root>`.
+  QM sets all of them in the model's `env:` list (derived from the backend path).
+- **The HTTP port binds only AFTER the engine reports ready** (`serve/server.py` startup order; live
+  mock: port opened ~0.3 s after launch, real engine: 1-3 minutes of "loading the experts into RAM").
+  So QM's `/health` poll naturally fails until the model is resident.
+
+### Run config (`install\strata-*.json`, `serve/runconfig.py`)
+
+Keys seen live: `exe` (`component:strata-q4-lite`), `args` (the list the ENGINE receives), `cwd`,
+`tokenizer`, `model_name`, `arch`, `log`, `port`, `drafting`, `effort`, `thinking`, `backend` (`hip`),
+`gpu`, `gpus_asked`, `custom`, `custom_bytes`, `display_name`, `base_family`, `base_model`,
+`args_written`, and the lifecycle keys `lazy_load`, `idle_unload_s`, `min_free_vram_mib`,
+`before_load`, plus `hip_ordinal`.
+
+- `lazy_load`, `idle_unload_s`, `min_free_vram_mib`, `before_load` are Strata's own scheduler. QM
+  writes `false`, `0`, `0` and removes `before_load` in the copy it launches.
+- `gpu` is the DISPLAY-ADAPTER order and is wrong on a box with an iGPU (live: `gpu:1` with no
+  `hip_ordinal` -> "no ROCm-capable device"). `hip_ordinal` selects the HIP device (`serve/server.py`
+  `hip_visible` ~4209, `child_env` ~4390). QM writes `hip_ordinal` itself from its own device pick.
+- `args` carries `--vram-reserve-mib N` (engine flag; the VRAM Strata leaves free), `--kv`,
+  `--max-context`, `--spec`, `--prefill`. A native IQ pack REQUIRES `--spec T` with T >= 2 plus
+  `--prefill` (live: `--spec 0` is rejected). So "spec off" is not expressible for the native Qwen4
+  pack; the baseline is `--spec 2`.
+- Strata edits only `EDITABLE` keys of the run config itself (`serve/runconfig.py`); QM never edits
+  the user's file, it writes a derived copy (see Design).
+
+### Engine child and stop behaviour
+
+- The server starts the engine (`strata-q4-lite.exe` / `strata.exe --serve`) through a lifeline
+  wrapper (`serve/server.py` 379, `serve/lifeline.py`): the child lives in a kill-on-close job object
+  owned by the python process, so killing the python process takes the engine with it.
+- Live (mock engine, and the real tree seen in `r4.csv`: `python.exe` -> `strata.exe`): a plain
+  `taskkill` (no /F) does NOT stop a windowless server; `taskkill /F /T /PID` stops the whole tree and
+  VRAM returns to baseline. QM stops processes with `taskkill /t` then `/f /t` (see
+  `internal/process/CLAUDE.md`), which is the working path. `install_stop_handlers`
+  (`serve/server.py` 9964) covers Ctrl+C/SIGTERM for a foreground run.
+- NOT verified live: child-engine survival after a PARENT-ONLY kill with a REAL engine (the real
+  load was aborted, see "Live results"). The job-object design says it dies; QM's `/t` kill does not
+  rely on that.
+
+### HTTP surface
+
+- `GET /health` (`serve/server.py` ~8225): `{"status":"ok","max_context":N,"model":ID,"family":F,
+  "images":bool,"api_key":bool,"image_generation":bool,"loaded":bool,"service":"strata"}`.
+- `GET /v1/models`: one entry, `id` = the run config's `model_name`, `status.value` `loaded`,
+  `max_model_len`/`context_length`/`max_context_length`/`limit.context`, `meta.n_ctx`.
+- `POST /v1/chat/completions` (stream and not): OpenAI shape with `reasoning_content`, `usage` incl.
+  `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`.
+- `timings` is llama.cpp's shape (`serve/server_parts/core.py` `request_timings` 407): `cache_n`,
+  `prompt_n`, `prompt_ms`, `prompt_per_second`, `predicted_n`, `predicted_ms`,
+  `predicted_per_second`, plus `draft_n`/`draft_n_accepted` only when speculation reports them. Any
+  figure can be `null`, and the whole field is absent on the mock engine (`serve/server.py` 7457: it
+  rides the LAST stream chunk). So QM's existing llama-style metrics reading applies unchanged.
+- Strata auth (`api_key`) is off unless configured; QM talks to it on loopback.
+
+### Models enumeration
+
+`strata models list --json [--install-dir D]` is the machine-readable list, but it needs the whole
+Terminal environment to run. Run configs are plain JSON files, so QM discovery reads
+`install\strata-*.json` directly: `model_name` is the id, `arch`/`base_family`/`display_name` label
+it, `custom_bytes` (when present) is the on-disk model size.
+
+## Design
+
+### Backend row
+
+Kind `strata`, `Path` = `...\terminal\current\bin\strata.cmd` (manual row, no installer needed). The
+data dir is derived from the path (walk up to the folder that holds `terminal\` and `install\`);
+`Settings.StrataDataDir` overrides it for an unusual layout. Kind `strata` serves class `llm` (so it
+shows with the LLM backends) but is **never auto-picked** for a GGUF: a GGUF cannot be run by Strata,
+and a star on a Strata row must not capture the GGUF pipeline. It is also ignored by `ClassTaken` and
+the star mover, so adding it never steals llama's star.
+
+### Discovery and ids
+
+`emitStrataModels` runs after the GGUF loop. Each run config becomes a model `strata-<model_name>`.
+The `strata-` prefix keeps it clear of a GGUF row id; if a GGUF id is still equal, a `-2`, `-3` suffix
+is appended. A GGUF explicitly pinned to a Strata row is `# SKIPPED` with the reason. Nothing is
+parsed or converted: model preparation is Strata's own `setup.py`.
+
+### Emitter
+
+```
+cmd: >
+  <strata.cmd> serve --config <derived or source run config>
+    --host 127.0.0.1 --port ${PORT} [extra args from Override.CustomArgs]
+env: STRATA_DATA_DIR=..., STRATA_COMPONENTS_DIR=..., STRATA_INSTALL_DIR=..., STRATA_CONTROL_INSTALL=1,
+     PYTHONUTF8=1, PYTHONNOUSERSITE=1, PYTHONPATH=<terminal root>
+checkEndpoint: /health
+healthCheckTimeout: 600     # a real load is 1-3 minutes of RAM fill
+strata:                     # typed block, see config.StrataConfig
+  source: <install\strata-X.json>
+  reserveMiB: <from QM headroom>
+  hipOrdinal: <from the plan's main device, when known>
+```
+
+`estVramGB` is the device's whole usable budget (Strata sizes its GPU use itself, so QM reserves the
+card for it). `estRamGB` is the run config's `custom_bytes` when present (live: the Windows expert
+arena is read into pinned RAM, ~20 GB for a 19.9 GB model), else a documented conservative 24 GB.
+
+### Spawn-time materializer (the audio.cpp pattern)
+
+`strataSpawnArgs` (one half of the single `SetSpawnArgs` slot, composed in `WireDynamicOffload` in
+both branches) reads `strata.source`, writes a derived copy under `apppaths.CacheDir()/strata/` (atomic
+tmp+rename, fnv-hashed name) with the QM-owned changes, and swaps the argv's `--config` value. A model
+without a `strata:` block, or an argv with a hand-written `--config`, passes through. The derived copy:
+
+- `lazy_load=false`, `idle_unload_s=0`, `min_free_vram_mib=0`, `before_load` removed;
+- `--vram-reserve-mib` (and `--max-context` when the model pins a ctx) set inside `args`;
+- `hip_ordinal` set when QM knows the device;
+- the source file and all other keys untouched, and the user's own file is never edited.
+
+The live-offload guard (`LiveOffloadPlan`) already leaves this argv alone: it has no `-m`/`.gguf`
+and no `--max-vram`, so it falls through the "not a llama.cpp model load" return.
+
+### Regen hash
+
+The run configs' size+mtime are folded into the regen hash input and `genVersion` is bumped (v135),
+so installing or removing a Strata model regenerates the config.
+
+## Phase 2 plan
+
+- **Readiness**: the port only binds when the engine is ready, so a 200 on `/health` already means
+  resident. `healthCheckTimeout` is raised per model for the 1-3 minute load. A `loaded:false` body
+  (a Strata-side unload we forbid) would still read as healthy; QM checks status only, so this stays
+  an open question rather than a code path.
+- **Stop**: QM's tree kill is enough for python -> engine. No change to `internal/process`.
+- **Metrics**: `timings` is llama-shaped, so `buildMetrics` already reads it. A fixture test pins the
+  recorded shapes (mock-recorded chat/stream JSON, plus the source-derived real `timings` object).
+
+## Phase 3 plan (installer)
+
+Terminal zip `strata-control-0.1.74-windows-x86_64.zip` plus the engine package of the GPU flavour,
+both from GitHub releases and checked against `SHA256SUMS.txt`. Open: the engine package is delivered
+through Strata's SIGNED feed (`strata-feed.json` + `.sig`), not as a GitHub release asset, and Strata's
+own `setup.py` is what verifies and installs it. If QM cannot obtain the engine without running that
+installer, Phase 3 stops at a design note (see "Open questions").
+
+## Phase 4 design (not built)
+
+- **Model install from the QM model browser**: a background job that drives
+  `python setup.py --yes --no-start --output jsonl` (events `step`/`ok`/`warning`/`progress`/`error`/
+  `done`; `done.run_config` names the new run config) with the QM models folder passed as Strata's
+  models dir. Progress maps onto the existing download-job UI. A custom GGUF goes in through
+  `--gguf-dir D --custom-label L`; a sharded GGUF needs its shards staged under the names Strata
+  expects (live: hardlinks).
+- **UI knobs**: the flag table gets a Strata entry (`--vram-reserve-mib`, `--kv`, `--max-context`,
+  `--spec`, `--prefill`, `--expert-cache`) so the editor locks QM-owned flags and validates the rest.
+- **Dashboard stats**: Strata `/metrics` (draft acceptance, expert cache hit rate) shown next to the
+  llama metrics; nothing to scrape until the live shape is recorded.
+
+## Live results (2026-12-04)
+
+- Setup with the user's own UD-IQ4_XS GGUF unmodified (hardlinks into a staging dir for the shard
+  naming) succeeded: 20.7 GB new on D: (trunk40 gguf 19.9 GB, packs 0.8 GB), Strata install 0.5 GB.
+  Conversion peaked at ~17.8 GB mapped working set; commit headroom stayed above 27 GB.
+- Mock engine (`--engine mock`): server up in ~0.3 s, `/health`, `/v1/models`, chat (stream and not)
+  recorded, JSONL lifecycle (`starting`/`ready`/`stopping`/`draining`/`stopped`) confirmed, forced
+  tree-kill stops it cleanly.
+- Real engine: three start failures were each a finding (no `STRATA_COMPONENTS_DIR`; `--spec 0`
+  invalid for a native pack; `gpu:1` with no `hip_ordinal`). The fourth start reached the expert load
+  and was **aborted by the safety watchdog**: loading ~20 GB of experts into pinned RAM drove
+  available RAM from 18.6 GB to 1.0 GB on a 31 GB box. Verified afterwards that no Strata process
+  remained and VRAM was back at baseline. No pp/tg number exists for the real engine.
+
+## Open questions
+
+1. **Host RAM**: the Windows expert arena needs ~20 GB free of pinned RAM (`STRATA_ARENA_PIN_GIB`
+   defaults to 29). On a 31 GB box that also runs other apps the load drops free RAM to ~1 GB. Is the
+   arena size tunable below that, or does Strata need a smaller model on this box? `estRamGB` makes QM
+   refuse a load that does not fit, but the figure is an estimate.
+2. **Real-engine throughput** against the llama.cpp HIP baseline (~1887 pp / 89 tg for QM's config):
+   not measured (see RAM).
+3. **Parent-only kill with a real engine**: job-object cleanup is by design, not observed.
+4. **`/health` `loaded:false`** with a real engine after an engine crash: Strata restarts it on the next
+   request; QM's status-only check sees 200. Behaviour under a crash loop is unobserved.
+5. **Engine delivery for the installer**: GitHub release asset vs Strata's signed feed (Phase 3).
+6. **`before_load`**: removed in the derived copy on the assumption it is a Strata-side hook; its
+   semantics were not read in full.
+7. **Spec off**: not expressible on a native pack (`--spec >= 2`), so the baseline runs spec 2.
+8. **Multi-GPU**: single GPU only; `hip_ordinal` is a single value and nothing here pools devices.

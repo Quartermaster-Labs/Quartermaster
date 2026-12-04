@@ -18,6 +18,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | [`liveoffload.md`](liveoffload.md) | the spawn-time placement guard, `minGpuFraction`, live-VRAM budget capping |
 | [`backends.md`](backends.md) | which exe serves a model, the registry, the vllm emitter |
 | [`classes.md`](classes.md) | non-LLM emitters — SAM, image/diffusion, embedding, TTS (2 engines), ASR |
+| [`strata.md`](strata.md) | the Strata backend (MoE streamed from host RAM): verified facts about its install/run config/server, the spawn-time run-config materializer, open questions |
 
 ## Key files
 
