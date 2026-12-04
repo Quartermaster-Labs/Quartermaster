@@ -27,8 +27,8 @@ import (
 // is optional: nil / "" means the text did not pin that knob, so the generator
 // keeps owning it and its auto-pick runs unchanged.
 type Pins struct {
-	// Ctx is llama-server's -c, the TOTAL KV pool (--kv-unified makes every slot
-	// share one). profile.Ctx is the per-slot window, so applying a pin divides
+	// Ctx is llama-server's -c, the TOTAL context, split evenly across the slots.
+	// profile.Ctx is the per-slot window, so applying a pin divides
 	// this by the slot count — see ApplyToProfile.
 	Ctx               *int
 	Ngl               *int   // -ngl / --n-gpu-layers (dense layers kept on GPU)

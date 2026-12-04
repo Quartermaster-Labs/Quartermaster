@@ -83,6 +83,8 @@ var llamaFlagTable = []FlagDef{
 	{Name: "-fa", Aliases: []string{"--flash-attn"}, Knob: "flashAttn", Value: true},
 	{Name: "-ctk", Aliases: []string{"--cache-type-k"}, Knob: "kvK", Value: true},
 	{Name: "-ctv", Aliases: []string{"--cache-type-v"}, Knob: "kvV", Value: true},
+	// Not emitted any more (see buildCmdLines), kept so a user who wants the
+	// shared buffer back can still type it in custom args.
 	{Name: "--kv-unified", Knob: "kvUnified"},
 	{Name: "--no-kv-offload", Aliases: []string{"-nkvo"}, Knob: "kvInRam"},
 
