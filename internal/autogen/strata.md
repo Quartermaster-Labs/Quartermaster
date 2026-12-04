@@ -185,6 +185,9 @@ highest number).
 - **Stop**: QM's tree kill is enough for python -> engine. No change to `internal/process`.
 - **Metrics**: `timings` is llama-shaped, so `buildMetrics` already reads it. A fixture test pins the
   recorded shapes (mock-recorded chat/stream JSON, plus the source-derived real `timings` object).
+  (`stratametrics_test.go`, fixtures in `internal/server/testdata/strata`). Since Strata can send a `timings`
+  figure as null, `buildMetrics` now only overrides the usage counts with a timings figure that is a JSON
+  number: a null used to zero the token counts. llama-server always sends numbers, so nothing changes there.
 
 ## Phase 3 plan (installer)
 
@@ -243,6 +246,28 @@ installer, Phase 3 stops at a design note (see "Open questions").
   name expectation itself (a per-job staging folder inside QM's cache/data dir, removed afterwards),
   never by dropping hardlinks into the user's model folders.
 
+### QM-driven mock run (a dev build on port 1260, a Scratch config holding ONLY the Strata model)
+
+Generated from a control file naming the Strata row, `strataDataDir` and `customArgs: --engine mock`
+(the real run config, so the emitter, the materializer and the spawn were all the shipped code):
+
+- The generated config loaded and `/v1/models` listed `strata-qwen4-35b-a3b-custom-qwen4-ud-iq4xs`.
+- First chat request: QM spawned `cmd.exe /c strata.cmd serve --host 127.0.0.1 --port 5800 --engine mock
+  --config <cache>\strata\<id>-<hash>.json`, `ready in 1.3 s`, reply 200 with the mock text. One
+  `http: proxy error: dial tcp [::1]:5800 refused` line appeared during startup and the request still
+  succeeded (the proxy dials `localhost`, Strata listens on 127.0.0.1 only; a retry reaches IPv4).
+- The derived run config had `lazy_load=false`, `idle_unload_s=0`, `min_free_vram_mib=0`, no
+  `before_load`, `--max-context 32768` in `args`. `strata serve` does not block on stdin when QM spawns it.
+- Process tree: `qm-dev -> cmd.exe -> python.exe (strata.py serve)`; the mock engine runs inside the
+  python process. `POST /api/models/unload/<id>` stopped both `cmd.exe` and `python.exe` in under 4 s.
+- Streaming and non-streaming chats were recorded in `/api/metrics` with the usage counts (24 in / 13 out),
+  rates `-1` (no `timings` on the mock engine).
+- **Hard-killing the QM process left no Strata python behind** (checked twice, the second time with the
+  python confirmed running just before the kill). This answers the parent-only kill question for the
+  mock, where there is no separate engine child; with a real engine the engine is in Strata's own
+  kill-on-close job (see "Engine child and stop behaviour"), which is the part still unobserved.
+- Afterwards no `qm-dev`, no Strata python, main QM `/running` empty throughout.
+
 ## Memory modes (engine flags, read from the v0.2.26 source and the engine binary)
 
 | Flag | Applies to | Effect |
@@ -267,7 +292,8 @@ free, which is why a busy box overshoots.
    it could be).
 2. **Real-engine throughput** against the llama.cpp HIP baseline (~1887 pp / 89 tg for QM's config):
    not measured (see 1).
-3. **Parent-only kill with a real engine**: job-object cleanup is by design, not observed.
+3. **Parent-only kill with a real engine**: observed clean for the mock engine (no engine child);
+   the real engine child's job-object cleanup is by design, not observed.
 4. **`/health` `loaded:false`** with a real engine after an engine crash: Strata restarts it on the next
    request; QM's status-only check sees 200. Behaviour under a crash loop is unobserved.
 5. **Engine delivery for the installer**: GitHub release asset vs Strata's signed feed (Phase 3).

@@ -365,16 +365,32 @@ func buildMetrics(modelID string, start time.Time, inputTokens, outputTokens, ca
 	promptMs := -1.0
 
 	if timings.Exists() {
-		inputTokens = timings.Get("prompt_n").Int()
-		outputTokens = timings.Get("predicted_n").Int()
-		promptPerSecond = timings.Get("prompt_per_second").Float()
-		tokensPerSecond = timings.Get("predicted_per_second").Float()
-		promptMs = timings.Get("prompt_ms").Float()
+		// A figure the engine could not measure arrives as null (Strata does this)
+		// and must not overwrite the usage count with a zero.
+		num := func(key string) (gjson.Result, bool) {
+			v := timings.Get(key)
+			return v, v.Type == gjson.Number
+		}
+		if v, ok := num("prompt_n"); ok {
+			inputTokens = v.Int()
+		}
+		if v, ok := num("predicted_n"); ok {
+			outputTokens = v.Int()
+		}
+		if v, ok := num("prompt_per_second"); ok {
+			promptPerSecond = v.Float()
+		}
+		if v, ok := num("predicted_per_second"); ok {
+			tokensPerSecond = v.Float()
+		}
+		if v, ok := num("prompt_ms"); ok {
+			promptMs = v.Float()
+		}
 		timingsDurationMs := int(timings.Get("prompt_ms").Float() + timings.Get("predicted_ms").Float())
 		if timingsDurationMs > durationMs {
 			durationMs = timingsDurationMs
 		}
-		if cachedValue := timings.Get("cache_n"); cachedValue.Exists() {
+		if cachedValue, ok := num("cache_n"); ok {
 			cachedTokens = cachedValue.Int()
 		}
 	}
