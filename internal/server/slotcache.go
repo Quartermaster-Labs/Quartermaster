@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -243,7 +246,7 @@ func (sc *slotCache) middleware(next http.Handler) http.Handler {
 		}
 		key, preamble, ok := sessionAnchor(r)
 		if !ok {
-			next.ServeHTTP(w, r)
+			sc.serveUnanchored(w, r, next, model)
 			return
 		}
 		// sessionAnchor re-attached a (possibly rewritten) body and fixed
@@ -277,6 +280,80 @@ func (sc *slotCache) middleware(next http.Handler) http.Handler {
 		// The request generated (or at least ran), so that slot's KV changed.
 		sc.markResident(model, idx, key, preamble, body)
 	})
+}
+
+// serveUnanchored forwards a request that names no conversation (a raw
+// /v1/completions prompt, a chat body without a user message) WITHOUT losing
+// track of the slot it runs on. llama-server still runs it in a slot and
+// overwrites that slot's KV, so passing it straight through left the occupant
+// on record describing a conversation the slot no longer holds. The next switch
+// then saved the slot under that conversation's key: a 21k-token benchmark
+// prompt was written to a playground chat's file (the chat itself was 7k), and
+// every later load of the chat restored the benchmark.
+//
+// So it goes through onSwitch like a conversation of its own, under a throwaway
+// key: the outgoing conversation is saved first if it is worth it (its KV is
+// about to be overwritten either way), the slot gate keeps the run apart from a
+// restore, and afterwards the slot is left EMPTY rather than claimed, since
+// nothing in it is worth saving or restoring.
+func (sc *slotCache) serveUnanchored(w http.ResponseWriter, r *http.Request, next http.Handler, model string) {
+	if r.Method != http.MethodPost || !runsInSlot(r.URL.Path) {
+		next.ServeHTTP(w, r)
+		return
+	}
+	base, running := sc.running()[model]
+	if !running {
+		// Cold: the load this request triggers starts with every slot empty.
+		next.ServeHTTP(w, r)
+		return
+	}
+	key := anonKey()
+	idx, release := sc.onSwitch(r.Context(), model, base, key, "", int(r.ContentLength))
+	if release != nil {
+		defer release()
+	}
+	if sc.slotCount(model) > 1 {
+		pinSlot(r, idx)
+	}
+	next.ServeHTTP(w, r)
+	sc.vacate(model, idx, key)
+}
+
+// runsInSlot reports whether a model route occupies a llama-server slot (and so
+// replaces its KV). Tokenize, props, count_tokens and the like do not.
+func runsInSlot(path string) bool {
+	for _, s := range []string{"/completions", "/completion", "/infill", "/embeddings", "/embedding",
+		"/rerank", "/reranking", "/messages", "/responses"} {
+		if strings.HasSuffix(path, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// anonKeyPrefix marks the throwaway key serveUnanchored claims a slot under. It
+// never reaches disk: onSwitch skips the restore/seed step for it and vacate
+// clears the claim once the request is served.
+const anonKeyPrefix = "anon:"
+
+func anonKey() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return anonKeyPrefix + hex.EncodeToString(b[:])
+}
+
+func isAnonKey(key string) bool { return strings.HasPrefix(key, anonKeyPrefix) }
+
+// vacate empties a slot an unanchored request ran on, if that request still
+// holds it: the KV there is nobody's conversation, so neither a later switch nor
+// saveOnEvict may save it, and an empty slot is the first one acquire hands out.
+func (sc *slotCache) vacate(model string, idx int, key string) {
+	sc.stateMu.Lock()
+	defer sc.stateMu.Unlock()
+	slot := sk(model, idx)
+	if o := sc.occupant[slot]; o != nil && o.key == key {
+		delete(sc.occupant, slot)
+	}
 }
 
 // seedSkip reports whether a model is a hybrid/recurrent arch (GatedDeltaNet/SSM,
@@ -439,6 +516,10 @@ func (sc *slotCache) onSwitch(ctx context.Context, model, base, key, preamble st
 		} else {
 			sc.recordSkip(model, idx, prev.key, toks, sc.belowMin())
 		}
+	}
+
+	if isAnonKey(key) {
+		return idx, release // an unanchored request: nothing of its own to restore or seed
 	}
 
 	// Restore the incoming conversation's KV so the forwarded request reuses it
@@ -935,8 +1016,20 @@ func (sc *slotCache) save(ctx context.Context, base, model string, idx int, key,
 // restore also touches the file's mtime, which is what "last used" means to the
 // LRU caps and the idle expiry: a snapshot restored every day must not age out a
 // week after it was first written.
+//
+// A file the running process REJECTS (HTTP 400) is deleted. llama-server reads a
+// snapshot only into a process whose memory layout matches the one that wrote
+// it, so a file from before a launch change (speculative decoding toggled, which
+// adds or drops a draft-model section, a different KV type, another backend
+// build) fails the same way on every load, and each attempt reads the whole
+// multi-hundred-MB file first. A transport error or timeout keeps the file.
 func (sc *slotCache) restore(ctx context.Context, base, model string, idx int, key string) error {
 	if err := sc.slotAction(ctx, base, idx, "restore", fileName(model, key)); err != nil {
+		var ae *slotActionError
+		if errors.As(err, &ae) && ae.status == http.StatusBadRequest {
+			sc.dropSnapshot(model, key)
+			return fmt.Errorf("%w (snapshot deleted: this launch cannot read it)", err)
+		}
 		return err
 	}
 	now := time.Now()
@@ -963,11 +1056,21 @@ func (sc *slotCache) slotAction(ctx context.Context, base string, idx int, actio
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-		return fmt.Errorf("%s -> %s: %s", action, resp.Status, string(rb))
+		return &slotActionError{action: action, status: resp.StatusCode, msg: resp.Status + ": " + string(rb)}
 	}
 	io.Copy(io.Discard, resp.Body)
 	return nil
 }
+
+// slotActionError is a non-200 answer to a slot save/restore, kept typed so
+// restore can tell "this file is unreadable here" (400) from everything else.
+type slotActionError struct {
+	action string
+	status int
+	msg    string
+}
+
+func (e *slotActionError) Error() string { return e.action + " -> " + e.msg }
 
 func (sc *slotCache) httpGet(ctx context.Context, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)

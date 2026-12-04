@@ -156,6 +156,24 @@ duplicate.
   (`turnscompact.go`). A per-chat value re-rendered near the top of the prompt (the playground's
   date line, now frozen per chat) voids reuse the same way, without any swap at all.
 
+- **A request with no conversation anchor still runs in a slot.** A raw `/v1/completions` prompt
+  (or a chat body with no user message) gets no key from `sessionAnchor`, but llama-server runs it
+  in a slot all the same and overwrites that slot's KV. Passing it straight through left the
+  occupant on record pointing at the chat the slot used to hold, so the next switch saved the slot
+  under the chat's key. Seen 2026-12: a 21k-token benchmark prompt landed in a 7k-token playground
+  chat's file. `serveUnanchored` now sends such requests (POSTs on a slot-running route, see
+  `runsInSlot`) through `onSwitch` under a throwaway `anon:` key: the outgoing chat is saved first
+  if it is worth it, the slot gate is held across the run, the request is pinned on multi-slot
+  models, and `vacate` leaves the slot EMPTY afterwards so nothing saves or restores its contents.
+  Cold requests pass through: the load they trigger starts with every slot empty.
+- **A snapshot is readable only by a launch with the same memory layout.** llama-server rejects a
+  restore (HTTP 400, `Unable to restore slot: ... invalid slot save file`) when the file came from
+  a process with a different layout. Seen 2026-12 on Qwen4-35B-A3B: a file written with MTP on
+  carries an appended draft-model section (`save_slot_dr: appended the draft state`), and a
+  `--spec-type none` launch fails it with `state_read_data: mismatched layer count (0 instead of
+  40)`. KV type and backend build changes do the same. `restore` deletes a file on a 400, since it
+  fails identically on every load and each attempt reads the whole file first; transport errors
+  and timeouts keep it.
 - **We mutate the forwarded prompt (timestamp normalization).** `sessionAnchor` strips time-of-day
   from ISO datetimes in the **system prompt** (`normalizeTimestamps`/`isoTimeOfDay`) and rewrites
   the re-attached body, so upstream sees the date-only form. Otherwise an agent stamping the wall
