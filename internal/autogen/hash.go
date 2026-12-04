@@ -371,11 +371,19 @@ const hashCacheSuffix = ".modelhash"
 // builds that dropped it (streaming is now automatic) exit on the unknown flag.
 // v128: HyperFlow H3 decodes with --vae-relative-tile-size 0.25x0.25 (videoVaeRelativeTile):
 // at 0.5x0.5 its VAE drew a 16 px latent-cell grid on ROCm and decoded slower.
+// v129: multi-backend llama-server builds (ROCm+Vulkan) get --device from ONE
+// backend family, or no positional --tensor-split when the deduped runtime list
+// differs in length from the plan (issue #173).
+// v130: an iGPU is recognised by name or KFD without a shared-pool reading (LACT
+// reports none), so it no longer lands in a split beside discrete cards; the
+// unnamed-split count ignores BLAS and the iGPU llama.cpp leaves out (#173).
 // v131: llama entries drop --kv-unified. A shared KV buffer made each slot's decode
 // attend across every slot's context (~4x slower per slot at --parallel 4); -c was
-// already per-slot x N, which llama.cpp now splits evenly. (v129/v130 are taken by
-// the multi-backend-devices branch.)
-const genVersion = "v131"
+// already per-slot x N, which llama.cpp now splits evenly.
+// v132: KFD classifies by gfx_target_version (local_mem_size was 0 on every card,
+// so every Linux AMD dGPU read as integrated and had its GTT budgeted), and an
+// iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173).
+const genVersion = "v132"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -46,7 +46,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `budgets.go` | Hardware-derived STARTING budgets: `RecommendedVramGB` (free VRAM) / `RecommendedRamGB` (available RAM), and `seedHardwareBudgets`, which `LoadGenerateFile` uses to replace `applyDefaults`' 7 GB/24 GB placeholders when neither the file nor the sidecar pinned them. One cached probe per process. |
 | `vram.go` | Live free-VRAM sampling via `internal/perf` (`SampleFreeVramGB`, `resolveAutoVram`) for the `autoVram` setting. POOLED across every eligible adapter since issue #4, via `gpuset.go`. Budgets against the **idle high-water mark** (`noteFreeVramGB`), never the raw sample — autoVram re-resolves on every `EnsureConfig` *and* every estimate preview, both of which run while models are loaded. |
 | `gpuset.go` | Multi-GPU device set (`GpuSet`, `GpuDevice`): eligibility (`gpuSetFromStats`, `EligibleGpuStats`, `LiveGpuSet`), the device policy (`GpuPolicy`, `SharedMemoryAuto/On/Off`, `detectedIntegrated`, `effectiveGpuStat`, `DescribeGpuStats`), pooled `FreeGB`/`TotalGB`, `MainIndex`, the `--tensor-split` ratio (`TensorSplit`, `FormatSplit`), the extra-device overhead the sizer must charge (`ExtraDeviceOverheadGB`), and `ResolveGpuSet` (60s-cached resolve into `Settings.Gpus`). The header comment carries the split math. |
-| `backenddev.go` | What the BACKEND calls each device (`ListBackendDevices` over `--list-devices`, memoised per binary), and the map from a resolved `GpuSet` onto those ids (`BackendIDs`, `DeviceFlagFor`). Refuses on any unmatched device so the caller degrades to unnamed placement. |
+| `backenddev.go` | What the BACKEND calls each device (`ListBackendDevices` over `--list-devices`, memoised per binary), and the map from a resolved `GpuSet` onto those ids (`BackendIDs`, `DeviceFlagFor`), drawn from one backend family on a multi-backend build. Refuses on any unmatched device so the caller degrades to unnamed placement, or to NO split when `UnnamedSplitSafe` sees a multi-backend binary whose runtime list differs in length from the plan. `DeviceNamingNote` logs either fallback beside the backend's own device list (from `ResolveGpuSet`), because a launch on the safety net reads exactly like a working one in a bug report (issue #173 rc2). |
 | `liveoffload.go` | Spawn-time placement recompute (`LiveOffloadArgs`), including the live `--tensor-split` retune (`retuneTensorSplit`). → `liveoffload.md` |
 | `pinnedhost.go` | `PinnedHostGB`: host memory a healthy llama-server pins beyond `EstRamGB` (token_embd on a whole-model placement, f16 attention masks at ctx x ub x 8 B, a 128 MB remainder), carried as `PlacedEstimate.PinnedGB` so the post-load demotion check (`internal/server/vramdemotion.go`) does not read it as a spill. The measurements and why 8 B is the high end are in the file. |
 | `vllm.go` | Backend selection (`resolveBackend`, `resolveBackendPreferring`, `kindClass`) + the vllm emitter. → `backends.md` |
@@ -325,11 +325,20 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   nothing at all from nvidia-smi), but they are raw fields on `perf.GpuStat` — no platform decides
   eligibility.
   `SharedMemory: auto` (default) counts the pool only for a device that looks
-  integrated. Strongest signal first: `perf.GpuStat.Integrated`, which is KFD's
-  `local_mem_size == 0` (the kernel saying the device has no memory of its own, and the only thing
-  that classifies a Strix Halo, whose 16GB carve-out and unhelpful name look exactly like a card);
-  then a name marker (`ryzen`/`athlon`/`radeon graphics`, which cannot match the `amdgpu [1002:15bf]`
-  a sysfs read synthesizes); then dedicated ≤ 8 GB with shared ≥ 3× dedicated. A device under the floor used to be dropped outright, which on an APU-only box
+  integrated. Strongest signal first: `perf.GpuStat.Integrated`, which is KFD naming an APU's
+  graphics IP (`gfx_target_version`, see `internal/perf/CLAUDE.md`; NOT `local_mem_size`, which KFD
+  reports as 0 for every GPU and which marked every Linux AMD card integrated until v1.11.1). It
+  is the only thing that classifies a Strix Halo on the sysfs reader, whose 16GB carve-out and
+  synthesized `amdgpu [1002:1586]` name look exactly like a card. Then the name (`isAPUName`):
+  the markers `ryzen`/`athlon`/`radeon graphics`/`radeon vega mobile series`, and
+  `apuMarketingName`, "Radeon" followed directly by a 3-4 digit number with an M or S suffix
+  (`Radeon 610M`, `780M`, `8060S`). A discrete card always puts a series in between (`RX 7900M`,
+  `Pro W6600M`, `AI PRO R9700`), and the suffix-less `Radeon 540X` mobile cards fail the suffix.
+  Then dedicated ≤ 8 GB with shared ≥ 3× dedicated. The first two
+  name the device and do NOT wait on a shared-pool reading: the LACT reader reports none, and
+  LACT's PCI-database name for the 9950X's iGPU, `Granite Ridge [Radeon 610M]`, matched no marker,
+  so it was planned into a split ahead of two R9700s and the plan no longer matched llama.cpp's
+  device list (issue #173). Only the shape test, and whether the pool COUNTS, still need that reading. A device under the floor used to be dropped outright, which on an APU-only box
   hid the ONLY GPU in the machine from every budget in the program (issue #37); the floor still
   drops it, but the pool is folded first, and "do not PAIR an iGPU with a real card" is now a
   separate rule applied to the resulting SET (`dropUnpooledIntegrated`) — an all-integrated set is
@@ -369,7 +378,26 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   For the same reason `--device` is suppressed entirely when an override pins `tensorSplit`
   (`pinsOwnSplit`, `generate_cmd.go`): a hand-written ratio is positional against the list the
   backend would have enumerated by itself, so renaming the list under it re-points the user's
-  own numbers at different cards. Cost is bounded twice over: `backendProbeTimeout` caps one
+  own numbers at different cards. **A binary built with several backends (ROCm + Vulkan, CUDA +
+  Vulkan) lists every card once per backend under the same name** (issue #173). `BackendIDs`
+  therefore draws the whole mapping from ONE family (`backendFamilies`, the id minus its
+  ordinal), trying families in listing order (the backend's own preference); mixing could name
+  one physical card twice. When such a binary cannot be mapped, the unnamed positional split is
+  still right as long as the lengths agree: llama.cpp's DEFAULT device list skips a device whose
+  PCI id it has already taken (`llama_model_load_from_file_impl`), so at run time it holds the
+  first family's cards only, and of those no iGPU when a discrete card exists (`defaultListOf`,
+  by name: HIP calls an APU after its CPU, `ROCm2: AMD Ryzen 9 9950X ...`); zero-size entries
+  such as `BLAS` are not a family (`memoryDevices`). `UnnamedSplitSafe` is false only when that count
+  differs from the plan's (#173: three planned devices, two R9700s at run time, ROCm1 handed
+  ~94%), and only then does `buildCmdLines` drop `-sm`/`--main-gpu`/`--tensor-split`. Do not
+  widen it to "any multi-backend binary": a CUDA+Vulkan box whose counts agree worked before.
+  Name matching ranks exact over containment (`deviceNameRank`: "4070" is inside "4070ti") and also compares with per-API suffixes stripped (`coreDeviceName`:
+  rocm-smi's `cardN (gfxNNNN)` and RADV's `(RADV <chip>)`, which otherwise never match each
+  other). A backend entry's `Path` can smuggle arguments (`llama-server --device Vulkan0,Vulkan1`
+  is spliced into `cmd` verbatim, and users do this): the probe then execs a file that does not
+  exist, fails, and emits no `--device`, which is what keeps the user's own list in charge. Do not
+  "fix" the probe by splitting `Path` without also suppressing ours, since llama.cpp's last
+  `--device` wins. Cost is bounded twice over: `backendProbeTimeout` caps one
   probe, `backendProbeBudget` caps all of them together, since a generate can reach five
   distinct backend binaries and the per-probe window is deliberately generous.
 - **Sidecar SHADOWS the file row, it does not field-merge.** Override resolution is row-level
