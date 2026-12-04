@@ -29,18 +29,22 @@ type cachedMeta struct {
 // caches the result. Safe for concurrent use. When the path can't be stat'd it
 // degrades to an uncached read (ReadGgufMetadata reports the real error).
 //
-// For a split set the fingerprint is shard 1's alone, so replacing only a later
-// shard does not invalidate the entry even though FileSizeGB sums the whole set
-// (ggufSetSizeBytes). Re-quantizing a model rewrites shard 1 too, so the case
-// that matters in practice still invalidates.
+// For a split set the size half of the fingerprint is the whole set's
+// (ggufSetSizeBytes, one stat per shard), so a later shard finishing its
+// download invalidates the entry. It used to be shard 1's alone, which kept a
+// set first read mid-download sized without its missing shard for the life of
+// the process; for Qwen4 that shard is the 10.7 GiB host-only n-gram table
+// (Metadata.HostWeightsGB). The mtime half is still shard 1's.
 func ReadGgufMetadataCached(path string) (Metadata, error) {
 	key := filepath.ToSlash(path)
 	fi, statErr := os.Stat(path)
+	var setSize int64
 	if statErr == nil {
+		setSize = ggufSetSizeBytes(path, fi.Size())
 		metaCacheMu.Lock()
 		e, ok := metaCache[key]
 		metaCacheMu.Unlock()
-		if ok && e.size == fi.Size() && e.mtime == fi.ModTime().UnixNano() {
+		if ok && e.size == setSize && e.mtime == fi.ModTime().UnixNano() {
 			return e.meta, nil
 		}
 	}
@@ -52,7 +56,7 @@ func ReadGgufMetadataCached(path string) (Metadata, error) {
 
 	if statErr == nil {
 		metaCacheMu.Lock()
-		metaCache[key] = cachedMeta{size: fi.Size(), mtime: fi.ModTime().UnixNano(), meta: meta}
+		metaCache[key] = cachedMeta{size: setSize, mtime: fi.ModTime().UnixNano(), meta: meta}
 		metaCacheMu.Unlock()
 	}
 	return meta, nil

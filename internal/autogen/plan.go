@@ -120,6 +120,22 @@ func denseCost(size, ioGB, perLayerReserve float64, ngl, blocks int) (vram, ram 
 	return gpuFrac * layers, (1-gpuFrac)*layers + io
 }
 
+// lazyTableMinGB is llama.cpp's --lazy-mode auto threshold: a lazy-capable
+// tensor (the per-layer / n-gram embedding table) larger than 4 GiB is read
+// row by row from the mmap'd file on demand instead of being kept resident.
+const lazyTableMinGB = 4.0
+
+// hostResidentGB is the share of Metadata.HostWeightsGB a load holds in RAM.
+// Under lazy-mode auto a table above lazyTableMinGB is left on disk and only
+// the rows a prompt touches get paged in (page cache, reclaimable), so it
+// charges nothing; a smaller one (Gemma 3n's) is loaded whole into host memory.
+func hostResidentGB(meta Metadata) float64 {
+	if meta.HostWeightsGB > lazyTableMinGB {
+		return 0
+	}
+	return max(meta.HostWeightsGB, 0)
+}
+
 // GetLoadPlan derives -ngl and --n-cpu-moe from a VRAM budget and gguf metadata.
 // Port of Get-LlamaLoadPlan.ps1.
 func GetLoadPlan(meta Metadata, opt PlanOptions) (LoadPlan, error) {
@@ -200,6 +216,8 @@ func GetLoadPlan(meta Metadata, opt PlanOptions) (LoadPlan, error) {
 		ncpuMoe = 0
 		reasons = append(reasons, fmt.Sprintf("dense per_layer=%.3fGB(w)+%.3fGB(kv) -> -ngl=%d/%d", size/float64(blocks), kvReserve/float64(blocks), ngl, blocks))
 	}
+
+	estRam += hostResidentGB(meta)
 
 	ramExceeded := false
 	if opt.MaxRamGB > 0 && estRam > opt.MaxRamGB {

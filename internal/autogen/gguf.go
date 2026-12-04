@@ -49,7 +49,10 @@ func isIntType(t uint32) bool {
 // zero value for an optional numeric field means "absent in the header"; every
 // downstream consumer guards on > 0, matching the PowerShell $null checks.
 type Metadata struct {
-	Path       string
+	Path string
+	// FileSizeGB is the weights a placement can put on a device: the file
+	// (every shard of a split set) minus HostWeightsGB. Every sizing path
+	// charges it to VRAM, so the host-only table has to stay out of it.
 	FileSizeGB float64
 
 	Architecture string
@@ -196,6 +199,19 @@ type Metadata struct {
 	// it outside VRAM even though the whole-file estimate charges it to VRAM
 	// (see PinnedHostGB). 0 when absent or of an unknown type.
 	TokenEmbdGB float64
+
+	// HostWeightsGB is per_layer_token_embd.weight (GiB), summed over every
+	// shard of a split set. It is a row-gather table that llama.cpp creates as an
+	// input-layer tensor, so it stays in host memory on every placement and is
+	// NOT part of FileSizeGB. Gemma 3n carries one (~2 GB); Qwen4's n-gram hash
+	// embedding is the same tensor at 16 heads x ~10M rows, 10.7 GiB at IQ4_NL,
+	// alone in the last shard. Above lazyTableMinGB llama.cpp's --lazy-mode auto
+	// reads its rows from disk on demand instead of keeping them resident; its
+	// presence keeps mmap on so that holds on every device (buildCmdLines).
+	// Placement verified in upstream llama.cpp 2026-12-04: LLM_TENSOR_PER_LAYER_
+	// TOKEN_EMBD is LLM_TENSOR_LAYER_INPUT, and the input layer is always CPU.
+	// 0 for every other model.
+	HostWeightsGB float64
 
 	// VocabSize is the token vocabulary size, derived from the token_embd.weight
 	// (or output.weight) tensor shape / embedding_length. 0 when unsizable. Used
@@ -659,7 +675,90 @@ func ReadGgufMetadata(path string) (Metadata, error) {
 		return Metadata{}, err
 	}
 	defer f.Close()
-	return ReadGgufMetadataFrom(f, path, ggufSetSizeBytes(path, fi.Size()))
+	m, err := ReadGgufMetadataFrom(f, path, ggufSetSizeBytes(path, fi.Size()))
+	if err != nil {
+		return m, err
+	}
+	if sib := siblingHostBytes(path); sib > 0 {
+		gb := float64(sib) / gib
+		m.HostWeightsGB = round(m.HostWeightsGB+gb, 3)
+		m.FileSizeGB = round(max(m.FileSizeGB-gb, 0), 3)
+	}
+	return m, nil
+}
+
+// hostTableTensor is the one tensor Metadata.HostWeightsGB counts.
+const hostTableTensor = "per_layer_token_embd.weight"
+
+// siblingHostBytes is the host-table bytes (hostTableTensor) held by the OTHER
+// shards of the split set path belongs to; 0 for a single file. The main read
+// walks shard 1's tensor table only, and a converter is free to put the table
+// anywhere: unsloth's Qwen4-35B-A3B puts it alone in shard 2 of 2, so shard 1
+// alone sees none of it and the sizer would charge 10.7 GiB of host-only rows
+// to VRAM. Each sibling costs one header read (KVs skipped, tensor infos
+// walked). A shard that is missing (mid-download) or unreadable counts 0, the
+// same tolerance ggufSetSizeBytes applies to its size.
+func siblingHostBytes(path string) int64 {
+	loc := shardRe.FindStringSubmatchIndex(path)
+	if loc == nil {
+		return 0
+	}
+	idx, errIdx := strconv.Atoi(path[loc[2]:loc[3]])
+	count, errCount := strconv.Atoi(path[loc[4]:loc[5]])
+	if errIdx != nil || errCount != nil || count <= 1 || idx < 1 || idx > count {
+		return 0
+	}
+	prefix := path[:loc[0]]
+	var total int64
+	for i := 1; i <= count; i++ {
+		if i == idx {
+			continue
+		}
+		total += shardHostBytes(fmt.Sprintf("%s-%05d-of-%05d.gguf", prefix, i, count))
+	}
+	return total
+}
+
+// shardHostBytes walks one gguf's header to its tensor table and returns its
+// hostTableTensor bytes, 0 on any read error.
+func shardHostBytes(path string) int64 {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	r := &ggufReader{f: f, br: bufio.NewReaderSize(f, 1<<16)}
+	if magic, err := r.read(4); err != nil || string(magic) != "GGUF" {
+		return 0
+	}
+	if _, err := r.u32(); err != nil {
+		return 0
+	}
+	tensorCount, err := r.u64()
+	if err != nil {
+		return 0
+	}
+	kvCount, err := r.u64()
+	if err != nil {
+		return 0
+	}
+	for i := uint64(0); i < kvCount; i++ {
+		if err := r.skipStr(); err != nil {
+			return 0
+		}
+		t, err := r.u32()
+		if err != nil {
+			return 0
+		}
+		if err := r.skipValue(t); err != nil {
+			return 0
+		}
+	}
+	scan, err := readTensorScan(r, tensorCount)
+	if err != nil {
+		return 0
+	}
+	return scan.hostBytes
 }
 
 // ReadGgufMetadataFrom is ReadGgufMetadata over an already-open source. Callers
@@ -1188,9 +1287,10 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 
 	m := Metadata{
 		Path:              path,
-		FileSizeGB:        round(float64(sizeBytes)/gib, 3),
+		FileSizeGB:        round(float64(max(sizeBytes-scan.hostBytes, 0))/gib, 3),
 		IoWeightsGB:       round(float64(scan.ioBytes)/gib, 3),
 		TokenEmbdGB:       round(float64(scan.embdBytes)/gib, 3),
+		HostWeightsGB:     round(float64(scan.hostBytes)/gib, 3),
 		Architecture:      arch,
 		GeneralType:       genType,
 		BlockCount:        deref(blockCount),
@@ -1281,7 +1381,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 // i.e. it's a full checkpoint rather than a bare UNet.
 func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err error) {
 	var share float64
-	var vocabElems, ioBytes, embdBytes int64
+	var vocabElems, ioBytes, embdBytes, hostBytes int64
 	var diffKind string
 	var bakedEnc bool
 	var expertBytes, totalBytes int64
@@ -1296,7 +1396,7 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 	typeBytes := map[uint32]int64{}
 	var paramCount int64
 	out := func() tensorScan {
-		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, embdBytes: embdBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, videoTwoTime: sawEndpointTime && videoKind == VideoFamilyMinimaxH3, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
+		return tensorScan{expertShare: share, vocabElems: vocabElems, ioBytes: ioBytes, embdBytes: embdBytes, hostBytes: hostBytes, diffKind: diffKind, bakedEnc: bakedEnc, condHidden: condHiddenFrom(condDims), videoKind: videoKind, videoTwoTime: sawEndpointTime && videoKind == VideoFamilyMinimaxH3, hasAudioOut: sawAudioPatch, dflashVariant: dflashVariant, embedWidth: embedWidth, typeBytes: typeBytes, paramCount: paramCount}
 	}
 	for i := uint64(0); i < tensorCount; i++ {
 		name, err := r.str()
@@ -1343,7 +1443,11 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 		ts, ok := ggmlTypeSize[typ]
 		if ok {
 			bytes := elems / ts[0] * ts[1]
-			totalBytes += bytes
+			if name == hostTableTensor {
+				hostBytes += bytes
+			} else {
+				totalBytes += bytes
+			}
 			typeBytes[typ] += bytes
 			if strings.Contains(name, "_exps") {
 				expertBytes += bytes

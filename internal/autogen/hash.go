@@ -385,7 +385,12 @@ const hashCacheSuffix = ".modelhash"
 // so every Linux AMD dGPU read as integrated and had its GTT budgeted), and an
 // iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173). Skips v131,
 // which the --kv-unified PR holds.
-const genVersion = "v132"
+// v133: per_layer_token_embd.weight (Gemma 3n per-layer embeddings, Qwen4's
+// n-gram hash table) is host-only: kept out of FileSizeGB on every shard of a
+// split set (Metadata.HostWeightsGB), charged to RAM only below llama's 4 GiB
+// lazy-mode threshold, and its presence keeps mmap on so --lazy-mode works.
+// Skips v129-v132, held by the multi-backend-devices and --kv-unified PRs.
+const genVersion = "v133"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

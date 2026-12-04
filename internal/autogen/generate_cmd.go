@@ -276,9 +276,18 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 	// mmap off and only keep it when CPU offload is actually happening:
 	//   - --n-cpu-moe > 0 (experts on CPU), or
 	//   - partial layer offload (ngl <= blocks => some layers on CPU).
+	//   - a host-only table (Metadata.HostWeightsGB: Gemma 3n's per-layer
+	//     embeddings, Qwen4's n-gram hash table). llama.cpp keeps it on the CPU
+	//     on every placement (input layer). --lazy-mode auto leaves a >4 GiB one
+	//     on disk and pages in only the rows a prompt hashes to, but with mmap
+	//     off it falls back to fully resident when any device lacks mmap
+	//     support (10.7 GiB of RAM for Qwen4-35B-A3B at IQ4_NL). And a table
+	//     small enough to stay resident (Gemma's ~1.8 GB) lands in the GPU
+	//     backend's pinned host buffer under --load-mode none, but is merely
+	//     mapped under mmap. Load-mode auto lets llama make both calls.
 	// Unknown block count (parse miss) assumes GPU-resident => mmap off.
 	// Explicit Mmap:"on"/"off" always wins over this default.
-	cpuOffload := ncpuMoe > 0 || (meta.BlockCount > 0 && int64(ngl) <= meta.BlockCount)
+	cpuOffload := ncpuMoe > 0 || (meta.BlockCount > 0 && int64(ngl) <= meta.BlockCount) || meta.HostWeightsGB > 0
 	mmapOn := cpuOffload
 	if ov != nil && ov.Mmap == "off" {
 		mmapOn = false

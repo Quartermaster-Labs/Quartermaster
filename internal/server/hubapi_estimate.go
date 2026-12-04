@@ -365,7 +365,11 @@ func (s *Server) hubModelMeta(r *http.Request, src hub.Source, repo, path, group
 
 	meta := job.meta
 	meta.Path = path
-	meta.FileSizeGB = float64(totalBytes) / (1 << 30)
+	// FileSizeGB is the device-placeable weights: the hub's total minus the
+	// host-only table (Metadata.HostWeightsGB). Only the fetched header's own
+	// table is known here, so a split set that keeps it in a later shard
+	// (unsloth's Qwen4) still over-reports until it is downloaded.
+	meta.FileSizeGB = max(float64(totalBytes)/(1<<30)-meta.HostWeightsGB, 0)
 	return meta, nil
 }
 
