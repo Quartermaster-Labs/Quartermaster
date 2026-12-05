@@ -352,3 +352,37 @@ models:
 		assert.Contains(t, err.Error(), "hologram")
 	})
 }
+
+// Only a Strata model may carry a per-model readiness wait, and only a longer
+// one: every other kind gets the global value, as it always did.
+func TestLoadConfig_HealthCheckTimeoutScopedToStrata(t *testing.T) {
+	cfg, err := LoadConfigFromReader(strings.NewReader(`
+healthCheckTimeout: 30
+models:
+  plain:
+    cmd: llama-server --port ${PORT}
+    healthCheckTimeout: 900
+  strata-long:
+    cmd: strata.cmd serve --port ${PORT}
+    healthCheckTimeout: 600
+    strata:
+      source: x.json
+  strata-short:
+    cmd: strata.cmd serve --port ${PORT}
+    healthCheckTimeout: 5
+    strata:
+      source: x.json
+  strata-unset:
+    cmd: strata.cmd serve --port ${PORT}
+    strata:
+      source: x.json
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"plain": 30, "strata-long": 600, "strata-short": 30, "strata-unset": 30} {
+		if got := cfg.Models[id].HealthCheckTimeout; got != want {
+			t.Errorf("%s healthCheckTimeout = %d, want %d", id, got, want)
+		}
+	}
+}

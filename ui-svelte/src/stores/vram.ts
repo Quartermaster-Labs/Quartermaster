@@ -50,16 +50,29 @@ export function estimateSegments(est: PlanEstimate, kvInRam = false): VramSegmen
   const computeMb = Math.max(0, (est.computeBufGB ?? 0) * 1024);
   const mmprojMb = Math.max(0, (est.mmprojGB ?? 0) * 1024);
   const overheadMb = Math.max(0, (est.overheadGB ?? 0) * 1024);
-  const weightsMb = Math.max(0, est.estVramGB * 1024 - kvMb - ckptMb - draftMb - computeMb - mmprojMb - overheadMb);
+  // Strata: the expert cache is weights too, but elastic (it takes whatever the
+  // budget leaves), so it is its own slice, and the prompt chunk is the part of
+  // it a prompt borrows while it is read.
+  const cacheMb = Math.max(0, (est.expertCacheGB ?? 0) * 1024);
+  const chunkMb = Math.max(0, (est.promptChunkGB ?? 0) * 1024);
+  const weightsMb = Math.max(
+    0,
+    est.estVramGB * 1024 - kvMb - ckptMb - draftMb - computeMb - mmprojMb - overheadMb - cacheMb - chunkMb,
+  );
+  const strata = !!est.strata;
   const segs: VramSegment[] = [];
   if (weightsMb > 0)
-    segs.push({ label: "Weights", mb: weightsMb, class: "bg-primary", detail: "model file weights on GPU" });
+    segs.push({ label: "Weights", mb: weightsMb, class: "bg-primary", detail: weightsDetail(est) });
+  if (cacheMb > 0)
+    segs.push({ label: "Expert cache", mb: cacheMb, class: STRATA_CACHE_CLASS, detail: cacheDetail(est) });
+  if (chunkMb > 0)
+    segs.push({ label: "Prompt chunk", mb: chunkMb, class: STRATA_CHUNK_CLASS, detail: CHUNK_DETAIL });
   if (mmprojMb > 0)
     segs.push({ label: "Vision projector", mb: mmprojMb, class: "bg-primary/60", detail: "mmproj weights + CLIP compute reserve" });
   if (draftMb > 0)
-    segs.push({ label: "Draft", mb: draftMb, class: "bg-primary/40", detail: "speculative draft / MTP model on GPU" });
+    segs.push({ label: "Draft", mb: draftMb, class: "bg-primary/40", detail: strata ? "MTP draft head + its KV" : "speculative draft / MTP model on GPU" });
   if (computeMb > 0)
-    segs.push({ label: "Compute buffer", mb: computeMb, class: "bg-success", detail: "logits + activations" + (est.computeBufGB > 0 ? " (+CUDA context if NVIDIA)" : "") });
+    segs.push({ label: "Compute buffer", mb: computeMb, class: "bg-success", detail: strata ? STRATA_SCRATCH_DETAIL : "logits + activations" + (est.computeBufGB > 0 ? " (+CUDA context if NVIDIA)" : "") });
   if (kvMb > 0)
     segs.push({ label: "KV cache", mb: kvMb, class: "bg-warning", detail: `attention cache (ctx ${est.ctx})` });
   if (ckptMb > 0)
@@ -67,6 +80,25 @@ export function estimateSegments(est: PlanEstimate, kvInRam = false): VramSegmen
   if (overheadMb > 0)
     segs.push({ label: "Headroom", mb: overheadMb, class: "bg-txtsecondary/30", detail: "reserved safety headroom (vramOverheadGB)" });
   return segs;
+}
+
+// Strata's two extra slices. The cache is weights paged in from host RAM, so it
+// sits in the orange family beside Weights; the chunk is a lighter shade of the
+// same colour because it is borrowed out of the cache, not added to it.
+const STRATA_CACHE_CLASS = "bg-speak";
+const STRATA_CHUNK_CLASS = "bg-speak/45";
+const CHUNK_DETAIL = "borrowed from the expert cache while a prompt chunk is read (--prefill)";
+const STRATA_SCRATCH_DETAIL = "engine scratch + buffers Strata does not report";
+
+function weightsDetail(est: PlanEstimate): string {
+  if (!est.strata) return "model file weights on GPU";
+  if (!est.strataProfiled) return "Strata engine budget (QM has no VRAM model for this one, so it is not split)";
+  return "non-expert weights resident on GPU (attention, shared experts, embeddings)";
+}
+
+function cacheDetail(est: PlanEstimate): string {
+  const slots = est.expertSlots ? `${est.expertSlots} experts` : "experts";
+  return `${slots} cached on GPU; the rest stream from host RAM. Grows with whatever the budget leaves`;
 }
 
 // Plan estimates for the loaded models, keyed by model id. Refreshed as models
@@ -163,7 +195,7 @@ export function loadedSegments(
     // A model with no VRAM estimate (a CPU-device pin) owns none of the bar,
     // whatever reserve figures ride along with it.
     if (e.estVramGB <= 0) {
-      return { kv: 0, ckpt: 0, draft: 0, compute: 0, mmproj: 0, headroom: 0, total: 0, weights: 0, ctx: e.ctx };
+      return { kv: 0, ckpt: 0, draft: 0, compute: 0, mmproj: 0, headroom: 0, cache: 0, chunk: 0, total: 0, weights: 0, ctx: e.ctx };
     }
     const kv = Math.max(0, e.kvReserveGB * 1024);
     const ckpt = Math.max(0, (e.checkpointGB ?? 0) * 1024);
@@ -173,11 +205,13 @@ export function loadedSegments(
     const compute = Math.max(0, (e.computeBufGB ?? 0) * 1024);
     const mmproj = Math.max(0, (e.mmprojGB ?? 0) * 1024);
     const headroom = Math.max(0, (e.overheadGB ?? 0) * 1024);
+    const cache = Math.max(0, (e.expertCacheGB ?? 0) * 1024);
+    const chunk = Math.max(0, (e.promptChunkGB ?? 0) * 1024);
     const total = Math.max(0, e.estVramGB * 1024);
     // estVramGB folds every reserve in; subtract each to leave the pure
     // model-file weights share (why the total exceeds the raw gguf size).
-    const weights = Math.max(0, total - kv - ckpt - draft - compute - mmproj - headroom);
-    return { kv, ckpt, draft, compute, mmproj, headroom, total, weights, ctx: e.ctx };
+    const weights = Math.max(0, total - kv - ckpt - draft - compute - mmproj - headroom - cache - chunk);
+    return { kv, ckpt, draft, compute, mmproj, headroom, cache, chunk, total, weights, ctx: e.ctx };
   });
   const sum = (pick: (p: (typeof parts)[number]) => number) =>
     parts.reduce((a, p) => a + pick(p), 0);
@@ -208,6 +242,8 @@ export function loadedSegments(
     if (mb > 0) segments.push({ label, mb, class: cls, detail });
   };
   push("Weights", sum((p) => p.weights) * scale, "bg-primary", `${who} model file weights on GPU`);
+  push("Expert cache", sum((p) => p.cache) * scale, STRATA_CACHE_CLASS, `${who} Strata expert cache (the rest stream from host RAM)`);
+  push("Prompt chunk", sum((p) => p.chunk) * scale, STRATA_CHUNK_CLASS, `${who} ${CHUNK_DETAIL}`);
   push("Vision projector", sum((p) => p.mmproj) * scale, "bg-primary/60", `${who} mmproj weights + CLIP compute reserve`);
   push("Draft", sum((p) => p.draft) * scale, "bg-primary/40", `${who} speculative draft / MTP model on GPU`);
   push("Compute buffer", sum((p) => p.compute) * scale, "bg-success", `${who} logits + activations`);

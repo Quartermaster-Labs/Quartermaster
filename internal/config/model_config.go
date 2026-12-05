@@ -177,6 +177,30 @@ type ModelConfig struct {
 	// here, like estVramGB; false for every hand-written config.
 	CtxAuto bool `yaml:"ctxAuto"`
 
+	// PlacementPinned marks a launch whose -ngl / --n-cpu-moe the user chose
+	// (a cpuOffload override, or the knob in customArgs, including 0 = every
+	// layer on the GPU). The spawn-time VRAM guard launches a pinned placement
+	// as written: it may still refuse a model that cannot fit at all, but it
+	// never re-places one. The estimate it would re-place against is a model,
+	// and a pin is a measured decision (the guard turned a hand-pinned
+	// --n-cpu-moe 0 into 4 on an estimate 1.3 GB above the real footprint,
+	// -20% decode). Emitted by autogen; a hand-written config may set it too.
+	PlacementPinned bool `yaml:"placementPinned"`
+
+	// CalibrationKey identifies the inputs this entry's VRAM estimate was
+	// computed from (backend binary, model file, tuning). The post-load VRAM
+	// check files what it measured under this key, and generate only applies a
+	// stored correction whose key still matches (autogen/vramcredit.go). ""
+	// means the entry is not calibrated: a hand-written config, a multi-GPU
+	// split, or a vision twin whose projector allocates on first use.
+	CalibrationKey string `yaml:"calibrationKey"`
+
+	// VramCreditGB is how far this entry's estimate is known to run ABOVE what
+	// the process really holds in VRAM, measured on an earlier load. Generate
+	// has already sized the entry with it; the spawn guard subtracts it too, or
+	// it would re-place the credited plan against the uncredited estimate.
+	VramCreditGB float64 `yaml:"vramCreditGB"`
+
 	// SlotCachePreamble opts this model out of PREAMBLE caches (the shared
 	// system+tools KV seed that is minted once per agent and reused by every
 	// load) while leaving its per-conversation snapshots alone. nil/absent =>
@@ -195,6 +219,13 @@ type ModelConfig struct {
 	// when a model is renamed or removed. The spawn hook materializes it (see
 	// internal/server/audiocppconfig.go).
 	AudioCpp AudioCppConfig `yaml:"audiocpp"`
+
+	// Strata carries what a Strata model needs that its command line cannot
+	// say: the run config `strata serve --config` reads. QM never edits the
+	// user's run config; the spawn hook derives a private copy with the
+	// scheduler fields forced off and these values applied (see
+	// internal/server/strataconfig.go and internal/autogen/strata.md).
+	Strata StrataConfig `yaml:"strata"`
 
 	// PromptEnhancer names the Config.PromptEnhancers entry this IMAGE model
 	// sends its prompt through before rendering. Empty (every non-image model,
@@ -252,6 +283,46 @@ type AudioCppConfig struct {
 func (a AudioCppConfig) Empty() bool {
 	return a.Family == "" || a.Path == ""
 }
+
+// StrataConfig is the QM-owned part of a Strata model's run config. Source is
+// the user's own run config (install\strata-<model>.json); every other field is
+// a value QM writes into the derived copy it launches.
+type StrataConfig struct {
+	// Source is the run config the model was discovered from.
+	Source string `yaml:"source"`
+	// ReserveMiB is the VRAM Strata must leave free (--vram-reserve-mib in the
+	// engine args). 0 leaves the run config's own value alone.
+	ReserveMiB int `yaml:"reserveMiB"`
+	// MaxContext pins --max-context in the engine args. 0 leaves it alone.
+	MaxContext int `yaml:"maxContext"`
+	// HipOrdinal pins the HIP device. nil leaves the run config's own
+	// hip_ordinal alone. autogen fills it from the setting, or from HIP's own
+	// device list (strata-device) for a run config that records none; never from
+	// QM's telemetry, whose DXGI order is not HIP's.
+	HipOrdinal *int `yaml:"hipOrdinal"`
+	// RamKeepGiB sets --ram-keep-gib in the engine args: the RAM the engine leaves
+	// free. With it the engine uses its full expert arena only when that much
+	// stays available after it, and otherwise keeps the hottest experts in RAM and
+	// reads the rest from the model files. 0 leaves the run config alone, which
+	// means the arena whenever it fits.
+	RamKeepGiB float64 `yaml:"ramKeepGiB"`
+	// Prefill sets --prefill in the engine args (the prompt chunk, e.g.
+	// "auto:32768"). Empty leaves the run config's own value alone.
+	Prefill string `yaml:"prefill"`
+	// MTP is the folder of the model's MTP draft head. When set, the derived run
+	// config turns drafting to "mtp" and passes --mtp with QM's speculation
+	// defaults. Empty leaves the run config's drafting alone.
+	MTP string `yaml:"mtp"`
+	// Kv sets --kv in the engine args (the KV cache type). Empty leaves the run
+	// config's own value alone.
+	Kv string `yaml:"kv"`
+	// Spec sets --spec (tokens drafted per step). 0 means QM's default: 3 with
+	// the MTP head, the run config's own value without it.
+	Spec int `yaml:"spec"`
+}
+
+// Empty reports whether this model carries no Strata block.
+func (s StrataConfig) Empty() bool { return s.Source == "" }
 
 func (m *ModelConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	type rawModelConfig ModelConfig

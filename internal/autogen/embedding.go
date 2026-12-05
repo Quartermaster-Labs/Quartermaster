@@ -76,9 +76,10 @@ func embeddingCtx(meta Metadata, ov *Override) int {
 // a per-model pin has to win the same way it does there: only an auto model
 // follows the class default the ★ picks. A vllm pin is the one exception --
 // there is no vllm embedding emitter (vllm.go emits a generate command), so it
-// keeps the class default rather than handing llama flags to a vllm binary.
+// keeps the class default rather than handing llama flags to a vllm binary. A
+// Strata pin gets the same treatment: it cannot load a gguf at all.
 func embeddingExe(s Settings, ov *Override) string {
-	if rb := resolveBackend(s, ov, "llm"); rb.Exe != "" && !strings.EqualFold(strings.TrimSpace(rb.Kind), "vllm") {
+	if rb := resolveBackend(s, ov, "llm"); rb.Exe != "" && !strings.EqualFold(strings.TrimSpace(rb.Kind), "vllm") && !kindIsStrata(rb.Kind) {
 		return rb.Exe
 	}
 	return s.ServerExe
@@ -130,7 +131,7 @@ func emitEmbeddingModel(b *strings.Builder, s Settings, row GgufRow, ov *Overrid
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
-	writeSingleDeviceEnv(b, s, embeddingExe(s, ov))
+	writeSingleDeviceEnv(b, s, embeddingExe(s, ov), ov)
 	// Embedders are small, fully offloaded and their KV is one short sequence:
 	// weights plus a flat pad is close enough for admission. A CPU-device pin
 	// moves the same figure to the RAM pool.

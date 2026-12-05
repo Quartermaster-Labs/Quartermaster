@@ -85,10 +85,14 @@ type ref struct {
 
 var refModels = []ref{
 	{
+		// sizeGB/estVram/estRam diverge from the PowerShell original on purpose:
+		// per_layer_token_embd (1.79 GiB here) is an input-layer tensor llama.cpp
+		// always keeps on the CPU, so it is host RAM (resident, under the 4 GiB
+		// lazy threshold), not VRAM. See Metadata.HostWeightsGB.
 		rel:  `lmstudio-community\gemma-4-E2B-it-GGUF\gemma-4-E2B-it-Q6_K.gguf`,
-		arch: "gemma4", blocks: 35, sizeGB: 3.581, moe: false, ctxLen: 131072,
+		arch: "gemma4", blocks: 35, sizeGB: 1.787, moe: false, ctxLen: 131072,
 		hcKv: 1, kLen: 512, vLen: 512, slidWin: 512,
-		ngl: 99, ncpuMoe: 0, estVramGB: 5.58, estRamGB: 0,
+		ngl: 99, ncpuMoe: 0, estVramGB: 3.79, estRamGB: 1.79,
 		kvSlope: 7.093e-06, kvConst: 0.02179, kvGlobal: 7, kvLocal: 28, kvSsm: 0, // bool sliding_window_pattern = full every 5th; SWA cells = 512 window + 1024 ubatch
 	},
 	{

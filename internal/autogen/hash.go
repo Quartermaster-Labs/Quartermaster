@@ -383,7 +383,27 @@ const hashCacheSuffix = ".modelhash"
 // v132: KFD classifies by gfx_target_version (local_mem_size was 0 on every card,
 // so every Linux AMD dGPU read as integrated and had its GTT budgeted), and an
 // iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173).
-const genVersion = "v132"
+// v133: per_layer_token_embd.weight (Gemma 3n per-layer embeddings, Qwen4's
+// n-gram hash table) is host-only: kept out of FileSizeGB on every shard of a
+// split set (Metadata.HostWeightsGB), charged to RAM only below llama's 4 GiB
+// lazy-mode threshold, and its presence keeps mmap on so --lazy-mode works.
+// v135: the Strata backend (kind "strata", strata.go) emits one block per installed
+// run config, with a typed strata: block, per-model env and a 600 s readiness wait.
+// v136: the files Strata's setup left in the models folder (its native trunk gguf,
+// and the staged copies of a model already listed) are no longer served as llama
+// models (strataleftovers.go).
+// v139: a Strata block carries prefill (auto:32768) and the MTP head folder when the
+// converter left one, and reserveMiB is a 1152 floor the spawn raises (it was card
+// total minus budget, which counted the desktop twice).
+// v140: a profile whose placement the user chose (cpuOffload, or -ngl /
+// --n-cpu-moe in customArgs) carries placementPinned: true, and the spawn guard
+// launches it as written instead of re-placing it on its estimate. (v133-v139
+// are taken by other branches.)
+// v141: every single-GPU llama profile carries calibrationKey (and vramCreditGB
+// once a load has measured the estimate overshooting, vramcredit.go), and an
+// MoE whose auto drafter cost it expert layers drops the drafter
+// (drafterdrop.go).
+const genVersion = "v142"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
@@ -470,11 +490,19 @@ func readHashCache(path string) string {
 // time; without this, moving or renaming the install dir leaves the stale
 // config pointing --slot-save-path/slotCache.path at the old location
 // forever, since none of the gguf/generate/sidecar inputs changed.
-func buildHashInput(roots []string, rawGenerate, sidecarBytes []byte) []byte {
+func buildHashInput(roots []string, rawGenerate, sidecarBytes []byte, s Settings) []byte {
 	out := append([]byte("genver\x00"+genVersion+"\x00"), []byte(strings.Join(roots, "\x00")+"\x00")...)
 	out = append(out, rawGenerate...)
 	out = append(out, "\x00sidecar\x00"...)
 	out = append(out, sidecarBytes...)
+	// Strata's run configs live in its own data dir, outside the models root the
+	// walk covers, so installing or removing a model is folded in here.
+	out = append(out, "\x00strata\x00"...)
+	out = append(out, strataHashInput(s)...)
+	// Measured VRAM credits live in their own file beside the sidecar; a
+	// credit that moves has to regenerate, or the config keeps the old sizing.
+	out = append(out, "\x00vramcredit\x00"...)
+	out = append(out, vramCreditHashInput(s.vramCredits)...)
 	out = append(out, "\x00exedir\x00"...)
 	if exe, err := os.Executable(); err == nil {
 		out = append(out, []byte(filepath.ToSlash(filepath.Dir(exe)))...)
@@ -514,7 +542,7 @@ func CurrentInputsHash(generatePath, modelsDirOverride string) (string, error) {
 	}
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	return InputsHashRoots(roots, buildHashInput(roots, rawGenerate, sidecarBytes))
+	return InputsHashRoots(roots, buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings))
 }
 
 // CachedConfigHash returns the inputs hash recorded alongside the last generated
@@ -557,7 +585,7 @@ func EnsureConfig(generatePath, outConfigPath, modelsDirOverride string, logf fu
 	// UI-owned sidecar so editing an override there forces a regen.
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	hashInput := buildHashInput(roots, rawGenerate, sidecarBytes)
+	hashInput := buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings)
 	hash, err := InputsHashRoots(roots, hashInput)
 	if err != nil {
 		return false, fmt.Errorf("hashing models: %w", err)

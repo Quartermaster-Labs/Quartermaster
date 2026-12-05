@@ -63,6 +63,9 @@ type Server struct {
 	// (vramdemotion.go). nil until WireDynamicOffload runs; every method is
 	// nil-safe for the readers that run without it.
 	demotion *demotionTracker
+	// strataSpawns holds each Strata spawn's free-VRAM reading (model id ->
+	// strataSpawnRecord) until the load is ready and recorded (strataloads.go).
+	strataSpawns sync.Map
 	// offloadSettings is the autogen Settings the spawn-time offload guard and
 	// the vramGuard size against (targetVramGB, overheads, minGpuFraction, the
 	// oomGuard* knobs). Held behind a pointer, NOT captured by value in the
@@ -425,10 +428,11 @@ func (s *Server) offloadSettingsVal() autogen.Settings {
 func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 	if s.perf == nil {
 		// There is no live reading to place against, but the spawn slot has a
-		// second tenant that does not depend on one: audio.cpp's --config has to
-		// be materialized on every spawn regardless (audiocppconfig.go). Install
-		// that half alone rather than leaving the slot empty.
-		s.local.SetSpawnArgs(s.audioCppSpawnArgs)
+		// second tenant that does not depend on one: audio.cpp's and Strata's
+		// --config have to be materialized on every spawn regardless
+		// (audiocppconfig.go, strataconfig.go). Install that half alone rather
+		// than leaving the slot empty.
+		s.local.SetSpawnArgs(s.materializeSpawnArgs)
 		return
 	}
 	s.offloadSettings.Store(&settings)
@@ -441,14 +445,15 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 	go guard.run(s.shutdownCtx)
 	s.demotion = newDemotionTracker()
 	s.watchDemotion(s.shutdownCtx)
+	s.watchStrataLoads(s.shutdownCtx)
 
 	s.local.SetSpawnArgs(func(modelID string, args []string) ([]string, error) {
 		logf := func(m string) { s.proxylog.Infof("<%s> %s", modelID, m) }
-		// audio.cpp first: it only ever APPENDS --config, and the placement
+		// audio.cpp and Strata first: they only ever APPEND --config, and the placement
 		// rewriter below reads llama-style flags that an audiocpp_server argv
 		// does not carry, so the order costs nothing and keeps the file written
 		// before anything can refuse the spawn for VRAM.
-		args, err := s.audioCppSpawnArgs(modelID, args)
+		args, err := s.materializeSpawnArgs(modelID, args)
 		if err != nil {
 			return nil, err
 		}
@@ -470,7 +475,11 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 		// refusal is memoised against the number that actually produced it rather
 		// than the stale one we started from.
 		lastFree := freeGB
-		offload := func(free float64, freeOK bool) ([]string, error) {
+		// over reports a plan that kept the args while its estimate exceeds the
+		// reading: a pinned placement launches as written whatever the number
+		// says, so its args never change and only `over` says the reading
+		// mattered and is worth reconfirming after an eviction.
+		offload := func(free float64, freeOK bool) ([]string, bool, error) {
 			if freeOK {
 				lastFree = free
 			}
@@ -482,7 +491,13 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			sv.Gpus = s.liveGpuSet(sv.MultiGpuEnabled(), sv.DevicePolicy())
 			// An auto-sized window may be trimmed further than a chosen one
 			// before a layer is spilled (autogen.trimCtxForPlacement).
-			sv.CtxAuto = s.config().Models[modelID].CtxAuto
+			mc := s.config().Models[modelID]
+			sv.CtxAuto = mc.CtxAuto
+			// A placement the user chose launches as written (LiveOffloadPlan).
+			sv.PlacementPinned = mc.PlacementPinned
+			// The measured overshoot the entry was generated with, so the guard
+			// prices the plan the way generate did (autogen/vramcredit.go).
+			sv.VramCreditGB = mc.VramCreditGB
 			// A model whose last load was demoted into system memory is placed
 			// against less than the reading: the reading is what demoted it.
 			placeFree := free
@@ -495,8 +510,9 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			out, est, err := autogen.LiveOffloadPlan(sv, args, placeFree, freeOK, logf)
 			if err == nil {
 				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free)
+				s.demotion.calibrate(modelID, mc.CalibrationKey, mc.VramCreditGB, sv.VramOverheadGB)
 			}
-			return out, err
+			return out, freeOK && est.VramGB > placeFree, err
 		}
 		n := 0
 		samplePolicy := s.offloadSettingsVal().DevicePolicy()
@@ -523,7 +539,8 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 
 // offloadWithReclaim runs the offload guard once against the (possibly stale,
 // cached) free reading. If that reading MATTERED — the guard refused for lack of
-// VRAM, OR it offloaded more than the baked plan — it re-probes a FRESH reading
+// VRAM, it offloaded more than the baked plan, OR it kept the baked plan while
+// its estimate exceeds the reading (`over`: a pinned placement) — it re-probes a FRESH reading
 // up to `tries` times, `sleep` apart, retrying the guard against each. This
 // absorbs the post-eviction reclaim lag (the cached sample predates the eviction
 // and the driver frees a killed process's VRAM lazily), so a stale-low sample
@@ -532,14 +549,24 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 // still returns on the first call with no probing. `!ok` (no GPU telemetry)
 // passes straight through. Pure/injectable so the retry behavior is unit-testable
 // without a GPU.
+//
+// The pinned case is why `over` exists. A pin's args come back unchanged, which
+// read as "ample VRAM" and skipped the wait, so a pinned Qwen4-35B-A3B spawned
+// at free=16.9GB while the evicted Strata engine was still releasing ~7GB. The
+// allocations that lost the race were demoted to system memory (~0.4GB, under
+// the demotion tracker's 512MB floor, so "resident as planned"), and they were
+// the prefill compute buffer: 496 t/s prefill against 3985 on a clean load,
+// decode 102 against 112.
 func offloadWithReclaim(orig []string, freeGB float64, ok bool,
-	offload func(free float64, freeOK bool) ([]string, error),
+	offload func(free float64, freeOK bool) ([]string, bool, error),
 	sample func() (float64, bool), sleep func(), tries int) ([]string, error) {
-	out, err := offload(freeGB, ok)
+	out, over, err := offload(freeGB, ok)
+	settled := func() bool { return err == nil && !over && sameArgs(out, orig) }
 	// Fast path: no telemetry to second-guess, or the guard trusted the baked
-	// plan as-is (ample VRAM). Only a refusal or an actual offload change means
-	// the (stale) reading drove the outcome and is worth reconfirming.
-	if !ok || (err == nil && sameArgs(out, orig)) {
+	// plan as-is (ample VRAM). Only a refusal, an actual offload change, or a
+	// kept plan the reading cannot hold means the (stale) reading drove the
+	// outcome and is worth reconfirming.
+	if !ok || settled() {
 		return out, err
 	}
 	// Keep probing while reclaim is still in flight. Accepting the FIRST
@@ -556,8 +583,8 @@ func offloadWithReclaim(orig []string, freeGB float64, ok bool,
 		if !fok {
 			continue
 		}
-		out, err = offload(fresh, true)
-		if err == nil && sameArgs(out, orig) {
+		out, over, err = offload(fresh, true)
+		if settled() {
 			return out, nil
 		}
 		if fresh <= bestFree+vramReclaimEpsilonGB && err == nil {

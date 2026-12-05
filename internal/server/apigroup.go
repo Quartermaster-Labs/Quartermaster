@@ -688,6 +688,11 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			"output_tokens":  e.OutputTokens,
 			"elapsed_ms":     e.ElapsedMs,
 			"first_token_ms": e.FirstTokenMs,
+			// Live prefill (llama-server prompt_progress); prompt_total 0 = none.
+			"prompt_total":     e.PromptTotal,
+			"prompt_cache":     e.PromptCache,
+			"prompt_processed": e.PromptProcessed,
+			"prompt_ms":        e.PromptMs,
 		}); err == nil {
 			send(messageEnvelope{Type: msgTypeLiveTokens, Data: string(j)})
 		}

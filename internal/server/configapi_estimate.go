@@ -261,8 +261,12 @@ func mmprojOnGPU(cmd, form, custom string) bool {
 }
 
 func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) {
-	realID, gguf, cmd, ok := s.resolveModelGguf(w, r)
+	realID, gguf, cmd, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
+		return
+	}
+	if mc, ok := s.config().Models[realID]; ok && !mc.Strata.Empty() {
+		s.strataEstimate(w, r, mc)
 		return
 	}
 	// modelFamily hands back whatever path the command names, and for a package

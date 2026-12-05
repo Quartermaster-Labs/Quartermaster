@@ -22,6 +22,29 @@ import (
 // quartermaster_configure from persisting an invented-but-plausible path
 // (a real one: it guessed a repo-style `chat_template.jinja` next to the gguf).
 // Relative paths resolve against the server's cwd, like the built-in template.
+// envErr is the save-time check for a launch-env text box (model, variant or
+// backend row): "" when every line is NAME=VALUE. Generation drops a bad line
+// silently, so this is the only place the user hears about a typo.
+func envErr(text string) string {
+	if err := autogen.ValidateEnvText(text); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// overrideEnvErr checks the model's env and every variant's.
+func overrideEnvErr(body overrideDTO) string {
+	if msg := envErr(body.Env); msg != "" {
+		return msg
+	}
+	for _, v := range body.Variants {
+		if msg := envErr(v.Env); msg != "" {
+			return "variant " + v.Name + ": " + msg
+		}
+	}
+	return ""
+}
+
 func chatTemplateErr(p string) string {
 	p = strings.TrimSpace(p)
 	// "" inherits / omits the flag; autogen.NoneSentinel is the variant's way to
@@ -104,8 +127,22 @@ func (s *Server) modelsRoots() []string {
 
 // resolveModelGguf maps a requested model id/alias to (realID, gguf path, cmd).
 // Returns ok=false (and writes the HTTP error) when the model or its gguf can't
-// be found.
+// be found. A Strata model has no gguf and is refused: see
+// resolveModelOverrideKey for the handlers that take one.
 func (s *Server) resolveModelGguf(w http.ResponseWriter, r *http.Request) (realID, gguf, cmd string, ok bool) {
+	return s.resolveModelPath(w, r, false)
+}
+
+// resolveModelOverrideKey is resolveModelGguf for the handlers that also serve
+// a Strata model (config GET, override PUT/DELETE, command preview, estimate).
+// Its key is the run config path, which is what autogen matches a Strata
+// model's override on. It is NOT folded into modelGguf: that one also names the
+// weights file to delete, and must never name a run config.
+func (s *Server) resolveModelOverrideKey(w http.ResponseWriter, r *http.Request) (realID, gguf, cmd string, ok bool) {
+	return s.resolveModelPath(w, r, true)
+}
+
+func (s *Server) resolveModelPath(w http.ResponseWriter, r *http.Request, allowStrata bool) (realID, gguf, cmd string, ok bool) {
 	if s.autogen == nil {
 		shared.SendResponse(w, r, http.StatusNotImplemented, "config editing requires the server to run with -generate")
 		return "", "", "", false
@@ -119,6 +156,9 @@ func (s *Server) resolveModelGguf(w http.ResponseWriter, r *http.Request) (realI
 	}
 	cmd = cfg.Models[realID].Cmd
 	gguf = modelGguf(cfg.Models[realID])
+	if gguf == "" && allowStrata {
+		gguf = cfg.Models[realID].Strata.Source
+	}
 	if gguf == "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, "model has no gguf path to override")
 		return "", "", "", false
@@ -158,13 +198,17 @@ func (s *Server) regenAndReload(w http.ResponseWriter, r *http.Request) bool {
 // handleAPIModelConfigGet returns the model's launch command and effective
 // UI override (if any).
 func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request) {
-	realID, gguf, cmd, ok := s.resolveModelGguf(w, r)
+	realID, gguf, cmd, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
 		return
 	}
 	existing, _, err := s.findSidecarOverride(gguf)
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if mc, ok := s.config().Models[realID]; ok && !mc.Strata.Empty() {
+		writeJSON(w, s.strataModelConfig(realID, cmd, mc, existing))
 		return
 	}
 	// Diffusion models (sd-server) get the image config form, not the llama one.
@@ -322,6 +366,10 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 			shared.SendResponse(w, r, http.StatusBadRequest, "every default variant needs a name")
 			return
 		}
+		if msg := envErr(v.Env); msg != "" {
+			shared.SendResponse(w, r, http.StatusBadRequest, "variant "+v.Name+": "+msg)
+			return
+		}
 		vs = append(vs, toVariantSpec(v))
 	}
 	if err := autogen.UpsertSidecarDefaultVariants(s.autogen.GeneratePath, vs); err != nil {
@@ -337,7 +385,7 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 // handleAPIModelOverridePut upserts the curated override fields, preserving any
 // existing named variants, then regenerates + reloads.
 func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Request) {
-	_, gguf, _, ok := s.resolveModelGguf(w, r)
+	realID, gguf, _, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
 		return
 	}
@@ -351,6 +399,10 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := mmprojFileErr(body.MmprojFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := overrideEnvErr(body); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
@@ -370,7 +422,15 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ov.Match = gguf
-	applyOverrideDTO(&ov, body)
+	if mc, ok := s.config().Models[realID]; ok && !mc.Strata.Empty() {
+		applyStrataOverrideDTO(&ov, body)
+	} else {
+		applyOverrideDTO(&ov, body)
+	}
+	if err := autogen.StrataKnobErr(ov); err != nil {
+		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 	if _, err := autogen.UpsertSidecarOverride(s.autogen.GeneratePath, ov); err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
 		return
@@ -388,7 +448,7 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 // handleAPIModelOverrideDelete removes the model's sidecar override entirely
 // (reset to the autogen default), then regenerates + reloads.
 func (s *Server) handleAPIModelOverrideDelete(w http.ResponseWriter, r *http.Request) {
-	_, gguf, _, ok := s.resolveModelGguf(w, r)
+	_, gguf, _, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
 		return
 	}
@@ -532,6 +592,10 @@ func (s *Server) handleAPIModelVariantPost(w http.ResponseWriter, r *http.Reques
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
+	if msg := envErr(v.Env); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
 	side, ov, err := s.findSidecarOverride(gguf)
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
@@ -573,13 +637,17 @@ func (s *Server) handleAPIModelVariantPost(w http.ResponseWriter, r *http.Reques
 // the launch-arguments panes: form edits POST here to refresh the composed
 // command and its per-token provenance.
 func (s *Server) handleAPIModelCmdPreview(w http.ResponseWriter, r *http.Request) {
-	_, gguf, _, ok := s.resolveModelGguf(w, r)
+	realID, gguf, _, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
 		return
 	}
 	var body overrideDTO
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if mc, ok := s.config().Models[realID]; ok && !mc.Strata.Empty() {
+		s.strataCmdPreview(w, r, mc, body)
 		return
 	}
 	gf, err := autogen.LoadGenerateFile(s.autogen.GeneratePath, s.autogen.ModelsDir)

@@ -93,6 +93,14 @@ type profile struct {
 	// MmprojGB is the projector footprint (weights + CLIP compute reserve) this
 	// profile charges as VRAM overhead. Zero when CpuMmproj puts it in RAM.
 	MmprojGB float64
+	// CalibKey is the calibrationKey this profile's measured VRAM credit is
+	// filed under, and CreditGB the credit applied to its Overhead (both empty
+	// when the profile is not calibrated). See vramcredit.go.
+	CalibKey string
+	CreditGB float64
+	// DraftDropped marks a profile whose auto drafter was dropped because it
+	// cost expert layers (drafterdrop.go); emitted as a comment.
+	DraftDropped bool
 	// MmprojPin is the resolved projector placement for this profile, "gpu" or
 	// "ram". Defaults differ by profile: the "-vision" twin is GPU-resident (it
 	// exists to encode images fast), every other profile keeps it in RAM (vision
@@ -126,6 +134,7 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	rows = dropStrataLeftovers(rows, s)
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].ID != rows[j].ID {
 			return rows[i].ID < rows[j].ID
@@ -180,6 +189,9 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 		}
 	}
 
+	// Strata serves its own installed models (run configs), not ggufs, so it has
+	// its own discovery pass after the gguf loop: a gguf keeps its id on a clash.
+	emitStrataModels(&b, s, gf.Overrides, seen, &emitted)
 	emitExtraImageModels(&b, s, gf.Overrides, seen, &emitted)
 	emitExtraModels(&b, s, seen, &emitted)
 
@@ -363,6 +375,9 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 	if strings.EqualFold(be.Kind, "vllm") {
 		emitVllmModel(b, s, row, ov, name, be, meta, emitted)
 		return nil
+	}
+	if kindIsStrata(be.Kind) {
+		return errStrataGguf
 	}
 	if be.Exe != "" {
 		s.ServerExe = be.Exe // this model's chosen llama build wins (local copy)
@@ -779,6 +794,22 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			prof.DraftSlopeGB *= float64(pSlots)
 		}
 
+		// A CPU-device pin: nothing on the GPU, so the whole footprint the
+		// offload model prices for ngl 0 (its VRAM half is the compute buffer
+		// and overhead, which now live in RAM too) is charged to RAM.
+		cpuDev := override.CpuDevice()
+
+		// The measured overshoot of this profile's estimate on this box, from an
+		// earlier load (vramcredit.go). Not on a split (one measurement cannot
+		// say which card the overshoot was on), not for a GPU-resident projector
+		// (CLIP allocates on the first image, after the check has run), and not
+		// on the CPU.
+		if !gpus.Multi() && prof.MmprojGB == 0 && !cpuDev {
+			prof.CalibKey = calibrationKey(s, row, ov, prof.Name)
+			prof.CreditGB = s.vramCreditFor(prof.Name, prof.CalibKey)
+			prof.Overhead -= prof.CreditGB
+		}
+
 		ctx, plan, kvReserve, planCkptGB, err := sizeProfile(meta, s, prof, ptg, kcg, pModelMax, pkvInRam)
 		if err != nil {
 			return err
@@ -787,12 +818,29 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		if prof.CpuOffload > 0 || prof.CpuOffloadSet {
 			ngl, ncpuMoe = applyForcedOffload(meta, prof.CpuOffload)
 		}
-		// A CPU-device pin: nothing on the GPU, so the whole footprint the
-		// offload model prices for ngl 0 (its VRAM half is the compute buffer
-		// and overhead, which now live in RAM too) is charged to RAM.
-		cpuDev := override.CpuDevice()
 		if cpuDev {
 			ngl, ncpuMoe = 0, 0
+		}
+
+		// An MoE's auto drafter must not be what costs it expert layers
+		// (drafterdrop.go). Re-size without the drafter's pad, graph, KV slope
+		// and DFlash fixed cost, and keep that plan when it puts every expert
+		// on the GPU at no less window than the sizer's floor.
+		if ncpuMoe > 0 && !cpuDev && prof.Spec == "" && specHasDraft(pspec) &&
+			drafterDroppable(meta, override.Spec, prof.CpuOffload > 0 || prof.CpuOffloadSet, pkvInRam) {
+			alt := prof
+			alt.Spec = withoutDraft(pspec)
+			alt.DraftSlopeGB = 0
+			alt.Overhead -= draftOverheadGB(pspec, pDraftGB) +
+				mtpDraftComputeGB(meta, pspec, pDraftGB, pUb, s.ComputeBufFactor) + dfConst
+			if actx, aplan, akv, ackpt, aerr := sizeProfile(meta, s, alt, ptg, kcg, pModelMax, pkvInRam); aerr == nil {
+				angl, ancpu := forceLowActiveMoE(meta, aplan, alt, akv)
+				if keepsDrafterlessPlan(s, ctx, ngl, actx, angl, ancpu) {
+					alt.DraftDropped = true
+					prof, ctx, plan, kvReserve, planCkptGB = alt, actx, aplan, akv, ackpt
+					ngl, ncpuMoe = angl, ancpu
+				}
+			}
 		}
 		// Re-price whenever the emitted placement is not the one GetLoadPlan
 		// costed, so the baked estVramGB/estRamGB describe the flags we actually

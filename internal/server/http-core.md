@@ -28,7 +28,7 @@ listed in [`routes.md`](routes.md).
 | `metrics_middleware.go` | Middleware that resolves the model, buffers request body/headers for capture, restricts `Accept-Encoding`, tees the response, and records metrics after dispatch. |
 | `usagedetails.go` | Fork: fills the standard OpenAI usage detail fields llama-server only reports in its own `timings` (`prompt_tokens_details.cached_tokens`) or not at all (`completion_tokens_details.reasoning_tokens`, estimated — see below). |
 | `captures.go` | Request/response capture storage: per-route field masks, zstd+CBOR (de)compression, header redaction. |
-| `livemetrics.go` | Fork: `liveTokenCounter` — scans streaming SSE chunks and emits throttled `LiveTokensEvent`s for a live tokens/sec readout. |
+| `livemetrics.go` | Fork: `liveTokenCounter` — scans streaming SSE chunks and emits throttled `LiveTokensEvent`s for a live tokens/sec readout, plus llama-server's per-batch `prompt_progress` (emitted unthrottled) for a live prefill rate. `applyReturnProgress` (called from `filters.go` for streaming `/v1/chat/completions` to a llama-server model only) asks for those frames; each is an ordinary role-only chunk plus one extra field, and an explicit `return_progress` is left alone. |
 | `backendmetrics.go` | Fork: `backendMetricsMonitor` — polls each running llama-server's `/metrics`+`/slots` on a 2s ticker for KV-fill / slot-saturation / throughput gauges, **skipped while busy** (both share llama-server's inference task queue; `RequestsProcessing` comes from quartermaster's own in-flight counter instead). `/props` (n_ctx, total_slots) is read on every idle tick: it describes the current load, and a model keeps its port across a reload, so caching it per base URL showed the previous load's window (`5k` while `/props` said `118784`). Caches per-model, emits `BackendMetricsEvent` over SSE; `GET /api/backend-metrics` snapshot. |
 | `promptcanon.go` | Fork: **always-on** prompt-canonicalization middleware — see below. |
 | `ui.go` | Embedded SPA serving from `ui_dist` (`//go:embed`), pre-compressed (br/gzip) file selection, SPA index.html fallback, favicon. |
@@ -213,6 +213,13 @@ Five pieces, the first four surfaced through `/api/performance`:
   cold and `-ngl 64` after a swap. It therefore keeps probing until either the baked plan fits
   untouched or free VRAM stops climbing (`vramReclaimEpsilonGB`, reclaim finished). Costs one extra
   probe (~0.7 s) on a genuinely tight load.
+  **Unchanged args are not proof of fit.** A pinned placement (`placementPinned`) launches as
+  written whatever the reading, so the guard also reports `over` (estimate > the reading it placed
+  against) and that keeps the probe loop running too. Without it a pinned Qwen4-35B-A3B spawned at
+  free=16.9 GB while an evicted Strata was still releasing; ~0.4 GB lost the race and was demoted to
+  system memory, and it was the prefill compute buffer: 496 t/s prefill vs 3985 clean. The demotion
+  tracker's 512 MB floor called that load "resident as planned", so a small demotion can still be a
+  ruinous one.
 
 - **Post-load watchdog** — `vramGuard` (`vramguard.go`) sheds IDLE residents when foreign VRAM
   grows into their footprint. It publishes **two** ceilings, and the difference is load-bearing:
@@ -254,6 +261,11 @@ Five pieces, the first four surfaced through `/api/performance`:
   Reload button, and held back from free VRAM on that model's next placement, cumulatively. The
   penalty retires itself once the raw free reading rises by its size (whatever pinned the hidden
   VRAM left), and a restart forgets it. Windows only; `ProcessGpuMemory` is `ok=false` elsewhere.
+  The same reading also feeds the estimate back (`recordVramCredit`): when the entry carries a
+  `calibrationKey`, `autogen.UpdateVramCredit` files `uncredited estimate` vs dedicated MB (the
+  spawn hook attached key, credit and headroom with `demotionTracker.calibrate`), and a changed
+  credit triggers a background `regenReload`. A demoted load wipes the credit. Design:
+  `internal/autogen/sizing.md`, "Measured VRAM credit".
 
 ## Reasoning effort: advertised, then translated (fork)
 

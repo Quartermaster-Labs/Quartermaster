@@ -18,6 +18,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | [`liveoffload.md`](liveoffload.md) | the spawn-time placement guard, `minGpuFraction`, live-VRAM budget capping |
 | [`backends.md`](backends.md) | which exe serves a model, the registry, the vllm emitter |
 | [`classes.md`](classes.md) | non-LLM emitters — SAM, image/diffusion, embedding, TTS (2 engines), ASR |
+| [`strata.md`](strata.md) | the Strata backend (MoE streamed from host RAM): verified facts about its install/run config/server, the spawn-time run-config materializer, open questions |
 
 ## Key files
 
@@ -39,6 +40,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `llmlora.go` | llama-server LoRA adapters: `resolveLlmLoraDir` (the `loraDirs["llm"]` -> `loraDir` -> model's-own-dir ladder), `resolveLoraPath` (bare name joined onto it; `isAbsLoraPath` is hand-rolled, NOT `filepath.IsAbs`, so a config written on Windows still reads absolute on Linux) and `llmLoraLines` (`--lora` / `--lora-scaled`). **Deliberately not the sd-server shape**: sd-server takes a DIRECTORY and each request picks from it, llama.cpp binds named adapter FILES at spawn, so the folder here emits nothing on its own and only Override.Loras reaches the backend. `--lora` is the flag table's only `Additive` entry, which is what stops a user's own `--lora` in custom args from silently replacing the model's list. |
 | `estimate.go` | One-shot preview (`EstimatePlan`) of a candidate tuning for the web editor; reuses the solo-profile sizing path without writing config. |
 | `flagtable.go`, `flagtable_sd.go`, `customargs.go`, `pins.go`, `validate.go`, `backendhelp.go` | Custom launch arguments: a per-backend flag table (`LlamaFlags`, `SdFlags`) drives knob suppression (`ComposeCmd`), the editor's ownership locks, and validation; `PinsFromArgs` folds a pinned `-c`/`-ctk`/`-ub`/`-ngl`/... into the sizer so emitted flags and estimates describe the launch that runs; `BackendFlags` probes a backend's `--help` for the union. → [`../ui-svelte/launch-args.md`](../ui-svelte/launch-args.md) |
+| `env.go` | Launch environment: the per-model `env:` list in config.yaml, merged from three layers by variable name, later wins in place: the pins autogen derives (`CUDA_DEVICE_ORDER`, `*_VISIBLE_DEVICES`) -> the backend registry row (`BackendEntry.Env`, what a BUILD needs, e.g. a fork's `GGML_*` switches) -> the model (`Override.Env`, with a variant's lines layered ON TOP via `inheritEnv`, `none` drops the model's). Text is one `NAME=VALUE` per line, `#` comments ok (`ParseEnvText`); the server rejects a bad line on save (`ValidateEnvText`), generation drops it. `backendEnv` picks the row by the model's explicit backend id, else by the exe path the emitter resolved; a `Build` row inherits its managed row's env. Every emitter calls `writeLaunchEnv` (single-device ones through `writeSingleDeviceEnv`). |
 | `overrides.go` | Control-file types (`GenerateFile`, `Settings`, `Override`, `VariantSpec`, `GroupSpec`), defaults, loading/merging, `globLike` (PowerShell `-like`). `Settings.RootList()`/`CategoryRoots`/`CategoryOrder`/`IsCategory` = multi-root scan folders, one optional extra root per UI tab (**`CategoryOrder` must mirror `MODEL_CATEGORIES` in `ui-svelte/src/lib/modelUtils.ts`** - the picker renders on every tab, so a missing category is a root that is set, shown, and never scanned; a test enforces it and `/api/settings/root/pick` 400s on an unknown one). `Settings.LoraDirs` = the per-category LoRA folder; `"image"`/`"video"` are sd-server's `--lora-model-dir`, `"llm"` is only a base path (see `llmlora.go`). `Override` carries granular DRY, granular spec, the image fields (including the per-model `PromptEnhancerPrompt`/`PromptEnhancerEditPrompt` twins), and `Loras` (`LoraRef`, whose `Scale` is a POINTER because scale 0 means loaded-but-inert, not unset). |
 | `appsettings.go` | **Process-level** settings (`AppSettings`): listen + playground addresses, the dashboard access policy, models-folder watching, update polling, HF token. Not part of `Settings` and never emitted into the config — `main()` reads them before the config exists, via `LoadAppSettings` (generate file's `settings.app`, then the sidecar's `app:` block). `UpsertSidecarApp`/`LoadSidecarApp` are the dashboard's side. |
 | `sidecar.go` | UI-owned overrides file (`quartermaster-overrides.yaml`): per-model overrides, the global settings patch, managed API keys, and the `BackendEntry` registry. |
@@ -48,7 +50,11 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `gpuset.go` | Multi-GPU device set (`GpuSet`, `GpuDevice`): eligibility (`gpuSetFromStats`, `EligibleGpuStats`, `LiveGpuSet`), the device policy (`GpuPolicy`, `SharedMemoryAuto/On/Off`, `detectedIntegrated`, `effectiveGpuStat`, `DescribeGpuStats`), pooled `FreeGB`/`TotalGB`, `MainIndex`, the `--tensor-split` ratio (`TensorSplit`, `FormatSplit`), the extra-device overhead the sizer must charge (`ExtraDeviceOverheadGB`), and `ResolveGpuSet` (60s-cached resolve into `Settings.Gpus`). The header comment carries the split math. |
 | `backenddev.go` | What the BACKEND calls each device (`ListBackendDevices` over `--list-devices`, memoised per binary), and the map from a resolved `GpuSet` onto those ids (`BackendIDs`, `DeviceFlagFor`), drawn from one backend family on a multi-backend build. Refuses on any unmatched device so the caller degrades to unnamed placement, or to NO split when `UnnamedSplitSafe` sees a multi-backend binary whose runtime list differs in length from the plan. `DeviceNamingNote` logs either fallback beside the backend's own device list (from `ResolveGpuSet`), because a launch on the safety net reads exactly like a working one in a bug report (issue #173 rc2). |
 | `liveoffload.go` | Spawn-time placement recompute (`LiveOffloadArgs`), including the live `--tensor-split` retune (`retuneTensorSplit`). → `liveoffload.md` |
+| `vramcredit.go` | The measured VRAM credit: `vram-calibration.json` store, `UpdateVramCredit` (quantize, hysteresis, demotion wipe, stale key), `calibrationKey`, the hash input. Generate subtracts it from a profile's `Overhead`; the spawn guard reads the emitted `vramCreditGB:`. → `sizing.md` |
+| `drafterdrop.go` | On an MoE, the AUTO drafter must never cost expert layers: `drafterDroppable`, `withoutDraft`, `keepsDrafterlessPlan`, used by the generate profile loop and the `EstimatePlan` wrapper. → `sizing.md` |
 | `pinnedhost.go` | `PinnedHostGB`: host memory a healthy llama-server pins beyond `EstRamGB` (token_embd on a whole-model placement, f16 attention masks at ctx x ub x 8 B, a 128 MB remainder), carried as `PlacedEstimate.PinnedGB` so the post-load demotion check (`internal/server/vramdemotion.go`) does not read it as a spill. The measurements and why 8 B is the high end are in the file. |
+| `strataknobs.go` | Strata's editor knobs and VRAM model: `ReadStrataModel` (the run config's own kv/spec/window/prefill, for the Auto labels), `StrataKnobErr`, `StrataBlock` (override -> `strata:` block, shared by the emitter, the preview and the estimate), `strataProfiles` (built-in seeds per family/quant) and `StrataEstimate` (budget -> fixed/KV/MTP/scratch/elastic expert cache/prompt chunk). -> `strata.md` |
+| `strataload.go` | Learned Strata VRAM profiles: `ParseStrataLoadLog` (one load's figures from the engine log), the `strata-loads.json` store beside the generate file (`RecordStrataLoad`, `StrataLoadsFor`), `fitStrataProfile` (loads + gguf -> profile, seed as fallback) and `StrataFitInfo` (provenance + self-check for the editor). -> `strata.md` Learned profiles |
 | `vllm.go` | Backend selection (`resolveBackend`, `resolveBackendPreferring`, `kindClass`) + the vllm emitter. → `backends.md` |
 | `hf.go` | Hugging Face model folders (`config.json` + safetensors): the three-rule detector (`hfModelDir`), the `IsHF` row, `ReadHFMetadata` (config.json → `Metadata` for vllm sizing), `emitHFModel` (vllm-preferred, `# SKIPPED` without one), and `ReadModelMetadata`/`HFRowFor` for server callers holding a path. → `backends.md` |
 | `rope.go` | `ropeCeiling`/`ropeFactor` — the only path that lifts the trained-ctx ceiling. → `sizing.md` |
@@ -84,7 +90,19 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
   `io.ErrUnexpectedEOF`, the caller's signal to re-fetch a longer prefix (a header carries no
   length of its own).
 - `ReadGgufMetadataCached` (`metacache.go`) — size+mtime-keyed wrapper; what `Generate`/
-  `emitModel` and the API actually call.
+  `emitModel` and the API actually call. The size half is the whole split SET's, so a later
+  shard finishing its download invalidates the entry.
+- `Metadata.HostWeightsGB` — `per_layer_token_embd.weight` (Gemma 3n/4 per-layer embeddings,
+  Qwen4's 20B n-gram table). Upstream llama.cpp maps it to `LLM_TENSOR_LAYER_INPUT`, and the
+  input layer is ALWAYS on the CPU, so it is never VRAM: it is subtracted from `FileSizeGB` and
+  kept out of the expert-share denominator. unsloth's Qwen4 split puts it alone in the LAST
+  shard, which shard-1-only scans miss, so `ReadGgufMetadata` also scans the sibling shards
+  (`siblingHostBytes`). RAM: above 4 GiB (`lazyTableMinGB`) llama's `--lazy-mode auto` leaves it
+  on disk and pages rows in through the mmap, so RAM is charged 0; at or below, it is resident
+  and `hostResidentGB` charges it. Its presence keeps mmap on (`buildCmdLines`): mmap pages are
+  file-backed and reclaimable, while `--load-mode none` would make the table private RAM.
+  Gemma 4 E2B goldens in `real_models_test.go` intentionally diverge from the PowerShell parity
+  numbers because of this.
 - `GgufRow` / `DiscoverGgufModels` (`discover.go`) — one served-model row per gguf (shard-1
   only), `ID = baseID-quant`; `DraftPath`/`DraftKind`/`DraftSizeGB` auto-pair a same-dir MTP
   sidecar or DFlash drafter, `MmprojPath` a same-dir clip projector. When a dir ships neither,
@@ -271,6 +289,7 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
 
 ## Gotchas / conventions
 
+- **Env needs no genVersion bump, and must stay that way.** All-empty layers emit no `env:` block, so an untouched config regenerates byte-identical; the env text itself lives in the sidecar/generate file, which the inputs hash already covers. A new emitter must call `writeLaunchEnv` (or `writeSingleDeviceEnv`) after its `ttl:` line, or the backend row's env silently skips that class.
 - **PowerShell parity is the spec.** Most functions are direct ports and say so in their doc
   comments. `real_models_test.go` asserts parity against real ggufs
   (`TestReadGgufMetadata_VsPowerShell`, `TestGetLoadPlan_VsPowerShell`,

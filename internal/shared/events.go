@@ -67,6 +67,14 @@ type LiveTokensEvent struct {
 	// lands. Lets the UI show real TTFT and a decode-only tokens/sec (excluding
 	// prompt-processing time) instead of a prompt-diluted lifetime average.
 	FirstTokenMs int
+	// Prompt* mirror llama-server's latest prompt_progress frame (sent per
+	// batch to a streaming request that asked for return_progress). Processed
+	// includes the Cache-reused tokens, and Ms runs from the task's start, so
+	// the live prefill rate is (Processed-Cache)/Ms. PromptTotal 0 = no frame.
+	PromptTotal     int
+	PromptCache     int
+	PromptProcessed int
+	PromptMs        int
 }
 
 func (e LiveTokensEvent) Type() uint32 {

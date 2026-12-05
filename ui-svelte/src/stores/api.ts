@@ -326,6 +326,9 @@ export interface ModelVariant {
   /** Verbatim launch-argument text for this variant. "" => inherit the model's,
    *  "none" => run the variant with none. */
   customArgs?: string;
+  /** NAME=VALUE lines. "" => inherit the model's; other lines are layered
+   *  on top of it; "none" => run the variant without the model's. */
+  env?: string;
   chatTemplateFile?: string; // .jinja path; "" => inherit model-wide
   // Only read on the reserved "vision" variant: the projector gguf this twin
   // loads. "" => inherit the model-wide mmprojFile; "none" => back to discovery.
@@ -433,6 +436,13 @@ export interface ModelOverride {
   backend?: string;
   vllmGpuUtil?: number; // --gpu-memory-utilization (0/undefined => derived from the VRAM budget)
   vllmTensorParallel?: number; // --tensor-parallel-size (>1 emits the flag)
+  // Strata knobs (a Strata model only; ctx and vramTargetGB apply too). Unset
+  // => QM's default, which ModelConfig.strata describes.
+  strataKv?: string; // --kv: fp16 | int8 | fp8 | k8v4 | q4_0
+  strataMtp?: string; // "off" launches without the MTP draft head
+  strataSpec?: number; // --spec draft tokens (2-8)
+  strataPrefill?: string; // --prefill: "auto", "auto:N" or N
+  strataRamKeepGiB?: number; // --ram-keep-gib
   vllmTokenizer?: string; // --tokenizer: base-model repo id or path (never guessed)
   vllmToolParser?: string; // --tool-call-parser ("" => picked from the arch, "none" => off)
   ctx?: number;
@@ -463,6 +473,8 @@ export interface ModelOverride {
   customArgs?: string;
   /** Keep customArgs stored but unapplied (the editor's enable toggle). */
   customArgsOff?: boolean;
+  /** Launch environment, NAME=VALUE per line; merged over the backend row's. */
+  env?: string;
   chatTemplateFile?: string; // --chat-template-file path; "" => the gguf's baked-in template
   // --mmproj path. "" => whatever discovery pairs (dir-local, or a family
   // sibling's). Set => that file, and the "-vision" twin exists even when
@@ -618,6 +630,42 @@ export interface ModelConfig {
   defaultVariants?: ModelVariant[];
   /** Backend registry, so the editor can offer a per-model backend picker. */
   backends?: BackendEntry[];
+  /** Set for a Strata model: it gets the Strata form instead of the llama one. */
+  strata?: StrataInfo;
+}
+
+/** A Strata model as the editor sees it. kv/spec/maxContext are the run
+ *  config's own values ("" / 0 when it sets none); prefill and ramKeepGiB are
+ *  what a knob left on Auto launches with. */
+export interface StrataInfo {
+  family: string;
+  baseModel: string;
+  hasMtp: boolean;
+  kv: string;
+  spec: number;
+  maxContext: number;
+  prefill: string;
+  /** --spec QM launches with when the MTP head is on. */
+  mtpSpec: number;
+  ramKeepGiB: number;
+  kvTypes: string[];
+  /** QM has a VRAM model for it; false => the estimate is one undivided total. */
+  profiled: boolean;
+  /** Where that VRAM model comes from and how the last load compared. */
+  fit?: StrataFit;
+}
+
+/** "measured": fitted from this model's own recorded loads; "builtin": QM's
+ *  shipped profile; absent: no profile yet. */
+export interface StrataFit {
+  source?: "measured" | "builtin";
+  loads?: number;
+  engine?: string;
+  /** The newest load's expert slots, and QM's prediction for it beforehand
+   *  (absent when it had no profile yet). */
+  lastSlots?: number;
+  lastPredicted?: number;
+  lastAt?: string;
 }
 
 export async function getModelConfig(model: string): Promise<ModelConfig> {
@@ -933,6 +981,16 @@ export interface PlanEstimate {
   heldBackGB?: number;
   plannedCtx?: number;
   plannedVramGB?: number;
+  /** A Strata plan. The expert cache takes whatever the budget leaves after
+   * the fixed weights, KV, MTP head and buffers (expertSlots experts), and a
+   * prompt chunk borrows promptChunkGB of it while a prompt is read. With
+   * strataProfiled false QM has no VRAM model and estVramGB is undivided. */
+  strata?: boolean;
+  strataProfiled?: boolean;
+  strataKv?: string;
+  expertCacheGB?: number;
+  promptChunkGB?: number;
+  expertSlots?: number;
 }
 
 export interface EstimateParams {
@@ -968,6 +1026,11 @@ export interface EstimateParams {
   /** Projector placement the form holds: "gpu" charges its VRAM, "ram"/"none"
    * charge nothing. Undefined reads it off the saved cmd. */
   mmproj?: string;
+  /** Strata form knobs (ctx and vram apply too); the rest are ignored there. */
+  strataKv?: string;
+  strataMtp?: string;
+  strataSpec?: number;
+  strataPrefill?: string;
 }
 
 // One token of a rendered launch command, with the provenance the editor needs
@@ -975,9 +1038,12 @@ export interface EstimateParams {
 // a custom flag replaced; they are reported so the pane can strike them through.
 export interface CmdToken {
   text: string;
-  source: "generated" | "custom";
+  /** "runconfig" is Strata only: an engine flag its run config already had. */
+  source: "generated" | "custom" | "runconfig";
   knob?: string;
   suppressed?: boolean;
+  /** Strata only: this token starts a new block, headed with this text. */
+  section?: string;
 }
 
 // One complaint from the launch-argument flag check. "unknown" means neither
@@ -995,6 +1061,8 @@ export interface CmdIssue {
 export interface PreviewLayers {
   /** The effective command (also returned as `cmd`). */
   effective: string;
+  /** The command as plain text (Strata's preview also sets this). */
+  cmd?: string;
   /** The command as the generator emitted it, no custom text. */
   generated: string;
   /** The user's text, unchanged. */
@@ -1052,6 +1120,10 @@ export async function estimatePlan(
   if (p.actual) q.set("actual", "true");
   if (p.custom?.trim()) q.set("custom", p.custom);
   if (p.mmproj) q.set("mmproj", p.mmproj);
+  if (p.strataKv) q.set("strataKv", p.strataKv);
+  if (p.strataMtp) q.set("strataMtp", p.strataMtp);
+  if (p.strataSpec) q.set("strataSpec", String(p.strataSpec));
+  if (p.strataPrefill) q.set("strataPrefill", p.strataPrefill);
   const response = await fetch(
     `/api/models/${encodeURIComponent(model)}/estimate?${q.toString()}`,
   );
@@ -1184,6 +1256,9 @@ export interface BackendEntry {
   component?: string;
   version?: string;
   variant?: string;
+  // NAME=VALUE lines set on every model launched with this backend (a fork's
+  // GGML_* switches, a runtime toggle). A model's own env wins on a shared name.
+  env?: string;
   // Set on a derived row: one installed build of a managed component, kept so a
   // model can pin a specific build. Hidden from the backend editor, which is why
   // the server re-attaches them on save.

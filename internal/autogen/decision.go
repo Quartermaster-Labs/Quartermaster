@@ -219,7 +219,7 @@ func emitDecisionModel(b *strings.Builder, s Settings, row GgufRow, ov *Override
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
-	writeSingleDeviceEnv(b, s, embeddingExe(s, ov))
+	writeSingleDeviceEnv(b, s, embeddingExe(s, ov), ov)
 	vram, ram := decisionEstGB(s, row, ov, meta)
 	writeEstVram(b, vram)
 	writeEstRam(b, ram)

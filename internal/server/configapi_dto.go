@@ -36,15 +36,17 @@ type variantDTO struct {
 	// SlotCache: nil => inherit the model-wide flag, true/false => explicit.
 	SlotCache *bool `json:"slotCache"`
 	// Engine knobs (variant carries the full launch shape; zero/empty => inherit).
-	KvInRam          bool   `json:"kvInRam"`
-	CpuOffload       int    `json:"cpuOffload"`
-	FlashAttn        string `json:"flashAttn"`
-	Mmap             string `json:"mmap"`
-	Mlock            bool   `json:"mlock"`
-	Threads          int    `json:"threads"`
-	Parallel         int    `json:"parallel"`
-	CustomArgs       string `json:"customArgs"`
-	ExtraArgs        string `json:"extraArgs"`
+	KvInRam    bool   `json:"kvInRam"`
+	CpuOffload int    `json:"cpuOffload"`
+	FlashAttn  string `json:"flashAttn"`
+	Mmap       string `json:"mmap"`
+	Mlock      bool   `json:"mlock"`
+	Threads    int    `json:"threads"`
+	Parallel   int    `json:"parallel"`
+	CustomArgs string `json:"customArgs"`
+	ExtraArgs  string `json:"extraArgs"`
+	// Env is NAME=VALUE lines layered on top of the model's ("none" drops them).
+	Env              string `json:"env"`
 	ChatTemplateFile string `json:"chatTemplateFile"`
 	// MmprojFile pins the projector path; empty inherits the model-wide value,
 	// autogen.NoneSentinel falls back to discovery. See autogen.Override.
@@ -136,6 +138,13 @@ type overrideDTO struct {
 	// admission pool: "" follows Device, "gpu" or "cpu". Model-wide, not per variant.
 	Device    string `json:"device,omitempty"`
 	SwapGroup string `json:"swapGroup,omitempty"`
+	// Strata knobs (a Strata model; autogen.Override has the meanings). Ctx and
+	// VramTargetGB apply to it as well.
+	StrataKv         string  `json:"strataKv,omitempty"`
+	StrataMtp        string  `json:"strataMtp,omitempty"`
+	StrataSpec       int     `json:"strataSpec,omitempty"`
+	StrataPrefill    string  `json:"strataPrefill,omitempty"`
+	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
 	// Mmproj places the vision twin's CLIP projector: "" auto | "gpu" | "ram"
 	// (--no-mmproj-offload) | "none" (no twin at all).
 	Mmproj          string `json:"mmproj"`
@@ -150,9 +159,12 @@ type overrideDTO struct {
 	Ub              int    `json:"ub"`
 	// CustomArgs is the user's verbatim launch-argument text; CustomArgsOff keeps
 	// it in the sidecar without applying it (the editor's enable toggle).
-	CustomArgs       string `json:"customArgs"`
-	CustomArgsOff    bool   `json:"customArgsOff"`
-	ExtraArgs        string `json:"extraArgs"`
+	CustomArgs    string `json:"customArgs"`
+	CustomArgsOff bool   `json:"customArgsOff"`
+	ExtraArgs     string `json:"extraArgs"`
+	// Env is the model's launch environment, NAME=VALUE per line, merged over
+	// the backend row's (see autogen/env.go).
+	Env              string `json:"env"`
 	ChatTemplateFile string `json:"chatTemplateFile"`
 	MmprojFile       string `json:"mmprojFile"`
 	// Loras are the LoRA adapters bound into this model at spawn, one
@@ -328,6 +340,35 @@ type modelConfigResp struct {
 	// (filtered client-side to the model's class). Empty => no configured registry,
 	// the editor shows only the default backend.
 	Backends []backendEntryDTO `json:"backends"`
+	// Strata is set for a Strata model (it gets the Strata form, not the llama
+	// one): the run config's own values and QM's defaults, so each knob can say
+	// what leaving it on Auto launches with.
+	Strata *strataInfoDTO `json:"strata,omitempty"`
+}
+
+// strataInfoDTO describes a Strata model to the editor.
+type strataInfoDTO struct {
+	Family    string `json:"family"`
+	BaseModel string `json:"baseModel"`
+	// HasMtp is whether the model has an MTP draft head to launch with.
+	HasMtp bool `json:"hasMtp"`
+	// Kv, Spec, MaxContext and Prefill are the run config's own values ("" / 0
+	// when it sets none). Prefill here is what Auto launches with.
+	Kv         string `json:"kv"`
+	Spec       int    `json:"spec"`
+	MaxContext int    `json:"maxContext"`
+	Prefill    string `json:"prefill"`
+	// MtpSpec is the --spec QM uses with the MTP head; RamKeepGiB what Auto
+	// keeps free.
+	MtpSpec    int     `json:"mtpSpec"`
+	RamKeepGiB float64 `json:"ramKeepGiB"`
+	// KvTypes are the --kv choices. Profiled is whether QM has a VRAM model for
+	// it (otherwise the estimate is one undivided total); Fit says where that
+	// model came from (built in, or fitted from N recorded loads) and how the
+	// last load compared with its prediction.
+	KvTypes  []string          `json:"kvTypes"`
+	Profiled bool              `json:"profiled"`
+	Fit      autogen.StrataFit `json:"fit"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {
@@ -338,7 +379,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
-		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs,
+		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
 		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
@@ -405,12 +446,15 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		Ctx: o.Ctx, KvK: o.KvK, KvV: o.KvV, KvInRam: o.KvInRam,
 		VramTargetGB: o.VramTargetGB, CpuOffload: o.CpuOffload, Mmproj: o.Mmproj,
 		Device: o.Device, SwapGroup: o.SwapGroup,
+		StrataKv: o.StrataKv, StrataMtp: o.StrataMtp, StrataSpec: o.StrataSpec,
+		StrataPrefill: o.StrataPrefill, StrataRamKeepGiB: o.StrataRamKeepGiB,
 		Spec: o.Spec, ReasoningFmt: o.ReasoningFmt, ReasoningBudget: o.ReasoningBudget,
 		FlashAttn: o.FlashAttn, Mmap: o.Mmap, Mlock: o.Mlock,
 		Threads: o.Threads, Parallel: o.Parallel, Ub: o.Ub,
 		CustomArgs:       o.CustomArgs,
 		CustomArgsOff:    o.CustomArgsOff,
 		ExtraArgs:        o.ExtraArgs,
+		Env:              o.Env,
 		ChatTemplateFile: o.ChatTemplateFile,
 		MmprojFile:       o.MmprojFile,
 		Loras:            toLoraRefDTOs(o.Loras),
@@ -455,7 +499,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
-		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs,
+		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
 		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
@@ -476,9 +520,28 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 }
 
 // applyOverrideDTO copies the editor's curated fields (and variants) from the
-// JSON body onto an Override, leaving Match untouched. Shared by the override PUT
-// and the command-preview endpoint.
+// JSON body onto an Override, leaving Match untouched, then lets the custom text
+// own the knobs it sets. Shared by the override PUT and the command-preview
+// endpoint.
 func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
+	applyOverrideFields(ov, body)
+	// A custom flag owns its knob: zero the structured field it shadows, in the
+	// one place every save and preview goes through. Dropping the generated flag
+	// at emit time is not enough, since the stale pin would resurface the moment
+	// the user deletes the flag from the text (issue #38's mmap reset).
+	autogen.ClearOwnedFieldsFromText(ov)
+}
+
+// applyStrataOverrideDTO is applyOverrideDTO for a Strata model, minus the
+// ownership step. Strata's custom text is appended to `strata serve` and
+// replaces nothing (the engine's flags come from the knobs, written into the
+// derived run config), so reading it against llama's flag table would let a
+// serve flag such as -c silently clear the context knob.
+func applyStrataOverrideDTO(ov *autogen.Override, body overrideDTO) {
+	applyOverrideFields(ov, body)
+}
+
+func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.Backend = strings.TrimSpace(body.Backend)
 	ov.VllmGpuUtil = body.VllmGpuUtil
 	ov.VllmTensorParallel = body.VllmTensorParallel
@@ -497,6 +560,11 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	ov.CpuOffload = body.CpuOffload
 	ov.Device = body.Device
 	ov.SwapGroup = body.SwapGroup
+	ov.StrataKv = strings.TrimSpace(body.StrataKv)
+	ov.StrataMtp = strings.TrimSpace(body.StrataMtp)
+	ov.StrataSpec = body.StrataSpec
+	ov.StrataPrefill = strings.TrimSpace(body.StrataPrefill)
+	ov.StrataRamKeepGiB = body.StrataRamKeepGiB
 	ov.Mmproj = body.Mmproj
 	ov.Spec = body.Spec
 	ov.ReasoningFmt = body.ReasoningFmt
@@ -511,6 +579,7 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	ov.CustomArgs = body.CustomArgs
 	ov.CustomArgsOff = body.CustomArgsOff
 	ov.ExtraArgs = strings.TrimSpace(body.ExtraArgs)
+	ov.Env = body.Env
 	ov.ChatTemplateFile = strings.TrimSpace(body.ChatTemplateFile)
 	ov.MmprojFile = strings.TrimSpace(body.MmprojFile)
 	ov.Loras = toLoraRefs(body.Loras)
@@ -597,11 +666,6 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	// the config file. The variants above are deliberately left alone - on a
 	// variant the sentinel is meaningful, not redundant.
 	autogen.NormalizeNone(ov)
-	// A custom flag owns its knob: zero the structured field it shadows, in the
-	// one place every save and preview goes through. Dropping the generated flag
-	// at emit time is not enough, since the stale pin would resurface the moment
-	// the user deletes the flag from the text (issue #38's mmap reset).
-	autogen.ClearOwnedFieldsFromText(ov)
 }
 
 // applyVariantPatch layers only the NON-ZERO fields of a variantDTO patch onto
@@ -672,6 +736,9 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if strings.TrimSpace(p.ExtraArgs) != "" {
 		ov.ExtraArgs = strings.TrimSpace(p.ExtraArgs)
+	}
+	if strings.TrimSpace(p.Env) != "" {
+		ov.Env = p.Env
 	}
 	if strings.TrimSpace(p.ChatTemplateFile) != "" {
 		ov.ChatTemplateFile = strings.TrimSpace(p.ChatTemplateFile)

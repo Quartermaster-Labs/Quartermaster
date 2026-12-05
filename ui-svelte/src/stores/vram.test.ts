@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loadedSegments, systemFloorMb, systemDetail, llamaSized } from "./vram";
+import { loadedSegments, estimateSegments, systemFloorMb, systemDetail, llamaSized } from "./vram";
 import type { PlanEstimate } from "./api";
 
 // A plausible estimate: 10 GB total = 6 weights + 2 KV + 0.5 draft + 0.5
@@ -135,5 +135,38 @@ describe("llamaSized", () => {
     expect(llamaSized({ capabilities: { segmentation: true } })).toBe(false);
     expect(llamaSized({ capabilities: { audio_speech: true } })).toBe(false);
     expect(llamaSized({ capabilities: { audio_transcriptions: true } })).toBe(false);
+  });
+});
+
+// Strata: the expert cache and the prompt chunk are their own slices, so the
+// bar stops being one flat block of "Weights" the size of the budget.
+describe("Strata segments", () => {
+  // 21 GB: 2.67 fixed + 2.95 KV + 1.16 MTP + 2.15 scratch + 3.5 cache + 8.57 chunk.
+  const strata = (p: Partial<PlanEstimate> = {}) =>
+    est({
+      estVramGB: 21, kvReserveGB: 2.95, checkpointGB: 0, draftGB: 1.16, computeBufGB: 2.15, overheadGB: 0,
+      strata: true, strataProfiled: true, expertCacheGB: 3.5, promptChunkGB: 8.57, expertSlots: 7606, ...p,
+    });
+
+  it("splits the editor preview into cache, chunk and the rest", () => {
+    const segs = estimateSegments(strata());
+    expect(labels(segs)).toEqual(["Weights", "Expert cache", "Prompt chunk", "Draft", "Compute buffer", "KV cache"]);
+    expect(mb(segs, "Weights")).toBeCloseTo((21 - 2.95 - 1.16 - 2.15 - 3.5 - 8.57) * 1024, 6);
+    expect(segs.find((s) => s.label === "Expert cache")!.detail).toContain("7606 experts");
+    const total = segs.reduce((a, s) => a + s.mb, 0);
+    expect(total).toBeCloseTo(21 * 1024, 6);
+  });
+
+  it("keeps an unprofiled model one block and says why", () => {
+    const segs = estimateSegments(strata({ strataProfiled: false, kvReserveGB: 0, draftGB: 0, computeBufGB: 0, expertCacheGB: 0, promptChunkGB: 0 }));
+    expect(labels(segs)).toEqual(["Weights"]);
+    expect(segs[0].detail).toContain("no VRAM model");
+  });
+
+  it("carries the cache through the loaded rail", () => {
+    const segs = loadedSegments([{ id: "s" }], { s: strata() }, 21 * 1024);
+    expect(mb(segs, "Expert cache")).toBeCloseTo(3.5 * 1024, 6);
+    expect(mb(segs, "Prompt chunk")).toBeCloseTo(8.57 * 1024, 6);
+    expect(mb(segs, "Weights")).toBeCloseTo((21 - 2.95 - 1.16 - 2.15 - 3.5 - 8.57) * 1024, 6);
   });
 });

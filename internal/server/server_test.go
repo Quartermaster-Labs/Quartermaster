@@ -27,6 +27,7 @@ type stubRouter struct {
 	running       map[string]process.ProcessState
 	unloadCalls   atomic.Int32
 	loggers       map[string]*logmon.Monitor
+	launched      map[string]string
 }
 
 func newStubRouter(models []string, response string) *stubRouter {
@@ -65,8 +66,11 @@ func (s *stubRouter) ProcessLogger(modelID string) (*logmon.Monitor, bool) {
 }
 func (s *stubRouter) Inflight(_ string) (int64, bool) { return 0, false }
 
-func (s *stubRouter) Lease(_ string) (func(), bool)       { return func() {}, false }
-func (s *stubRouter) LaunchedCmd(_ string) (string, bool) { return "", false }
+func (s *stubRouter) Lease(_ string) (func(), bool) { return func() {}, false }
+func (s *stubRouter) LaunchedCmd(id string) (string, bool) {
+	c, ok := s.launched[id]
+	return c, ok
+}
 
 // newTestServer wires a Server with stub routers and a built mux.
 func newTestServer(local router.LocalRouter, peer router.Router) *Server {
@@ -275,6 +279,8 @@ func TestServer_Unload(t *testing.T) {
 func TestServer_Running(t *testing.T) {
 	local := newStubRouter([]string{"m1"}, "")
 	local.running = map[string]process.ProcessState{"m1": process.StateReady}
+	// The spawn guard rewrote the argv: /running must show what really runs.
+	local.launched = map[string]string{"m1": "llama-server --n-cpu-moe 4"}
 	s := newTestServer(local, newStubRouter(nil, ""))
 	s.cfg.Store(&config.Config{Models: map[string]config.ModelConfig{
 		"m1": {
@@ -306,6 +312,7 @@ func TestServer_Running(t *testing.T) {
 		Model:       "m1",
 		State:       "ready",
 		Cmd:         "llama-server",
+		LaunchedCmd: "llama-server --n-cpu-moe 4",
 		Proxy:       "http://localhost:9999",
 		TTL:         300,
 		Name:        "Model One",

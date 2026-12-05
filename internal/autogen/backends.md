@@ -40,6 +40,9 @@ engine has to drop those rows rather than test the answer (`withoutAudioCpp`, se
 [`classes.md`](classes.md)) - otherwise an audio.cpp star makes a Parakeet model skip an
 installed parakeet row and fall all the way back to the legacy derived exe.
 
+Kind `strata` (class `llm`, never auto-picked for a gguf) is a third LLM engine that serves its own
+installed models rather than discovered ggufs: see [`strata.md`](strata.md).
+
 **Config is "keyed to backend" for free:** one `Override` holds both llama and vllm fields;
 each emitter reads only its own, so switching kind never wipes the dormant set.
 

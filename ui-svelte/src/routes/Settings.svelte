@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
   import { onMount } from "svelte";
-  import { SlidersHorizontal, HardDrive, Cpu, FolderOpen, Trash2, Star, Plus, Power, HelpCircle, Palette } from "lucide-svelte";
+  import { SlidersHorizontal, HardDrive, Cpu, FolderOpen, Trash2, Star, Plus, Power, HelpCircle, Palette, Variable } from "lucide-svelte";
+  import { envTextIssues } from "../lib/envText";
   import { getSettings, putSettings, putSlotCache, putBackends, putGuards, putAdvanced, resetAdvanced, pickFolder, pickBackend, resetSettings, getAutostart, putAutostart, fetchProcessSettings, putProcessSettings, listPromptEnhancers, savePromptEnhancers, listExtraModels, saveExtraModels, pickFileOfKind, models, type AppSettings, type BackendEntry, type AutostartStatus, type ProcessSettingsResponse, type ExtraModelInfo } from "../stores/api";
   import type { PromptEnhancerInfo } from "../lib/types";
-  import { BACKEND_CLASSES, backendClass, backendClasses, backendServesClass, type BackendClassDef } from "../lib/backends";
+  import { BACKEND_CLASSES, backendClass, backendClasses, backendServesClass, isStrataBackend, type BackendClassDef } from "../lib/backends";
   import ManagedBackends from "../components/ManagedBackends.svelte";
   import SoftwareUpdate from "../components/SoftwareUpdate.svelte";
   import Select from "../components/Select.svelte";
@@ -73,6 +74,10 @@
   // build instead of taking the activated one; a save that echoed them back
   // would let this tab rewrite rows other models point at, so the server
   // re-attaches them and this list leaves them out.
+  // Rows whose env box is expanded, by row id. A row that already carries env
+  // opens expanded so the setting is never invisible.
+  let envOpen = $state<Record<string, boolean>>({});
+
   function editableBackends(list: BackendEntry[]): BackendEntry[] {
     return list.filter((b) => !b.build).map((b) => ({ ...b }));
   }
@@ -111,6 +116,8 @@
   // two, so a group-equality test would leave the old Speech pick starred beside
   // it (the server mirrors this in setClassDefault).
   async function setDefaultBackend(i: number): Promise<void> {
+    // Strata can't run what the ★ picks (a gguf); the server refuses it too.
+    if (isStrataBackend(backends[i].kind)) return;
     const classes = backendClasses(backends[i].kind);
     backends = backends.map((b, j) =>
       classes.some((c) => backendServesClass(b.kind, c)) ? { ...b, default: j === i } : b,
@@ -1712,14 +1719,24 @@
             {:else}
               <div class="flex flex-col divide-y divide-card-border">
                 {#each g.rows as { be, i } (be.id)}
+                  {@const showEnv = envOpen[be.id] ?? !!be.env?.trim()}
+                  {@const envIssues = envTextIssues(be.env)}
+                  <div>
                   <div class="flex gap-2 items-center px-3 py-2 font-mono text-xs">
-                    <button
-                      type="button"
-                      class="shrink-0 p-1 rounded transition-colors {be.default ? 'text-primary' : 'text-txtsecondary hover:text-txtmain'}"
-                      use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
-                      aria-pressed={be.default}
-                      onclick={() => setDefaultBackend(i)}
-                    ><Star size={14} fill={be.default ? "currentColor" : "none"} /></button>
+                    {#if isStrataBackend(be.kind)}
+                      <span
+                        class="shrink-0 p-1 text-txtsecondary/40"
+                        use:tip={"Never the default: Strata serves only its own installed models (strata-<name>), never a gguf"}
+                      ><Star size={14} fill="none" /></span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="shrink-0 p-1 rounded transition-colors {be.default ? 'text-primary' : 'text-txtsecondary hover:text-txtmain'}"
+                        use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
+                        aria-pressed={be.default}
+                        onclick={() => setDefaultBackend(i)}
+                      ><Star size={14} fill={be.default ? "currentColor" : "none"} /></button>
+                    {/if}
 
                     {#if g.cls.engines.length > 1}
                       <Select
@@ -1754,10 +1771,35 @@
                       ><FolderOpen size={14} /></button>
                     {/if}
                     <button
+                      type="button"
+                      use:tip={"Environment variables for every model launched with this backend"}
+                      aria-label="Environment variables"
+                      aria-expanded={showEnv}
+                      class="shrink-0 p-1.5 rounded border border-transparent transition-colors {be.env?.trim() ? 'text-primary' : 'text-txtsecondary'} hover:text-primary hover:border-primary"
+                      onclick={() => (envOpen[be.id] = !showEnv)}
+                    ><Variable size={14} /></button>
+                    <button
                       type="button" use:tip={"Remove backend"} aria-label="Remove backend"
                       class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
                       onclick={() => removeBackend(i)}
                     ><Trash2 size={14} /></button>
+                  </div>
+                  {#if showEnv}
+                    <div class="px-3 pb-2 pl-12">
+                      <textarea
+                        bind:value={be.env}
+                        onblur={saveBackendsNow}
+                        rows="3"
+                        spellcheck="false"
+                        placeholder={"NAME=VALUE per line, set on every model launched with this backend\ne.g. GGML_CUDA_ZC=3"}
+                        class="w-full rounded border {envIssues.length ? 'border-error' : 'border-card-border'} bg-surface px-2 py-1 font-mono text-xs text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+                      ></textarea>
+                      {#each envIssues as issue}
+                        <p class="text-micro text-error">{issue}</p>
+                      {/each}
+                      <p class="text-micro text-txtsecondary">A model's own variables (model editor) win over these on a shared name.</p>
+                    </div>
+                  {/if}
                   </div>
                 {/each}
               </div>

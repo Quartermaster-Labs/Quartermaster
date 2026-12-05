@@ -175,6 +175,9 @@ type backendEntryDTO struct {
 	// registry so a model can pin any build rather than only the active one.
 	// The settings editor does not show these; a PUT re-attaches them server-side.
 	Build bool `json:"build,omitempty"`
+	// Env is NAME=VALUE lines every model launched with this backend gets (a
+	// fork's GGML_* switches, a runtime toggle). Editable on managed rows too.
+	Env string `json:"env,omitempty"`
 }
 
 // backendEntryToDTO is the one mapping from a registry row to its wire form: the
@@ -193,6 +196,7 @@ func backendEntryToDTO(e autogen.BackendEntry) backendEntryDTO {
 		Version:   e.Version,
 		Variant:   e.Variant,
 		Build:     e.Build,
+		Env:       e.Env,
 	}
 }
 
@@ -327,6 +331,12 @@ func (s *Server) handleAPIBackendsPut(w http.ResponseWriter, r *http.Request) {
 		shared.SendResponse(w, r, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	for _, e := range body {
+		if msg := envErr(e.Env); msg != "" {
+			shared.SendResponse(w, r, http.StatusBadRequest, "backend "+e.Name+": "+msg)
+			return
+		}
+	}
 	// Managed provenance is server-owned: re-read it from the stored row rather
 	// than trusting (or requiring) the client to echo it back, so a save from the
 	// manual editor can't turn an installer-owned row into an orphaned path.
@@ -365,7 +375,7 @@ func mergeBackendList(body []backendEntryDTO, stored []autogen.BackendEntry) []a
 	list := make([]autogen.BackendEntry, 0, len(body)+len(stored))
 	seen := make(map[string]bool, len(body))
 	for _, e := range body {
-		row := autogen.BackendEntry{ID: e.ID, Kind: e.Kind, Name: e.Name, Path: e.Path, Default: e.Default}
+		row := autogen.BackendEntry{ID: e.ID, Kind: e.Kind, Name: e.Name, Path: e.Path, Default: e.Default, Env: e.Env}
 		if p, ok := prov[e.ID]; ok {
 			row.Managed, row.Build, row.Component, row.Version, row.Variant = true, p.Build, p.Component, p.Version, p.Variant
 			row.Path = p.Path // the active build's exe, not an edited copy

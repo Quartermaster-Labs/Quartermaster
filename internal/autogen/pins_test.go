@@ -357,3 +357,29 @@ func TestEmitProfile_ctxAutoOnlyForSizerWindows(t *testing.T) {
 		t.Fatalf("pinned profile carries ctxAuto:\n%s", out)
 	}
 }
+
+// placementPinned marks a placement the user chose, which the spawn guard
+// launches as written. --n-cpu-moe 0 is a pin too (CpuOffloadSet); the sizer's
+// own pick is not.
+func TestEmitProfile_placementPinnedOnlyForChosenPlacement(t *testing.T) {
+	meta := pinsTestMeta()
+	s := Settings{TargetVramGB: 40, VramOverheadGB: 1, ComputeBufFactor: 1}
+	s.applyDefaults()
+	row := GgufRow{ID: "m", FullPath: "m.gguf"}
+	emit := func(prof profile) string {
+		var b strings.Builder
+		emitProfile(&b, s, meta, row, prof, 32768, 99, 0, LoadPlan{EstVramGB: 10}, "f16", "f16", false, &Override{})
+		return b.String()
+	}
+	if out := emit(profile{Name: "m"}); strings.Contains(out, "placementPinned") {
+		t.Fatalf("sizer placement carries placementPinned:\n%s", out)
+	}
+	for _, prof := range []profile{
+		{Name: "m", CpuOffloadSet: true},
+		{Name: "m", CpuOffload: 6},
+	} {
+		if out := emit(prof); !strings.Contains(out, "\n    placementPinned: true\n") {
+			t.Fatalf("%+v: missing placementPinned:\n%s", prof, out)
+		}
+	}
+}

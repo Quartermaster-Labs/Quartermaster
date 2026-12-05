@@ -196,6 +196,13 @@ export interface LiveTokens {
   elapsed_ms: number;
   // Measured time-to-first-token (ms); -1 until the first token lands.
   first_token_ms: number;
+  // llama-server's latest per-batch prompt_progress frame; prompt_total 0 = none
+  // seen. processed includes the cache-reused tokens and prompt_ms runs from the
+  // task's start, so the live prefill rate is (processed - cache) / ms.
+  prompt_total: number;
+  prompt_cache: number;
+  prompt_processed: number;
+  prompt_ms: number;
 }
 
 // BackendMetrics is one running llama-server's live state, scraped from its own

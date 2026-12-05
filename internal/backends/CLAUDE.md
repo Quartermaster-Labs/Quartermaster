@@ -11,6 +11,8 @@ matching the host's GPU, unpacks it into a versioned folder under the bundle's
 It is the in-app replacement for `packaging/windows/fetch-backend.ps1`, which
 could only run at install time and only wrote the generate YAML.
 
+**Strata is catalogued `Manual`** (kind `strata`): its engine goes in through Strata's own signed-feed updater (`strata update`), which QM must not imitate. The design for a managed install is in `internal/autogen/strata.md`.
+
 **It does not replace manual "bring your own path" backends, and cannot.** Three
 of the fork's backends have no installable upstream release: `tts-server`
 (qwentts.cpp, built locally), `sam3_server` (the user's own sibling repo), and

@@ -48,6 +48,15 @@ type Settings struct {
 	// TtsServerExe/AsrServerExe above stay as the fallback when no registry entry
 	// matches a model's class.
 	Backends []BackendEntry `yaml:"backends"`
+	// StrataDataDir is the Strata install's data dir (the folder holding
+	// terminal\, components\ and install\). Empty derives it from the path of a
+	// kind "strata" backend row, which covers the standard layout; set it only
+	// for an install whose launcher does not sit at <data>\terminal\...\bin.
+	StrataDataDir string `yaml:"strataDataDir"`
+	// StrataHipOrdinal pins the HIP device of every Strata model. nil leaves a
+	// run config's own hip_ordinal alone, and fills a missing one from HIP's own
+	// device list when that lists exactly one card (stratahip.go).
+	StrataHipOrdinal *int `yaml:"strataHipOrdinal"`
 	// KvQuant pins the fleet-wide default KV cache type (-ctk/-ctv) for every
 	// llama-backed LLM: f32 | f16 | bf16 | q8_0 | q5_1 | q5_0 | q4_1 | q4_0.
 	// Empty (default) => auto, which prefers f16 and steps down to q8_0 only when
@@ -138,6 +147,16 @@ type Settings struct {
 	// pick, not the user's, so LiveOffloadPlan may trim it below the 60% floor
 	// (down to DenseMinCtx) before spilling a layer. Never serialised.
 	CtxAuto bool `yaml:"-"`
+	// PlacementPinned is set by the spawn hook from config.ModelConfig's field of
+	// the same name: the -ngl / --n-cpu-moe in this argv are the user's, so
+	// LiveOffloadPlan launches them as written (see liveoffload.md). Never
+	// serialised.
+	PlacementPinned bool `yaml:"-"`
+	// VramCreditGB is set by the spawn hook from config.ModelConfig's field of
+	// the same name: how far this model's estimate is known to overshoot its
+	// real footprint (vramcredit.go). EstimatePlan subtracts it from the
+	// overhead, matching what generate already did. Never serialised.
+	VramCreditGB float64 `yaml:"-"`
 	// ComputeBufFactor scales the modeled compute buffer (logits + activations).
 	// 1.0 = the analytic estimate; tune against the "compute buffer size" llama
 	// prints at load if your build/arch differs. 0 => default 1.0. Measure PEAK
@@ -263,6 +282,12 @@ type Settings struct {
 	// the word-timestamp companion of every qwen3_asr entry. Derived and
 	// unexported for the same reason as autoEnhancers. See audiocppaligner.go.
 	qwen3Aligner *audioCppAligner
+
+	// vramCredits are the per-model estimate corrections the post-load VRAM
+	// check measured on this box (vramcredit.go), loaded by LoadGenerateFile
+	// from their own file beside the sidecar. Unexported for the same reason as
+	// autoEnhancers: they describe measurements, never a setting a user edits.
+	vramCredits map[string]VramCredit
 }
 
 // ExtraImageModel is one hand-declared sd-server image model (see
@@ -316,7 +341,9 @@ type ExtraImageModel struct {
 	CustomArgs    string `yaml:"customArgs"`
 	CustomArgsOff bool   `yaml:"customArgsOff"`
 	ExtraArgs     string `yaml:"extraArgs"`
-	Unlisted      bool   `yaml:"unlisted"`
+	// Env mirrors Override.Env.
+	Env      string `yaml:"env,omitempty"`
+	Unlisted bool   `yaml:"unlisted"`
 	// Backend is the registry entry id this extra image model launches with,
 	// carried over from its Override. Empty => auto-pick the class default.
 	Backend string `yaml:"backend"`
@@ -678,8 +705,23 @@ type Override struct {
 	// every request that carries `tools` without one, and the parser is
 	// per-family, so it cannot be a fleet-wide default.
 	VllmToolParser string `yaml:"vllmToolParser"`
-	Spec           string `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
-	ReasoningFmt   string `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
+	// --- Strata knobs (kind "strata"; strataknobs.go). Each zero value keeps
+	// QM's default. Ctx and VramTargetGB apply too. ---
+	// StrataKv => --kv (fp16|int8|fp8|k8v4|q4_0). "" => the run config's own.
+	StrataKv string `yaml:"strataKv,omitempty"`
+	// StrataMtp "off" launches without the model's MTP head. "" => on when the
+	// model has one.
+	StrataMtp string `yaml:"strataMtp,omitempty"`
+	// StrataSpec => --spec (tokens drafted per step). 0 => 3 with the MTP head,
+	// the run config's own without it.
+	StrataSpec int `yaml:"strataSpec,omitempty"`
+	// StrataPrefill => --prefill (N, auto or auto:N). "" => auto:32768 when the
+	// run config sets --prefill.
+	StrataPrefill string `yaml:"strataPrefill,omitempty"`
+	// StrataRamKeepGiB => --ram-keep-gib. 0 => the run config's own, else 8.
+	StrataRamKeepGiB float64 `yaml:"strataRamKeepGiB,omitempty"`
+	Spec             string  `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
+	ReasoningFmt     string  `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
 	// ReasoningBudget caps thinking tokens (--reasoning-budget N). 0 => omit (no
 	// cap). Inherited by ctx-tier variants; named variants are standalone.
 	ReasoningBudget int    `yaml:"reasoningBudget"`
@@ -889,6 +931,9 @@ type Override struct {
 	// editor's enable toggle is reversible without retyping. Also suppresses
 	// ExtraArgs while set.
 	CustomArgsOff bool `yaml:"customArgsOff"`
+	// Env is extra launch environment, one NAME=VALUE per line, layered over the
+	// backend row's env and autogen's own device pins (env.go). Empty => none.
+	Env string `yaml:"env,omitempty"`
 	// ExtraArgs is the LEGACY free-form bucket written by the old two-way
 	// launch-parameters box ("anything the parser could not map"). It is still
 	// applied when CustomArgs is empty, so sidecars keep working without a
@@ -1128,6 +1173,9 @@ type VariantSpec struct {
 	Parallel   int    `yaml:"parallel"`
 	CustomArgs string `yaml:"customArgs"`
 	ExtraArgs  string `yaml:"extraArgs"`
+	// Env is layered ON TOP of the model's env (inheritEnv): empty inherits it,
+	// "none" drops it, anything else adds to / replaces it by variable name.
+	Env string `yaml:"env,omitempty"`
 	// ChatTemplateFile mirrors Override; empty => inherit the model-wide value.
 	ChatTemplateFile string `yaml:"chatTemplateFile"`
 	// MmprojFile mirrors Override; empty => inherit the model-wide value, "none"
@@ -1421,6 +1469,9 @@ func LoadGenerateFile(path, modelsDirOverride string) (GenerateFile, error) {
 		gf.Settings.Backends = list
 	}
 	gf.Settings.applyDefaults()
+	// Measured VRAM corrections. Best effort: a missing or corrupt file is no
+	// credits, never a failed load.
+	gf.Settings.vramCredits, _ = LoadVramCredits(path)
 	// Overlay the UI-owned settings patch (dashboard VRAM/headroom edits) ahead of
 	// modelsDir resolution. Absent => no-op.
 	patch, err := LoadSidecarSettings(path)

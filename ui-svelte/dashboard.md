@@ -49,6 +49,14 @@ arrives every ~200 ms (`liveEmitInterval`), so a burst of tokens is released ove
 interval rather than on one frame, and a token count that goes backwards (new request) drops the
 backlog.
 
+- **The live prefill rate comes from llama-server's `prompt_progress` frames**, one per batch,
+  relayed on `liveTokens` as `prompt_total/cache/processed/ms`; the rate is
+  `(processed - cache) / ms`. The proxy asks for them on every streaming chat request to a
+  llama-server model (`applyReturnProgress`, `livemetrics.go`), and the playground's turn runner
+  asks itself. The log-line parsers are fallbacks only: llama-server's "prompt processing" line
+  comes at irregular points and often not at all (an 8.7k-token prefill at ~4000 t/s logged none,
+  so the readout sat on "-" and jumped at the end), and Strata's "reading the prompt: N of M
+  tokens, S s so far" is in whole seconds. A non-streamed request still only has those.
 - The backing store is `clientWidth × $pixelRatio × cssZoom`, the PerformanceChart rule, or the
   dots are a blurry upscale at any interface size above 100%.
 - The loop skips when the canvas has no `offsetParent` (a hidden app-window tab), and steps at
@@ -132,6 +140,12 @@ Three save shapes, and the difference is worth knowing before adding a knob:
 
 The first two regenerate the config + hot-reload; the third cannot, because a bound socket cannot
 be moved under a live server.
+
+Each backend registry row has a **launch env** box (the `Variable` icon; opens by itself when the
+row has env): `NAME=VALUE` lines set on every model launched with that build. Saved with the
+registry's autosave on blur. The model editor has the per-model twin (`LaunchEnvPane.svelte`,
+under the custom launch arguments on every class's form; variants layer their lines on top of
+the model's). Both flag bad lines live with `lib/envText.ts`, a mirror of the server's rule.
 
 **Prompt enhancers** (Backends tab, `GET`/`PUT /api/prompt-enhancers`) is a fourth shape: an
 explicit whole-table Save. Each row is a chat model that rewrites an image prompt, plus the fixed
@@ -380,6 +394,32 @@ of letting the server silently clamp it. Its pure launch-command↔form helpers 
 `modelCmdForm.ts`: `parseCmdFields`/`parseImageCmdFields`, the flag sets the form owns,
 `specHas`/`specToggle`, `fmtCtx`/`nglDisplay`/`parseCtx`. Anything that reads component state stays
 in the `.svelte`.
+
+**A Strata model gets its own form** (`strataMode`, set when the config GET carries `strata`). It has
+no variants and no llama knobs, and the backend picker is hidden: the engine IS the model's run
+config, and autogen refuses a llama pin on it. The knobs are window, target VRAM, KV type, draft
+tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to keep
+free, plus env, unlisted and skip, and the same two launch-args panes llama gets
+(`LaunchArgsPanes` with `strata`). Each Auto label reads `config.strata`, the
+value QM launches with today. The draft-token Auto follows the MTP toggle, because the MTP default
+(3) replaces the run config's own `--spec`. The estimate sends only the Strata params. The preview
+returns tokens tagged `generated` / `custom` / `runconfig` (an engine flag the run config already
+had, drawn grey), with a `section` heading on the first engine token, but no `issues` and no
+`ownedKnobs`: there is no Strata flag table, and the custom text goes on the `strata serve` line,
+where it replaces nothing. The `strata` prop rewords the toggle hint, placeholder and footer to say
+so; `customArgsOff` works as for llama. The sticky header swaps
+GPU/MoE for **Slots** (expert cache slots) and **KV** type, and an unprofiled model says why its bar
+is one block and that its first load will measure one. A profiled model instead names the profile's
+source (`config.strata.fit`: fitted from N loads of engine X, or built-in) and the last load's
+slots beside what QM predicted for it, so a drifting profile is visible without reading logs.
+
+**The bar's Strata segments** come from `estimateSegments` in `stores/vram.ts`. The
+**Expert cache** (`bg-speak`) and **Prompt chunk** (`bg-speak/45`) slices are cut out of Weights and
+sit right after it. KV, Draft (the MTP head) and Compute (the engine's unreported scratch) reuse the
+llama segments. An unprofiled model keeps the single Weights block, whose tooltip says QM has no VRAM
+model for it. The dashboard's rail and the loaded-model band get the same split without extra code:
+Strata counts as `llamaSized`, so `activeEstimates` asks `/estimate?actual=true`, and the server's
+Strata branch answers it.
 
 **Checkboxes over tri-state overrides write a DELTA, never a value.** `mmap` (`"" | "on" | "off"`)
 and `preserveThinking` (`null | false`) both have a generator default the user usually agrees

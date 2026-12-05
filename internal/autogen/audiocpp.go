@@ -735,6 +735,7 @@ func writeAudioCppEntry(b *strings.Builder, s Settings, row GgufRow, ov *Overrid
 		}
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
+	writeLaunchEnv(b, s, ov, be.Exe, nil)
 	// audio.cpp serializes inference behind a per-model mutex and 503s a request
 	// that waits out its busy timeout. Queuing here instead keeps that from ever
 	// being reached, and keeps the wait visible to our own scheduler.

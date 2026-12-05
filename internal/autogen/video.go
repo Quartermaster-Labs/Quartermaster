@@ -490,7 +490,7 @@ func emitVideoModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
 	writeMissingComponents(b, missing)
-	writeSingleDeviceEnv(b, s, imageExe(s, ov))
+	writeSingleDeviceEnv(b, s, imageExe(s, ov), ov)
 	// Admission estimate = the budget this model was sized against, not the
 	// --max-vram it launches with (that is only the graph headroom left once the
 	// resident weights are paid for),

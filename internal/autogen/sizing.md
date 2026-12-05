@@ -169,7 +169,10 @@ Bench-validated, not folklore (Qwen3.5-35B-A3B IQ4_XS, 8 GB/32 GB rig):
   every depth (d0 682 vs 667, d16k 543 vs 532, d65k 335 vs 327). Because
   `computeLogitsTokens` caps the vocab-scaled term at exactly 1024, halving ub halves both
   that term and activations: **~0.37 GB back** on a 27B/151k-vocab model, better spent as
-  ctx. A fully-resident *MoE* is untested and conservatively keeps 1024.
+  ctx. A fully-resident *MoE* keeps 1024. Measured since (Qwen4-35B-A3B UD-IQ4_XS, 7900 XTX,
+  2026-12-05, every expert on the GPU): **ub 2048 is +3-4% prefill over 1024, decode flat**,
+  for a bigger compute buffer. Recorded only; the default did not move, because on a card
+  where the MoE only just fits that buffer is what spills an expert layer.
 - **`-b` is decoupled from `-ub`, fixed at 2048** (clamped `>=ub`, `<=ctx`). A logical
   batch above the physical one pipelines more micro-batches per `decode()`, overlapping
   CPU expert-fetch with GPU compute: **+20–38% prefill, plateau at 2048, zero extra VRAM**
@@ -294,6 +297,19 @@ on these archs).
   `draft-dflash` chip read as "my DSpark file is missing".
 - `effectiveSpec` defaults to the free baked-MTP head chained with model-less ngram
   (`meta.IsMTP` → `draft-mtp+ngram-mod`, benched better than mtp alone), else plain `ngram-mod`.
+- **On an MoE the AUTO drafter must never cost expert layers** (`drafterdrop.go`). When the
+  sized plan has `--n-cpu-moe > 0` and a drafter in its auto spec, generate (and
+  `EstimatePlan`, for the preview) re-sizes with the drafter's pad, graph, KV slope and
+  DFlash fixed cost removed, and adopts that plan when every expert lands on the GPU with no
+  fewer layers and a window no smaller than `min(base, denseMinCtx)`. The profile then emits
+  `prof.Spec` = the chain minus its drafters (`ngram-mod`, or `none` when nothing is left;
+  never `""`, which means AUTO and would bring the drafter back) plus a `# spec ...: the auto
+  drafter was dropped` comment. Measured on Qwen4-35B-A3B (2026-12-05): all experts home
+  without MTP = ~4000 t/s prefill / 115-120 decode; MTP at `--n-cpu-moe 4` lost 23% prefill
+  on HIP and most of its decode gain. Out of scope: dense models (MTP is up to 1.59x decode
+  there), a spec the user chose, a pinned placement, KV in RAM, `device: cpu`. **Generate
+  only**: the spawn guard re-places the argv's own spec and never drops a drafter, so a
+  card that got tighter since generate still spills with the drafter on.
 - A paired DFlash file takes effect **only** via an explicit `spec: draft-dflash` override.
   It used to auto-default when decode was GPU-bound (+17% on a short flat-prompt MoE bench),
   but real multi-turn use at the 100k tier craters: DFlash's resident draft weights *and* its
@@ -391,6 +407,37 @@ actually runs. Two conventions matter:
   KV-in-RAM branch (the plan reports the overflow instead).
 
 Unmodeled flags (samplers, `-cram`, ...) still win at spawn and do not move the plan.
+
+## Measured VRAM credit (`vramcredit.go`)
+
+The estimate is a model and runs high on some builds and arches; on a tight card a high
+estimate is real speed lost, because generate spills layers to cover memory the process
+never allocates (Qwen4-35B-A3B's `-32k` entry: est 22.8 GB, 20.98 GB measured). So the
+post-load VRAM check (`internal/server/vramdemotion.go`) files each llama load's dedicated
+VRAM against its estimate, and generate gives the overshoot back:
+
+- **Store**: `vram-calibration.json` beside the generate file, model id ->
+  `{key, gb, estGB, vramMB, measuredAt}`. Machine-written only, kept out of the sidecar.
+  Loaded in `LoadGenerateFile` (unexported `Settings.vramCredits`) and folded into the
+  inputs hash (model/key/GB only), so a credit change regenerates.
+- **Credit** = `quantize(uncreditedEst - vramOverheadGB - 0.25 slack - dedicated)`, floored to
+  0.25 GB steps, capped at 1.5 GB. The 0.25 step is also the hysteresis: the stored value only
+  moves when a reading differs from it by a full step. Two-way: a smaller overshoot lowers it;
+  a DEMOTED load wipes it. The headroom is never claimed, so an entry whose estimate is off by
+  less than `vramOverheadGB` gets nothing (the main Qwen4 entry: est 22.6 vs 21.73 GB = 0).
+- **Key** (`calibrationKey`): genVersion, profile name, backend exe and model file
+  (path/size/mtime), `computeBufFactor`, the model's whole override JSON. NOT the budget:
+  autoVram moves it every boot and the overshoot is a property of the estimate. A credit
+  under another key is ignored, and the next measurement drops it.
+- **Applied** as negative per-profile `Overhead` before `sizeProfile`, and again by the spawn
+  guard (`EstimateInput.VramCreditGB`, from the emitted `vramCreditGB:`). Generate has to: the
+  guard only ever offloads MORE than the baked plan. The guard has to: otherwise it re-places
+  the credited plan against the raw estimate and spills it back.
+- **Not calibrated**: multi-GPU (one reading cannot say which card overshot), a profile with a
+  GPU-resident projector (CLIP allocates on the first image, after the check), `device: cpu`.
+  Those profiles emit no `calibrationKey:`, and the server files nothing without one.
+- A credit change logs `vram credit A -> B GB` and runs `regenReload` in the background. The
+  running process keeps its argv (in-place reload); the next load is placed with the credit.
 
 ## Emitted footprint (`estVramGB` / `estRamGB`)
 

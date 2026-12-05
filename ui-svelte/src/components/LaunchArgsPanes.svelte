@@ -22,6 +22,9 @@
     inherited?: string;
     /** Variant pane: inheritance note instead of the enable toggle. */
     variant?: boolean;
+    /** Strata: the text is appended to `strata serve` and replaces nothing,
+     *  since the engine's flags come from the knobs (no flag table, no check). */
+    strata?: boolean;
   }
   let {
     customArgs = $bindable(),
@@ -30,17 +33,24 @@
     fallback = "",
     inherited = "",
     variant = false,
+    strata = false,
   }: Props = $props();
 
-  const toggleHint =
-    "Flags written here are appended to the generated command. A flag that sets something the generator also sets replaces the generated one. Off keeps the text saved but does not apply it.";
+  const toggleHint = $derived(
+    strata
+      ? "Flags written here are appended to the strata serve command as written; they replace nothing. Engine settings (KV, context, prefill, MTP) belong in the knobs above, which write them into the derived run config. Off keeps the text saved but does not apply it."
+      : "Flags written here are appended to the generated command. A flag that sets something the generator also sets replaces the generated one. Off keeps the text saved but does not apply it.",
+  );
   const placeholder = $derived(
     variant
       ? inherited
         ? `inherited: ${inherited}`
         : "empty = inherit this model's launch arguments"
-      : "e.g. --load-mode none -cram 2048",
+      : strata
+        ? "appended to strata serve, e.g. --log-level debug"
+        : "e.g. --load-mode none -cram 2048",
   );
+  const customCount = $derived((layers?.tokens ?? []).filter((t) => t.source === "custom").length);
   const suppressed = $derived((layers?.tokens ?? []).filter((t) => t.suppressed).length);
   // The flag check (table ∪ the backend's --help). An unknown flag only fails at
   // spawn, after a save that looks successful, so it is shown as an error here
@@ -107,16 +117,20 @@
   </summary>
   {#if layers?.tokens?.length}
     <div class="mt-2 max-h-56 overflow-auto rounded border border-card-border bg-background p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
-      {#each layers.tokens as t, i (i)}<span
+      {#each layers.tokens as t, i (i)}{#if t.section}<span class="block mt-2 text-txtsecondary"># {t.section}</span>{/if}<span
           class={t.suppressed
             ? "text-txtsecondary/50 line-through"
             : t.source === "custom"
               ? "text-success font-semibold"
-              : "text-txtmain"}
+              : t.source === "runconfig"
+                ? "text-txtsecondary"
+                : "text-txtmain"}
         >{t.text}</span>{#if i < layers.tokens.length - 1}{' '}{/if}{/each}
     </div>
     <p class="text-xs text-txtsecondary mt-1">
-      {#if layers.ownedKnobs?.length}
+      {#if strata}
+        {customCount ? "Green: your flags, on the serve line." : "No custom flags."} Grey: the run config's own engine flags; the rest is set by QM from the knobs above. The reserve shown is the floor: the spawn raises it to whatever is free beyond the budget.
+      {:else if layers.ownedKnobs?.length}
         {layers.ownedKnobs.length} setting{layers.ownedKnobs.length === 1 ? "" : "s"} replaced by custom flags{#if suppressed}, {suppressed}
           generated token{suppressed === 1 ? "" : "s"} dropped{/if}.
       {:else}

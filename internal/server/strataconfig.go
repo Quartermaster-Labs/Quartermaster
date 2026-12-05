@@ -1,0 +1,349 @@
+package server
+
+// Spawn-time derivation of the run config a Strata model is launched with.
+//
+// `strata serve --config X.json` starts one model from a run config that
+// Strata's own setup wrote and owns. That file carries Strata's own scheduler
+// (lazy load, idle unload, a free-VRAM floor, a before-load hook), which would
+// be a second scheduler beside QM's single router. So QM never launches the
+// user's file: at the moment of spawn it writes a derived copy into a cache
+// directory it owns, with those fields forced off and the values QM decides
+// (the VRAM to leave free, a pinned context) applied, and appends --config
+// pointing at it. The user's run config is never edited.
+//
+// The generated YAML carries the typed `strata:` block (config.StrataConfig);
+// the file is rewritten on every spawn and deliberately not deleted on stop,
+// exactly like audio.cpp's (audiocppconfig.go): it is regenerable, bounded to
+// one per Strata model, and the exact config a process was launched with is
+// worth keeping to read.
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/quartermaster-labs/quartermaster/internal/apppaths"
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+// strataConfigDir is where the derived run configs live. A variable only so a
+// test can redirect it away from the real per-user cache directory.
+var strataConfigDir = func() string { return filepath.Join(apppaths.CacheDir(), "strata") }
+
+// materializeSpawnArgs runs every spawn-time config writer in a fixed order.
+// The process layer holds ONE argv rewriter, so the file-materializing tenants
+// (audio.cpp, Strata) compose here and WireDynamicOffload calls this once.
+// Each is a no-op for a model without its typed block.
+func (s *Server) materializeSpawnArgs(modelID string, args []string) ([]string, error) {
+	args, err := s.audioCppSpawnArgs(modelID, args)
+	if err != nil {
+		return nil, err
+	}
+	return s.strataSpawnArgs(modelID, args)
+}
+
+// availRAMGB reads the physical memory free right now. A variable so tests can
+// pin it.
+var availRAMGB = sysAvailRAMGB
+
+// strataMTPSpec and strataMTPMinP are the speculation settings used with an MTP
+// head: draft 3 tokens, keep a draft only above probability 0.5.
+const (
+	strataMTPSpec = "3"
+	strataMTPMinP = "0.5"
+)
+
+// strataRAMMarginGB is the free RAM a Strata load must leave behind.
+const strataRAMMarginGB = 4.0
+
+// strataEngineBaseGB is the RAM the engine needs before any expert: Strata's own
+// figure (strata_control/updater.py ENGINE_BASE_GB) for a load that fits its
+// expert copy to the free RAM.
+const strataEngineBaseGB = 5.3
+
+// strataRAMCheck refuses a Strata spawn that would run the box out of memory.
+// Strata copies its experts into a RAM arena at load (about 20 GB for Qwen4
+// UD-IQ4_XS) instead of mapping the file, so unlike llama-server it cannot shed
+// pages under pressure. A live run on a 31 GB box fell to 0.98 GB available
+// before it was killed, under Strata's own 2.5 GB floor. QM's RAM budget only
+// counts QM's own residents, so this check reads the live figure, which covers
+// every other program as well. It runs after eviction, when the RAM freed by
+// evicted models is already back.
+//
+// With --ram-keep-gib set (ramKeepGiB > 0) the engine no longer demands the
+// whole arena: it uses it only when the kept amount stays free after it, and
+// otherwise copies just the hottest experts and reads the rest from the model
+// files. Then the floor is the engine's own base, Strata's low-RAM rule.
+func strataRAMCheck(estGB, ramKeepGiB float64) error {
+	if estGB <= 0 {
+		return nil
+	}
+	avail, ok := availRAMGB()
+	if !ok {
+		return nil
+	}
+	if ramKeepGiB > 0 {
+		if need := strataEngineBaseGB + strataRAMMarginGB; avail < need {
+			return fmt.Errorf("not enough free RAM to load: even reading most experts from disk, the engine needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+				need, avail)
+		}
+		return nil
+	}
+	if need := estGB + strataRAMMarginGB; avail < need {
+		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs or set ramKeepGiB so it reads the rest from disk",
+			estGB, strataRAMMarginGB, need, avail)
+	}
+	return nil
+}
+
+// strataSpawnArgs derives this model's run config and appends --config. A model
+// with no `strata:` block passes through untouched, and so does an argv that
+// already names a config: a --config (or --profile) typed into the custom
+// arguments is the user taking the wheel, and a second one would either be
+// ignored or silently win.
+func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error) {
+	mc, ok := s.config().Models[modelID]
+	if !ok || mc.Strata.Empty() {
+		return args, nil
+	}
+	if err := strataRAMCheck(mc.EstRamGB, mc.Strata.RamKeepGiB); err != nil {
+		return nil, fmt.Errorf("strata: %w", err)
+	}
+	for _, a := range args {
+		if a == "--config" || a == "--profile" || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--profile=") {
+			return args, nil
+		}
+	}
+	sc := mc.Strata
+	free, ok := s.freeVramGB()
+	sc.ReserveMiB = strataLiveReserveMiB(sc.ReserveMiB, free, ok, mc.EstVramGB)
+	path, err := writeStrataConfig(modelID, sc)
+	if err != nil {
+		// Refusing the spawn is the honest outcome: starting `strata serve` with
+		// no config only prints a usage error.
+		return nil, fmt.Errorf("strata: %w", err)
+	}
+	// The load's recorder needs this reading: the engine's log has every other
+	// figure of the fit but not the VRAM it started from (strataloads.go).
+	s.noteStrataSpawn(modelID, mc, free, ok)
+	return append(append([]string{}, args...), "--config", path), nil
+}
+
+// strataLiveReserveMiB is the --vram-reserve-mib a Strata spawn gets. The engine
+// counts its reserve against the VRAM free when it loads (its log: "18.27 GiB
+// free, 1024 MiB reserved"), so the desktop and every other program are already
+// outside it. QM's budget for the model (budgetGB, its estVramGB) is the most it
+// may fill, so the reserve is whatever the card has free beyond that budget,
+// never under the floor autogen wrote.
+//
+// Card total minus budget, the earlier rule, counted the desktop twice: on a
+// 24 GB card with a 21 GB budget it reserved 3 GB on top of the 2-3 GB the
+// desktop already held, and the smaller expert cache cost 6% of prefill.
+//
+// The reading is taken after eviction, but the perf sample can still show an
+// evicted model's memory. That errs low (toward the floor), and a budget measured
+// from the free VRAM leaves a gap under a GiB anyway, so the floor is what an
+// unpinned budget gets in practice.
+func strataLiveReserveMiB(floorMiB int, freeGB float64, ok bool, budgetGB float64) int {
+	if !ok || budgetGB <= 0 || floorMiB <= 0 {
+		return floorMiB
+	}
+	if r := int(math.Ceil((freeGB - budgetGB) * 1024)); r > floorMiB {
+		return r
+	}
+	return floorMiB
+}
+
+// writeStrataConfig derives modelID's run config from its source and returns
+// the path. The write is atomic (temp file + rename): a respawn racing a
+// rewrite of the same model's file must not hand Strata a half-written one.
+func writeStrataConfig(modelID string, sc config.StrataConfig) (string, error) {
+	raw, err := os.ReadFile(sc.Source)
+	if err != nil {
+		return "", fmt.Errorf("reading the run config: %w", err)
+	}
+	data, err := deriveStrataConfig(raw, sc)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", sc.Source, err)
+	}
+	dir := strataConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, strataConfigName(modelID))
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
+}
+
+// deriveStrataConfig applies QM's ownership to a run config's JSON. Every key it
+// does not name is kept as Strata wrote it (unknown keys included), only the
+// order of the keys is lost.
+func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("not a JSON run config: %w", err)
+	}
+	set := func(key string, v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		doc[key] = b
+		return nil
+	}
+	// Strata's own scheduler, forced off: QM is the only thing deciding when this
+	// model is resident, and a Strata-side unload would leave QM believing a
+	// dead model is loaded.
+	for key, v := range map[string]any{"lazy_load": false, "idle_unload_s": 0, "min_free_vram_mib": 0} {
+		if err := set(key, v); err != nil {
+			return nil, err
+		}
+	}
+	delete(doc, "before_load")
+	// Output fidelity, forced: QM serves the model's own answer, so nothing that
+	// trades it for speed or rewrites the trajectory stays on.
+	//  - answer_room: from max_tokens >= 1024 Strata's serve caps thinking at
+	//    max_tokens - max(512, max_tokens/4) and injects a wrap-up so an answer
+	//    fits. That is a prompt the client never sent; a client wanting a cap
+	//    sends a reasoning budget.
+	//  - STRATA_ROUTE_TAIL_SKIP=0: the engine's rule for an unset value skips
+	//    low-ranked experts not yet on the GPU (rank 7 on CUDA, gfx1200/1201).
+	//    Serve only defaults it to 0 when unset, so a run config saying 7 would
+	//    otherwise win.
+	if err := set("answer_room", false); err != nil {
+		return nil, err
+	}
+	env := map[string]any{}
+	if rawEnv, ok := doc["env"]; ok && string(rawEnv) != "null" {
+		if err := json.Unmarshal(rawEnv, &env); err != nil {
+			return nil, fmt.Errorf("env is not an object: %w", err)
+		}
+	}
+	env["STRATA_ROUTE_TAIL_SKIP"] = "0"
+	// STRATA_ARENA_RAM_WAIT_S=0: when the expert arena does not fit, the engine
+	// waits (20 s by default) for RAM to come free before it falls back to reading
+	// experts from the files. QM checked the free RAM before the spawn and nothing
+	// else is about to release any, so the wait only lengthens every cold load
+	// (measured 37 s -> 16 s). It changes no output.
+	env["STRATA_ARENA_RAM_WAIT_S"] = "0"
+	if err := set("env", env); err != nil {
+		return nil, err
+	}
+	if sc.MTP != "" {
+		// Strata's default drafting ("off") strips --mtp from the args, so the
+		// head is only used with drafting set to "mtp".
+		if err := set("drafting", "mtp"); err != nil {
+			return nil, err
+		}
+	}
+	if sc.HipOrdinal != nil {
+		if err := set("hip_ordinal", *sc.HipOrdinal); err != nil {
+			return nil, err
+		}
+	}
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 {
+		var args []string
+		if rawArgs, ok := doc["args"]; ok {
+			if err := json.Unmarshal(rawArgs, &args); err != nil {
+				return nil, fmt.Errorf("args is not a list of strings: %w", err)
+			}
+		}
+		if sc.ReserveMiB > 0 {
+			args = setEngineFlag(args, "--vram-reserve-mib", strconv.Itoa(sc.ReserveMiB))
+		}
+		if sc.MaxContext > 0 {
+			args = setEngineFlag(args, "--max-context", strconv.Itoa(sc.MaxContext))
+		}
+		if sc.RamKeepGiB > 0 {
+			args = setEngineFlag(args, "--ram-keep-gib", strconv.FormatFloat(sc.RamKeepGiB, 'f', -1, 64))
+		}
+		if sc.Prefill != "" {
+			args = setEngineFlag(args, "--prefill", sc.Prefill)
+		}
+		if sc.MTP != "" {
+			// The MTP head drafts strataMTPSpec tokens per step. --spec is set, not
+			// defaulted: setup writes --spec 2, its baseline for running WITHOUT a
+			// head, and with the head 3 is the measured best (Qwen4 on a 7900 XTX:
+			// K3 at min-p 0.5 beat K2 and K4). The full model verifies every draft
+			// and min-p only filters which drafts are proposed, so these set the
+			// speed, not the answer.
+			args = setEngineFlag(args, "--mtp", sc.MTP)
+			args = setEngineFlag(args, "--spec", strataMTPSpec)
+			args = setEngineFlag(args, "--spec-min-p", strataMTPMinP)
+		}
+		// The editor's knobs. --spec after the MTP default so a chosen window wins
+		// over it; without a head it replaces the run config's own.
+		if sc.Spec > 0 {
+			args = setEngineFlag(args, "--spec", strconv.Itoa(sc.Spec))
+		}
+		if sc.Kv != "" {
+			args = setEngineFlag(args, "--kv", sc.Kv)
+		}
+		if err := set("args", args); err != nil {
+			return nil, err
+		}
+	}
+	out, err := json.MarshalIndent(doc, "", " ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+// setEngineFlag sets a `--flag value` pair in an engine argv: it replaces the
+// value when the flag is there (either `--flag v` or `--flag=v`) and appends the
+// pair when it is not.
+func setEngineFlag(args []string, flag, value string) []string {
+	out := append([]string{}, args...)
+	for i, a := range out {
+		switch {
+		case a == flag:
+			if i+1 < len(out) {
+				out[i+1] = value
+				return out
+			}
+			return append(out, value)
+		case strings.HasPrefix(a, flag+"="):
+			out[i] = flag + "=" + value
+			return out
+		}
+	}
+	return append(out, flag, value)
+}
+
+// strataConfigName is a filesystem-safe, collision-free file name for a model
+// id, built the same way audioCppConfigName is: the readable part sanitized, a
+// hash of the ORIGINAL id appended.
+func strataConfigName(modelID string) string {
+	var b strings.Builder
+	for _, r := range modelID {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(modelID))
+	name := strings.Trim(b.String(), "._")
+	if name == "" {
+		name = "model"
+	}
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return fmt.Sprintf("%s-%08x.json", name, h.Sum32())
+}

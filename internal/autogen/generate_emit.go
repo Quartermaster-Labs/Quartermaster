@@ -610,8 +610,15 @@ func writeDisplayName(b *strings.Builder, s Settings, id string) {
 }
 
 func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, prof profile, ctx, ngl, ncpuMoe int, plan LoadPlan, kvK, kvV string, kvInRam bool, ov *Override) {
-	fmt.Fprintf(b, "\n  # arch=%s size=%gGB blocks=%d moe=%v\n", meta.Architecture, meta.FileSizeGB, meta.BlockCount, meta.IsMoE)
+	host := ""
+	if meta.HostWeightsGB > 0 {
+		host = fmt.Sprintf(" host=%gGB", meta.HostWeightsGB)
+	}
+	fmt.Fprintf(b, "\n  # arch=%s size=%gGB%s blocks=%d moe=%v\n", meta.Architecture, meta.FileSizeGB, host, meta.BlockCount, meta.IsMoE)
 	fmt.Fprintf(b, "  # est vram=%gGB ram=%gGB\n", plan.EstVramGB, plan.EstRamGB)
+	if prof.DraftDropped {
+		fmt.Fprintf(b, "  # spec %s: the auto drafter was dropped, it pushed expert layers to the CPU\n", prof.Spec)
+	}
 	fmt.Fprintf(b, "  %q:\n", prof.Name)
 	// The user's custom launch arguments are the last layer of the emitted
 	// command: a knob the text sets drops the generated flags for that knob. A
@@ -628,9 +635,11 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	// the two orders disagree and the ratio lands on the wrong cards - silently,
 	// with no error and a model that OOMs the small one. Pinning bus order makes
 	// the ordinal mean one thing everywhere. Ignored by a Vulkan/ROCm build.
+	var pins []string
 	if len(prof.TensorSplit) > 1 {
-		fmt.Fprintf(b, "    env:\n      - %q\n", cudaOrderEnv)
+		pins = []string{cudaOrderEnv}
 	}
+	writeLaunchEnv(b, s, ov, s.ServerExe, pins)
 	writeEstVram(b, plan.EstVramGB)
 	writeEstRam(b, plan.EstRamGB)
 	// The sizer chose this window (prof.Ctx 0 = nobody pinned one), so the
@@ -638,6 +647,19 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	// less free than the generate-time budget assumed. See liveoffload.md.
 	if prof.Ctx == 0 && ctx > 0 {
 		b.WriteString("    ctxAuto: true\n")
+	}
+	// The user chose this placement (cpuOffload, or -ngl / --n-cpu-moe in the
+	// custom arguments), so the spawn guard must not re-place it.
+	if prof.CpuOffload > 0 || prof.CpuOffloadSet {
+		b.WriteString("    placementPinned: true\n")
+	}
+	// The key the post-load VRAM check files its measurement under, and the
+	// credit this entry was already sized with (vramcredit.go).
+	if prof.CalibKey != "" {
+		fmt.Fprintf(b, "    calibrationKey: %q\n", prof.CalibKey)
+		if prof.CreditGB > 0 {
+			fmt.Fprintf(b, "    vramCreditGB: %g\n", prof.CreditGB)
+		}
 	}
 	writeDisplayName(b, s, prof.Name)
 	if prof.Unlisted {
