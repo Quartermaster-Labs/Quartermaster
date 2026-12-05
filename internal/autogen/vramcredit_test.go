@@ -25,9 +25,14 @@ func TestRawVramCredit_measuredEntry(t *testing.T) {
 	if got := quantizeVramCredit(raw); got != 1.0 {
 		t.Fatalf("raw %.3f -> %g, want 1.0", raw, got)
 	}
-	// The main entry: est 22.6 vs 21.73 GB, the headroom IS the gap: no credit.
+	// The main entry, measured live on 2026-12-05: est 22.6 vs 21729 MB (21.22
+	// GB). 22.6 - 0.5 - 0.25 - 21.22 = 0.63 -> 0.5.
+	if got := quantizeVramCredit(RawVramCredit(22.6, 0.5, 21729)); got != 0.5 {
+		t.Fatalf("main entry credit = %g, want 0.5", got)
+	}
+	// An estimate within headroom + slack of the measurement earns nothing.
 	if got := quantizeVramCredit(RawVramCredit(22.6, 0.5, 22252)); got != 0 {
-		t.Fatalf("main entry credit = %g, want 0", got)
+		t.Fatalf("close estimate credit = %g, want 0", got)
 	}
 }
 
