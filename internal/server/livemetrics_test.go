@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -126,7 +127,18 @@ func TestApplyReturnProgress(t *testing.T) {
 			t.Errorf("applyReturnProgress(%s) = %s, %v; want %s", c.in, got, err, c.want)
 		}
 	}
-	if !isLlamaServerCmd(`E:\x\bin\llama-server.exe -m a.gguf`) || isLlamaServerCmd(`strata-server --config x`) {
-		t.Error("isLlamaServerCmd misclassified")
+	// Forward slashes: the POSIX command parser reads `\` as an escape, so a
+	// backslash path only ever reaches this on Windows (covered below).
+	llama := []string{`/opt/llama/llama-server -m a.gguf`, `E:/x/bin/llama-server.exe -m a.gguf`}
+	if runtime.GOOS == "windows" {
+		llama = append(llama, `E:\x\bin\llama-server.exe -m a.gguf`)
+	}
+	for _, cmd := range llama {
+		if !isLlamaServerCmd(cmd) {
+			t.Errorf("isLlamaServerCmd(%q) = false, want true", cmd)
+		}
+	}
+	if isLlamaServerCmd(`strata-server --config x`) {
+		t.Error("isLlamaServerCmd(strata-server) = true, want false")
 	}
 }
