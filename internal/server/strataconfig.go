@@ -173,6 +173,29 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		}
 	}
 	delete(doc, "before_load")
+	// Output fidelity, forced: QM serves the model's own answer, so nothing that
+	// trades it for speed or rewrites the trajectory stays on.
+	//  - answer_room: from max_tokens >= 1024 Strata's serve caps thinking at
+	//    max_tokens - max(512, max_tokens/4) and injects a wrap-up so an answer
+	//    fits. That is a prompt the client never sent; a client wanting a cap
+	//    sends a reasoning budget.
+	//  - STRATA_ROUTE_TAIL_SKIP=0: the engine's rule for an unset value skips
+	//    low-ranked experts not yet on the GPU (rank 7 on CUDA, gfx1200/1201).
+	//    Serve only defaults it to 0 when unset, so a run config saying 7 would
+	//    otherwise win.
+	if err := set("answer_room", false); err != nil {
+		return nil, err
+	}
+	env := map[string]any{}
+	if rawEnv, ok := doc["env"]; ok && string(rawEnv) != "null" {
+		if err := json.Unmarshal(rawEnv, &env); err != nil {
+			return nil, fmt.Errorf("env is not an object: %w", err)
+		}
+	}
+	env["STRATA_ROUTE_TAIL_SKIP"] = "0"
+	if err := set("env", env); err != nil {
+		return nil, err
+	}
 	if sc.HipOrdinal != nil {
 		if err := set("hip_ordinal", *sc.HipOrdinal); err != nil {
 			return nil, err
