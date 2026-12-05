@@ -395,7 +395,11 @@ const hashCacheSuffix = ".modelhash"
 // v139: a Strata block carries prefill (auto:32768) and the MTP head folder when the
 // converter left one, and reserveMiB is a 1152 floor the spawn raises (it was card
 // total minus budget, which counted the desktop twice).
-const genVersion = "v139"
+// v140: a profile whose placement the user chose (cpuOffload, or -ngl /
+// --n-cpu-moe in customArgs) carries placementPinned: true, and the spawn guard
+// launches it as written instead of re-placing it on its estimate. (v133-v139
+// are taken by other branches.)
+const genVersion = "v140"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -483,7 +483,10 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			sv.Gpus = s.liveGpuSet(sv.MultiGpuEnabled(), sv.DevicePolicy())
 			// An auto-sized window may be trimmed further than a chosen one
 			// before a layer is spilled (autogen.trimCtxForPlacement).
-			sv.CtxAuto = s.config().Models[modelID].CtxAuto
+			mc := s.config().Models[modelID]
+			sv.CtxAuto = mc.CtxAuto
+			// A placement the user chose launches as written (LiveOffloadPlan).
+			sv.PlacementPinned = mc.PlacementPinned
 			// A model whose last load was demoted into system memory is placed
 			// against less than the reading: the reading is what demoted it.
 			placeFree := free

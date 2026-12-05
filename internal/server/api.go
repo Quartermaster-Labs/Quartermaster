@@ -297,9 +297,14 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 
 // runningModel is one entry in the /running listing.
 type runningModel struct {
-	Model       string `json:"model"`
-	State       string `json:"state"`
-	Cmd         string `json:"cmd"`
+	Model string `json:"model"`
+	State string `json:"state"`
+	Cmd   string `json:"cmd"`
+	// LaunchedCmd is the argv the process really runs: Cmd after the spawn
+	// guard's rewrites (placement, window, --tensor-split) and before any later
+	// config reload. Cmd alone hid a guard that re-placed a pinned
+	// --n-cpu-moe 0 as 4. Empty until the process is ready.
+	LaunchedCmd string `json:"launchedCmd,omitempty"`
 	Proxy       string `json:"proxy"`
 	TTL         int    `json:"ttl"`
 	Name        string `json:"name"`
@@ -322,10 +327,12 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 	models := s.config().Models
 	for id, state := range states {
 		mc := models[id]
+		launched, _ := s.local.LaunchedCmd(id)
 		list = append(list, runningModel{
 			Model:       id,
 			State:       string(state),
 			Cmd:         mc.Cmd,
+			LaunchedCmd: launched,
 			Proxy:       mc.Proxy,
 			TTL:         mc.UnloadAfter,
 			Name:        mc.Name,

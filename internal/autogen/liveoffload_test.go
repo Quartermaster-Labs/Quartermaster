@@ -1,7 +1,9 @@
 package autogen
 
 import (
+	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -384,5 +386,79 @@ func TestEstimateUnderLiveCap(t *testing.T) {
 	}
 	if !capped || live.Ctx != 131072 || live.Ngl >= baked.Ngl {
 		t.Fatalf("pinned under %.2fGB: ctx=%d ngl=%d, want 131072 with a spilled layer", capGB, live.Ctx, live.Ngl)
+	}
+}
+
+// A placement the user chose launches as written, even when the live estimate
+// says it is over budget: the estimate is a model, the pin a measurement
+// (measured 2026-12-05: a pinned --n-cpu-moe 0 re-placed as 4 on a 22.5 GB
+// estimate for a 21.2 GB load, -20% decode). A chosen window is not trimmed to
+// make room; an auto one is, to keep the pin.
+func TestLiveOffload_PinnedPlacementLaunchesAsWritten(t *testing.T) {
+	meta := Metadata{
+		Architecture: "llama", BlockCount: 32,
+		HeadCountKv: 8, KeyLength: 128, ValueLength: 128,
+		ContextLength: 131072, EmbeddingLength: 4096,
+		FileSizeGB: 12,
+	}
+	s := Settings{
+		TargetVramGB: 24, VramOverheadGB: 0.5, MaxRamGB: 64,
+		DenseCtxLadder: []int{131072, 65536, 32768}, DenseMinCtx: 8192,
+		PlacementPinned: true,
+	}
+	in := EstimateInput{Ctx: 65536, KvK: "q8_0", KvV: "q8_0", TargetVramGB: 30}
+	full, err := EstimatePlan(s, meta, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Ngl < int(meta.BlockCount) {
+		t.Fatalf("setup: expected a whole-model fit, got ngl=%d", full.Ngl)
+	}
+	// A budget 1 GB under the full placement: the unpinned guard spills layers.
+	tight := in
+	tight.TargetVramGB = full.EstVramGB - 1
+	res, err := EstimatePlan(s, meta, tight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Ngl >= full.Ngl {
+		t.Fatalf("setup: %.2fGB still fits every layer", tight.TargetVramGB)
+	}
+
+	args := []string{"-m", "x.gguf", "-ngl", "99", "-c", "65536"}
+	var logs []string
+	logf := func(m string) { logs = append(logs, m) }
+
+	// Chosen window: nothing rewritten, footprint priced at the pinned placement.
+	out, placed, err := pinnedPlan(s, meta, tight, res, args, 30, 99, 0, logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, args) {
+		t.Fatalf("pinned launch rewritten: %v", out)
+	}
+	if math.Abs(placed.VramGB-full.EstVramGB) > 0.01 || placed.RamGB != 0 {
+		t.Errorf("placed = %+v, want the full-GPU footprint %.2fGB", placed, full.EstVramGB)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "pinned placement kept anyway") {
+		t.Errorf("log = %q, want the over-budget warning", logs)
+	}
+
+	// Auto window: trimmed so the pinned placement fits the budget.
+	auto := s
+	auto.CtxAuto = true
+	logs = nil
+	out, _, err = pinnedPlan(auto, meta, tight, res, args, 30, 99, 0, logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx := atoiFlag(out, "-c"); ctx >= 65536 || ctx <= 0 {
+		t.Fatalf("auto window not trimmed: %v", out)
+	}
+	if ngl, _ := argVal(out, "-ngl"); ngl != "99" {
+		t.Fatalf("auto trim touched the placement: %v", out)
+	}
+	if len(logs) != 2 || !strings.Contains(logs[1], "pinned placement kept (") {
+		t.Errorf("log = %q, want the trim then a clean keep", logs)
 	}
 }

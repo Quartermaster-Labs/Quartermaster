@@ -645,6 +645,11 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	if prof.Ctx == 0 && ctx > 0 {
 		b.WriteString("    ctxAuto: true\n")
 	}
+	// The user chose this placement (cpuOffload, or -ngl / --n-cpu-moe in the
+	// custom arguments), so the spawn guard must not re-place it.
+	if prof.CpuOffload > 0 || prof.CpuOffloadSet {
+		b.WriteString("    placementPinned: true\n")
+	}
 	writeDisplayName(b, s, prof.Name)
 	if prof.Unlisted {
 		b.WriteString("    unlisted: true\n")
