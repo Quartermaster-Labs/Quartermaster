@@ -189,6 +189,49 @@ func TestGenerate_StrataModel(t *testing.T) {
 	if sc.ReserveMiB != 4096 || sc.MaxContext != 0 || sc.HipOrdinal == nil || *sc.HipOrdinal != 0 {
 		t.Errorf("strata block = %+v", sc)
 	}
+	// The recorded run config sets no --ram-keep-gib, so QM asks for its own.
+	if sc.RamKeepGiB != strataRamKeepGiB {
+		t.Errorf("ramKeepGiB = %v, want %v", sc.RamKeepGiB, strataRamKeepGiB)
+	}
+}
+
+// A run config that sets --ram-keep-gib itself keeps its value, and an explicit
+// 0 (Strata's "arena whenever it fits") is honoured, not replaced by QM's.
+func TestGenerate_StrataRamKeepFromRunConfig(t *testing.T) {
+	withCard(t, 24, true)
+	for _, c := range []struct {
+		args string
+		want float64
+	}{
+		{`"--ram-keep-gib", "12"`, 12},
+		{`"--ram-keep-gib=2.5"`, 2.5},
+		{`"--ram-keep-gib", "0"`, 0},
+	} {
+		dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+		file := filepath.Join(dataDir, "install", "strata-demo.json")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Replace(string(raw), `"args": [`, `"args": [`+c.args+`, `, 1)
+		if body == string(raw) {
+			t.Fatal("fixture has no args list")
+		}
+		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := Generate(GenerateFile{Settings: strataSettings(t, launcher)}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+		if err != nil {
+			t.Fatalf("%s: %v", c.args, err)
+		}
+		if got := cfg.Models["strata-demo"].Strata.RamKeepGiB; got != c.want {
+			t.Errorf("%s: ramKeepGiB = %v, want %v", c.args, got, c.want)
+		}
+	}
 }
 
 func TestStrataReserveMiB(t *testing.T) {

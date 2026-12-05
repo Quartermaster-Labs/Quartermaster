@@ -275,6 +275,12 @@ type StrataConfig struct {
 	// hip_ordinal alone: Strata's setup records it, and QM's telemetry order is
 	// not HIP's, so QM never derives one.
 	HipOrdinal *int `yaml:"hipOrdinal"`
+	// RamKeepGiB sets --ram-keep-gib in the engine args: the RAM the engine leaves
+	// free. With it the engine uses its full expert arena only when that much
+	// stays available after it, and otherwise keeps the hottest experts in RAM and
+	// reads the rest from the model files. 0 leaves the run config alone, which
+	// means the arena whenever it fits.
+	RamKeepGiB float64 `yaml:"ramKeepGiB"`
 }
 
 // Empty reports whether this model carries no Strata block.

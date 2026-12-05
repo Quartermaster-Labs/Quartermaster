@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -48,6 +49,12 @@ const (
 	// opens only after the engine reports ready, and a real load is 1-3 minutes
 	// of filling RAM, which a short global timeout would cut off.
 	strataHealthTimeoutSec = 600
+	// strataRamKeepGiB is the --ram-keep-gib QM asks for when the run config sets
+	// none. Strata's default (0) reads every expert into a pinned RAM arena when it
+	// fits at all, which left a 31 GB box under 1 GB free. 8 is what Strata's own
+	// setup recommends for a 32 GB host, and it is the engine's Windows floor for
+	// the partial copy anyway.
+	strataRamKeepGiB = 8
 )
 
 // StrataModel is one installed Strata model, read from its run config.
@@ -60,6 +67,8 @@ type StrataModel struct {
 	Display, Arch, Family string
 	// SizeBytes is the run config's custom_bytes, 0 when it carries none.
 	SizeBytes int64
+	// RamKeepGiB is the run config's own --ram-keep-gib, -1 when its args set none.
+	RamKeepGiB float64
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -140,15 +149,47 @@ func DiscoverStrataModels(dataDir string) []StrataModel {
 			continue
 		}
 		out = append(out, StrataModel{
-			Name:      strings.TrimSpace(rc.ModelName),
-			File:      f,
-			Display:   strings.TrimSpace(rc.DisplayName),
-			Arch:      strings.TrimSpace(rc.Arch),
-			Family:    strings.TrimSpace(rc.BaseFamily),
-			SizeBytes: rc.CustomBytes,
+			Name:       strings.TrimSpace(rc.ModelName),
+			File:       f,
+			Display:    strings.TrimSpace(rc.DisplayName),
+			Arch:       strings.TrimSpace(rc.Arch),
+			Family:     strings.TrimSpace(rc.BaseFamily),
+			SizeBytes:  rc.CustomBytes,
+			RamKeepGiB: strataArgFloat(rc.Args, "--ram-keep-gib"),
 		})
 	}
 	return out
+}
+
+// strataArgFloat reads a numeric `--flag v` / `--flag=v` from engine args, -1
+// when the flag is absent or its value is not a number.
+func strataArgFloat(args []string, flag string) float64 {
+	for i, a := range args {
+		v, ok := "", false
+		switch {
+		case a == flag && i+1 < len(args):
+			v, ok = args[i+1], true
+		case strings.HasPrefix(a, flag+"="):
+			v, ok = strings.TrimPrefix(a, flag+"="), true
+		}
+		if ok {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 {
+				return f
+			}
+			return -1
+		}
+	}
+	return -1
+}
+
+// strataRamKeep is the --ram-keep-gib a model launches with: the run config's
+// own value when it sets one (0 included, a deliberate "arena whenever it
+// fits"), else strataRamKeepGiB.
+func strataRamKeep(m StrataModel) float64 {
+	if m.RamKeepGiB >= 0 {
+		return m.RamKeepGiB
+	}
+	return strataRamKeepGiB
 }
 
 // strataEnv is the environment the Terminal needs. The launcher (strata.cmd)
@@ -270,6 +311,12 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	}
 	if s.StrataHipOrdinal != nil {
 		fmt.Fprintf(b, "      hipOrdinal: %d\n", *s.StrataHipOrdinal)
+	}
+	// Always written when non-zero, even when it repeats the run config's own
+	// value: the spawn-time RAM check reads it from here to know the engine will
+	// fit itself to the free RAM instead of demanding the whole arena.
+	if keep := strataRamKeep(m); keep > 0 {
+		fmt.Fprintf(b, "      ramKeepGiB: %s\n", strconv.FormatFloat(keep, 'f', -1, 64))
 	}
 	*emitted = append(*emitted, name)
 }

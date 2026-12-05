@@ -320,3 +320,36 @@ func TestStrataSpawnArgs_RefusesWhenRAMShort(t *testing.T) {
 		t.Errorf("spawn with no RAM reading refused: %v", err)
 	}
 }
+
+// With --ram-keep-gib the engine fits its expert copy to the free RAM, so the
+// guard asks only for the engine's own base plus the margin.
+func TestStrataSpawnArgs_RamKeepLowersTheFloor(t *testing.T) {
+	redirectStrataDir(t)
+	src := recordedStrataRunConfig(t)
+	s := audioCppTestServer(map[string]config.ModelConfig{
+		"strata-qwen4": {EstRamGB: 20.5, Strata: config.StrataConfig{Source: src, RamKeepGiB: 8}},
+	})
+	in := []string{"strata.cmd", "serve"}
+
+	pinAvailRAM(t, 16.3, true) // the measured figure that the full-arena check refused
+	out, err := s.strataSpawnArgs("strata-qwen4", in)
+	if err != nil {
+		t.Fatalf("spawn with 16.3 GB free and ramKeepGiB set refused: %v", err)
+	}
+	path, ok := flagValue(out, "--config")
+	if !ok {
+		t.Fatalf("no --config in %v", out)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := flagValue(engineArgs(t, decodeDerived(t, raw)), "--ram-keep-gib"); v != "8" {
+		t.Errorf("--ram-keep-gib = %q in the derived config", v)
+	}
+
+	pinAvailRAM(t, 9.0, true) // under 5.3 base + 4 margin
+	if _, err := s.strataSpawnArgs("strata-qwen4", in); err == nil || !strings.Contains(err.Error(), "not enough free RAM") {
+		t.Errorf("spawn with 9 GB free: err = %v, want a RAM refusal", err)
+	}
+}
