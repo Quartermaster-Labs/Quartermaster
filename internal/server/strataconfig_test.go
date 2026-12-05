@@ -387,3 +387,74 @@ func TestStrataSpawnArgs_RamKeepLowersTheFloor(t *testing.T) {
 		t.Errorf("spawn with 9 GB free: err = %v, want a RAM refusal", err)
 	}
 }
+
+// With an MTP head QM turns drafting on and sets its speculation defaults over
+// setup's no-head baseline (--spec 2); prefill replaces setup's chunk.
+func TestDeriveStrataConfig_MTPAndPrefill(t *testing.T) {
+	raw, err := os.ReadFile(recordedStrataRunConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", Prefill: "auto:32768", MTP: "D:/m/mtp-rt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := decodeDerived(t, out)
+	if string(doc["drafting"]) != `"mtp"` {
+		t.Errorf("drafting = %s, want mtp", doc["drafting"])
+	}
+	args := engineArgs(t, doc)
+	for flag, want := range map[string]string{"--prefill": "auto:32768", "--mtp": "D:/m/mtp-rt", "--spec": "3", "--spec-min-p": "0.5"} {
+		if v, _ := flagValue(args, flag); v != want {
+			t.Errorf("%s = %q, want %q in %v", flag, v, want, args)
+		}
+	}
+	if n := strings.Count(strings.Join(args, " "), "--spec "); n != 1 {
+		t.Errorf("--spec appears %d times: %v", n, args)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(doc["env"], &env); err != nil {
+		t.Fatal(err)
+	}
+	if env["STRATA_ARENA_RAM_WAIT_S"] != "0" {
+		t.Errorf("STRATA_ARENA_RAM_WAIT_S = %q, want 0", env["STRATA_ARENA_RAM_WAIT_S"])
+	}
+
+	// No head: drafting and the spec flags stay as setup wrote them.
+	out, err = deriveStrataConfig(raw, config.StrataConfig{Source: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc = decodeDerived(t, out)
+	before := decodeDerived(t, raw)
+	if string(doc["drafting"]) != string(before["drafting"]) {
+		t.Errorf("drafting changed without a head: %s -> %s", before["drafting"], doc["drafting"])
+	}
+	if v, _ := flagValue(engineArgs(t, doc), "--spec"); v != "2" {
+		t.Errorf("--spec = %q without a head, want setup's 2", v)
+	}
+}
+
+func TestStrataLiveReserveMiB(t *testing.T) {
+	cases := []struct {
+		name   string
+		floor  int
+		free   float64
+		ok     bool
+		budget float64
+		want   int
+	}{
+		// The measured box: 21 GB budget, ~21.5 GB free with the desktop up.
+		{"budget near free", 1152, 21.5, true, 21, 1152},
+		// A budget pinned under the free VRAM leaves the difference free.
+		{"pinned budget", 1152, 21.5, true, 16, 5632},
+		{"no reading", 1152, 0, false, 16, 1152},
+		{"no budget", 1152, 21.5, true, 0, 1152},
+		{"no floor leaves the run config alone", 0, 21.5, true, 16, 0},
+	}
+	for _, c := range cases {
+		if got := strataLiveReserveMiB(c.floor, c.free, c.ok, c.budget); got != c.want {
+			t.Errorf("%s: reserve = %d, want %d", c.name, got, c.want)
+		}
+	}
+}

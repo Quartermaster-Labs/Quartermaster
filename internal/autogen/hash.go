@@ -377,7 +377,10 @@ const hashCacheSuffix = ".modelhash"
 // v136: the files Strata's setup left in the models folder (its native trunk gguf,
 // and the staged copies of a model already listed) are no longer served as llama
 // models (strataleftovers.go).
-const genVersion = "v138"
+// v139: a Strata block carries prefill (auto:32768) and the MTP head folder when the
+// converter left one, and reserveMiB is a 1152 floor the spawn raises (it was card
+// total minus budget, which counted the desktop twice).
+const genVersion = "v139"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

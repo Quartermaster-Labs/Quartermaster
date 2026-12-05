@@ -1,6 +1,7 @@
 package autogen
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,6 +36,14 @@ func strataFixture(t *testing.T, models map[string]string) (dataDir, launcher st
 	if !strings.Contains(string(raw), recorded) {
 		t.Fatal("fixture no longer carries the recorded model_name")
 	}
+	const recordedSrc = `"custom_source": "D:\\LLM\\Models\\strata\\gguf-src"`
+	if !strings.Contains(string(raw), recordedSrc) {
+		t.Fatal("fixture no longer carries the recorded custom_source")
+	}
+	// custom_source points into the temp dir: the recorded D: folder exists on
+	// the dev box (with an MTP head), and a test must not read it.
+	src, _ := json.Marshal(filepath.Join(dataDir, "gguf-src"))
+	raw = []byte(strings.Replace(string(raw), recordedSrc, `"custom_source": `+string(src), 1))
 	for file, name := range models {
 		body := strings.Replace(string(raw), recorded, `"model_name": "`+name+`"`, 1)
 		if err := os.WriteFile(filepath.Join(dataDir, "install", file), []byte(body), 0o644); err != nil {
@@ -184,9 +193,18 @@ func TestGenerate_StrataModel(t *testing.T) {
 	if sc.Source != filepath.ToSlash(filepath.Join(dataDir, "install", "strata-demo.json")) {
 		t.Errorf("source = %q", sc.Source)
 	}
-	// 24 GB card minus the 20 GB budget = 4096 MiB left free.
-	if sc.ReserveMiB != 4096 || sc.MaxContext != 0 || sc.HipOrdinal == nil || *sc.HipOrdinal != 0 {
+	// The reserve is the floor only: the spawn raises it against the live free
+	// VRAM, never against the card total (which would count the desktop twice).
+	if sc.ReserveMiB != strataMinReserveMiB || sc.MaxContext != 0 || sc.HipOrdinal == nil || *sc.HipOrdinal != 0 {
 		t.Errorf("strata block = %+v", sc)
+	}
+	// The recorded run config sets --prefill 4096, so QM's chunk replaces it.
+	if sc.Prefill != strataPrefill {
+		t.Errorf("prefill = %q, want %q", sc.Prefill, strataPrefill)
+	}
+	// No mtp-rt folder beside the source: no MTP.
+	if sc.MTP != "" {
+		t.Errorf("mtp = %q with no head on disk", sc.MTP)
 	}
 	// The recorded run config sets no --ram-keep-gib, so QM asks for its own.
 	if sc.RamKeepGiB != strataRamKeepGiB {
@@ -233,20 +251,56 @@ func TestGenerate_StrataRamKeepFromRunConfig(t *testing.T) {
 	}
 }
 
-func TestStrataReserveMiB(t *testing.T) {
-	// The floor holds when the budget leaves the card almost whole.
+// The MTP head is used only when the converter left a complete one beside the
+// source, and --prefill is only set for an engine whose run config already
+// takes it.
+func TestGenerate_StrataMTPAndPrefill(t *testing.T) {
 	withCard(t, 24, true)
-	if got := strataReserveMiB(Settings{TargetVramGB: 23.5}, nil); got != strataMinReserveMiB {
-		t.Errorf("reserve = %d, want the %d floor", got, strataMinReserveMiB)
+	dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	head := filepath.Join(dataDir, "gguf-src", "mtp-rt")
+	if err := os.MkdirAll(head, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	// A per-model budget wins over the fleet one.
-	if got := strataReserveMiB(Settings{TargetVramGB: 23.5}, &Override{VramTargetGB: 16}); got != 8192 {
-		t.Errorf("reserve = %d, want 8192", got)
+	gen := func() config.StrataConfig {
+		t.Helper()
+		out, err := Generate(GenerateFile{Settings: strataSettings(t, launcher)}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Models["strata-demo"].Strata
 	}
-	// No card reading: the floor, never a guess.
-	withCard(t, 0, false)
-	if got := strataReserveMiB(Settings{TargetVramGB: 8}, nil); got != strataMinReserveMiB {
-		t.Errorf("no-GPU reserve = %d, want the floor", got)
+	// An empty folder is a partial conversion.
+	if sc := gen(); sc.MTP != "" {
+		t.Errorf("mtp = %q for a head with no %s", sc.MTP, strataMTPMarker)
+	}
+	if err := os.WriteFile(filepath.Join(head, strataMTPMarker), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if sc := gen(); sc.MTP != filepath.ToSlash(head) {
+		t.Errorf("mtp = %q, want %q", sc.MTP, filepath.ToSlash(head))
+	}
+
+	// A run config with no --prefill gets none.
+	file := filepath.Join(dataDir, "install", "strata-demo.json")
+	var rc map[string]any
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &rc); err != nil {
+		t.Fatal(err)
+	}
+	rc["args"] = []string{"--pack", "p"}
+	raw, _ = json.Marshal(rc)
+	if err := os.WriteFile(file, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if sc := gen(); sc.Prefill != "" {
+		t.Errorf("prefill = %q for a run config without --prefill", sc.Prefill)
 	}
 }
 

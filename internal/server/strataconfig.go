@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -49,6 +50,13 @@ func (s *Server) materializeSpawnArgs(modelID string, args []string) ([]string, 
 // availRAMGB reads the physical memory free right now. A variable so tests can
 // pin it.
 var availRAMGB = sysAvailRAMGB
+
+// strataMTPSpec and strataMTPMinP are the speculation settings used with an MTP
+// head: draft 3 tokens, keep a draft only above probability 0.5.
+const (
+	strataMTPSpec = "3"
+	strataMTPMinP = "0.5"
+)
 
 // strataRAMMarginGB is the free RAM a Strata load must leave behind.
 const strataRAMMarginGB = 4.0
@@ -111,13 +119,41 @@ func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error
 			return args, nil
 		}
 	}
-	path, err := writeStrataConfig(modelID, mc.Strata)
+	sc := mc.Strata
+	free, ok := s.freeVramGB()
+	sc.ReserveMiB = strataLiveReserveMiB(sc.ReserveMiB, free, ok, mc.EstVramGB)
+	path, err := writeStrataConfig(modelID, sc)
 	if err != nil {
 		// Refusing the spawn is the honest outcome: starting `strata serve` with
 		// no config only prints a usage error.
 		return nil, fmt.Errorf("strata: %w", err)
 	}
 	return append(append([]string{}, args...), "--config", path), nil
+}
+
+// strataLiveReserveMiB is the --vram-reserve-mib a Strata spawn gets. The engine
+// counts its reserve against the VRAM free when it loads (its log: "18.27 GiB
+// free, 1024 MiB reserved"), so the desktop and every other program are already
+// outside it. QM's budget for the model (budgetGB, its estVramGB) is the most it
+// may fill, so the reserve is whatever the card has free beyond that budget,
+// never under the floor autogen wrote.
+//
+// Card total minus budget, the earlier rule, counted the desktop twice: on a
+// 24 GB card with a 21 GB budget it reserved 3 GB on top of the 2-3 GB the
+// desktop already held, and the smaller expert cache cost 6% of prefill.
+//
+// The reading is taken after eviction, but the perf sample can still show an
+// evicted model's memory. That errs low (toward the floor), and a budget measured
+// from the free VRAM leaves a gap under a GiB anyway, so the floor is what an
+// unpinned budget gets in practice.
+func strataLiveReserveMiB(floorMiB int, freeGB float64, ok bool, budgetGB float64) int {
+	if !ok || budgetGB <= 0 || floorMiB <= 0 {
+		return floorMiB
+	}
+	if r := int(math.Ceil((freeGB - budgetGB) * 1024)); r > floorMiB {
+		return r
+	}
+	return floorMiB
 }
 
 // writeStrataConfig derives modelID's run config from its source and returns
@@ -193,15 +229,28 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		}
 	}
 	env["STRATA_ROUTE_TAIL_SKIP"] = "0"
+	// STRATA_ARENA_RAM_WAIT_S=0: when the expert arena does not fit, the engine
+	// waits (20 s by default) for RAM to come free before it falls back to reading
+	// experts from the files. QM checked the free RAM before the spawn and nothing
+	// else is about to release any, so the wait only lengthens every cold load
+	// (measured 37 s -> 16 s). It changes no output.
+	env["STRATA_ARENA_RAM_WAIT_S"] = "0"
 	if err := set("env", env); err != nil {
 		return nil, err
+	}
+	if sc.MTP != "" {
+		// Strata's default drafting ("off") strips --mtp from the args, so the
+		// head is only used with drafting set to "mtp".
+		if err := set("drafting", "mtp"); err != nil {
+			return nil, err
+		}
 	}
 	if sc.HipOrdinal != nil {
 		if err := set("hip_ordinal", *sc.HipOrdinal); err != nil {
 			return nil, err
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -216,6 +265,20 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		}
 		if sc.RamKeepGiB > 0 {
 			args = setEngineFlag(args, "--ram-keep-gib", strconv.FormatFloat(sc.RamKeepGiB, 'f', -1, 64))
+		}
+		if sc.Prefill != "" {
+			args = setEngineFlag(args, "--prefill", sc.Prefill)
+		}
+		if sc.MTP != "" {
+			// The MTP head drafts strataMTPSpec tokens per step. --spec is set, not
+			// defaulted: setup writes --spec 2, its baseline for running WITHOUT a
+			// head, and with the head 3 is the measured best (Qwen4 on a 7900 XTX:
+			// K3 at min-p 0.5 beat K2 and K4). The full model verifies every draft
+			// and min-p only filters which drafts are proposed, so these set the
+			// speed, not the answer.
+			args = setEngineFlag(args, "--mtp", sc.MTP)
+			args = setEngineFlag(args, "--spec", strataMTPSpec)
+			args = setEngineFlag(args, "--spec-min-p", strataMTPMinP)
 		}
 		if err := set("args", args); err != nil {
 			return nil, err

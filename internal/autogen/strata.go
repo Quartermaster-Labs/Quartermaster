@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,9 +41,24 @@ const (
 	// strataRamOverheadGB is added to a known model size: the engine's own
 	// buffers and the Python server beside the expert arena.
 	strataRamOverheadGB = 1.0
-	// strataMinReserveMiB is the least VRAM Strata is told to leave free, whatever
-	// the budget arithmetic says (the engine's compute buffers and the display).
-	strataMinReserveMiB = 2048
+	// strataMinReserveMiB is the least VRAM Strata is told to leave free. The
+	// engine counts it against the VRAM free at load, so the desktop is already
+	// outside it; the reserve only has to keep Windows from demoting GPU memory to
+	// system RAM, which the engine warns about under 1024 MiB free. 1024 itself
+	// left 997 MiB at the first request (allocations after the expert cache), so
+	// the floor carries 128 MiB of slack. Measured: reserve 1024 against 3012 gave
+	// +6% prefill (a larger expert cache), with no demotion. The spawn raises it
+	// when the model's budget is below the free VRAM (strataLiveReserveMiB).
+	strataMinReserveMiB = 1152
+	// strataPrefill is the --prefill QM sets: chunks of up to 32768 prompt tokens.
+	// Setup writes 4096; measured on Qwen4, a 24k prompt went 1917 -> 2883 t/s
+	// (fp16 KV) at 32768, and 65536 added nothing. Only replaces a --prefill the
+	// run config already carries, since only those engines are known to take it.
+	strataPrefill = "auto:32768"
+	// strataMTPDir is the folder Strata's converter leaves the MTP draft head in,
+	// under the run config's custom_source; strataMTPMarker is a file it always holds.
+	strataMTPDir    = "mtp-rt"
+	strataMTPMarker = "dense.bin"
 	// strataHealthTimeoutSec is the per-model readiness wait. The listen socket
 	// opens only after the engine reports ready, and a real load is 1-3 minutes
 	// of filling RAM, which a short global timeout would cut off.
@@ -73,6 +87,10 @@ type StrataModel struct {
 	// HasHipOrdinal whether setup recorded the card's HIP ordinal (stratahip.go).
 	Backend       string
 	HasHipOrdinal bool
+	// HasPrefill is whether the run config's args set --prefill.
+	HasPrefill bool
+	// MTP is the model's MTP head folder (<custom_source>/mtp-rt), "" when none.
+	MTP string
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -166,6 +184,8 @@ func DiscoverStrataModels(dataDir string) []StrataModel {
 			Backend:    strings.ToLower(strings.TrimSpace(rc.Backend)),
 			// Strata treats an empty string as unset too (serve/server.py hip_visible).
 			HasHipOrdinal: rc.HipOrdinal != nil && strings.TrimSpace(fmt.Sprint(rc.HipOrdinal)) != "",
+			HasPrefill:    strataHasFlag(rc.Args, "--prefill"),
+			MTP:           strataMTPHead(rc.CustomSource),
 		})
 	}
 	return out
@@ -214,18 +234,29 @@ func strataEnv(dataDir string) []string {
 	}
 }
 
-// strataReserveMiB is the VRAM Strata must leave free: what the card has beyond
-// QM's budget for this model, never under strataMinReserveMiB. Strata sizes its
-// own GPU use inside whatever it is not told to leave.
-func strataReserveMiB(s Settings, ov *Override) int {
-	reserve := strataMinReserveMiB
-	budget := vllmBudgetGB(s, ov)
-	if total, ok := cachedTotalVramGB(); ok && budget > 0 && total > budget {
-		if r := int(math.Ceil((total - budget) * 1024)); r > reserve {
-			reserve = r
+// strataHasFlag reports whether an engine argv sets flag (`--flag v` or `--flag=v`).
+func strataHasFlag(args []string, flag string) bool {
+	for _, a := range args {
+		if a == flag || strings.HasPrefix(a, flag+"=") {
+			return true
 		}
 	}
-	return reserve
+	return false
+}
+
+// strataMTPHead returns the MTP head folder a custom model's converter left
+// beside its source files, or "" when there is none. A folder without the dense
+// part of the head is a partial conversion and is not used.
+func strataMTPHead(customSource string) string {
+	src := strings.TrimSpace(customSource)
+	if src == "" {
+		return ""
+	}
+	dir := filepath.Join(src, strataMTPDir)
+	if fi, err := os.Stat(filepath.Join(dir, strataMTPMarker)); err != nil || fi.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 // strataEstRamGB is the host RAM charged to a Strata model.
@@ -286,7 +317,6 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	seen[name] = true
 
 	budget := vllmBudgetGB(s, ov)
-	reserve := strataReserveMiB(s, ov)
 	ctx := 0
 	if ov != nil && ov.Ctx > 0 {
 		ctx = ov.Ctx
@@ -316,7 +346,8 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	writeDisplayName(b, s, name)
 	b.WriteString("    strata:\n")
 	fmt.Fprintf(b, "      source: %q\n", filepath.ToSlash(m.File))
-	fmt.Fprintf(b, "      reserveMiB: %d\n", reserve)
+	// The floor only: the spawn raises it to the free VRAM beyond estVramGB.
+	fmt.Fprintf(b, "      reserveMiB: %d\n", strataMinReserveMiB)
 	if ctx > 0 {
 		fmt.Fprintf(b, "      maxContext: %d\n", ctx)
 	}
@@ -328,6 +359,12 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	// fit itself to the free RAM instead of demanding the whole arena.
 	if keep := strataRamKeep(m); keep > 0 {
 		fmt.Fprintf(b, "      ramKeepGiB: %s\n", strconv.FormatFloat(keep, 'f', -1, 64))
+	}
+	if m.HasPrefill {
+		fmt.Fprintf(b, "      prefill: %q\n", strataPrefill)
+	}
+	if m.MTP != "" {
+		fmt.Fprintf(b, "      mtp: %q\n", filepath.ToSlash(m.MTP))
 	}
 	*emitted = append(*emitted, name)
 }

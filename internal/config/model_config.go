@@ -282,6 +282,13 @@ type StrataConfig struct {
 	// reads the rest from the model files. 0 leaves the run config alone, which
 	// means the arena whenever it fits.
 	RamKeepGiB float64 `yaml:"ramKeepGiB"`
+	// Prefill sets --prefill in the engine args (the prompt chunk, e.g.
+	// "auto:32768"). Empty leaves the run config's own value alone.
+	Prefill string `yaml:"prefill"`
+	// MTP is the folder of the model's MTP draft head. When set, the derived run
+	// config turns drafting to "mtp" and passes --mtp with QM's speculation
+	// defaults. Empty leaves the run config's drafting alone.
+	MTP string `yaml:"mtp"`
 }
 
 // Empty reports whether this model carries no Strata block.
