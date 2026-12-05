@@ -135,9 +135,12 @@ checkEndpoint: /health
 healthCheckTimeout: 600     # a real load is 1-3 minutes of RAM fill
 strata:                     # typed block, see config.StrataConfig
   source: <install\strata-X.json>
-  reserveMiB: <card total - budget, never under 2048>
+  reserveMiB: 1152            # a floor; the spawn raises it (see below)
   maxContext: <Override.Ctx, when pinned>
   hipOrdinal: <Settings.StrataHipOrdinal, only when set>
+  ramKeepGiB: <run config's own --ram-keep-gib, else 8>
+  prefill: "auto:32768"       # only when the run config's args already set --prefill
+  mtp: <custom_source>/mtp-rt # only when that folder holds dense.bin
 ```
 
 Per-model overrides match on the run config path (`*/strata-X.json`); `skip`, `ctx`, `customArgs` and
@@ -165,7 +168,23 @@ without a `strata:` block, or an argv with a hand-written `--config`, passes thr
   gfx1200/1201); serve only defaults it to 0 when unset, so a run config saying 7 would win. Owner
   rule: QM serves the model's own answer, never a speed trade that changes it. Same rule for any
   future engine with similar switches (e.g. Basalt's answer room);
-- `--vram-reserve-mib` (and `--max-context` when the model pins a ctx) set inside `args`;
+- `env.STRATA_ARENA_RAM_WAIT_S="0"`: the engine otherwise waits 20 s for RAM to free before falling
+  back to reading experts from the files; QM already checked the RAM, so it only slowed cold loads
+  (37 s -> 16 s). No output change;
+- `--vram-reserve-mib` (and `--max-context` when the model pins a ctx) set inside `args`. The engine
+  counts the reserve against the VRAM **free at load** (log: "18.27 GiB free, 1024 MiB reserved"), so
+  the desktop is already outside it. The spawn sets it to `max(reserveMiB, free - estVramGB)`
+  (`strataLiveReserveMiB`, free = the live perf reading after eviction). The old autogen rule (card
+  total - budget) counted the desktop twice: 3012 MiB on the 24 GB card, and 1024 gave +6% prefill
+  (bigger expert cache). The floor 1152 = the engine's 1024 MiB demotion warning plus slack (reserve
+  1024 left 997 MiB free at the first request);
+- `--prefill auto:32768` replacing setup's 4096 (Qwen4 pp24k 1917 -> 2883 t/s fp16 KV, 3235 int8;
+  65536 adds nothing);
+- with an MTP head: `drafting="mtp"` (setup's default "off" strips `--mtp`), `--mtp <dir>`,
+  `--spec 3` (replacing setup's no-head baseline 2) and `--spec-min-p 0.5`. K3/p0.5 was the measured
+  best (cap61 tg 105-120, hept 127-139 vs 86 with no head). Speculation is verified: no output change;
+- `--kv` is left as setup wrote it (`int8`). Owner's pick on 2026-12-05: int8 is ~10% faster prefill,
+  fp16 ~10-15% faster decode, and prefill matters more;
 - `hip_ordinal` set only when `Settings.StrataHipOrdinal` is given (QM does not derive it: the
   mapping from a QM device to a HIP ordinal is unverified, so the run config's own value stands);
 - the source file and all other keys untouched, and the user's own file is never edited.
