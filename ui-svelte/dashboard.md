@@ -399,10 +399,15 @@ in the `.svelte`.
 no variants and no llama knobs, and the backend picker is hidden: the engine IS the model's run
 config, and autogen refuses a llama pin on it. The knobs are window, target VRAM, KV type, draft
 tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to keep
-free, plus serve-line extra args, env, unlisted and skip. Each Auto label reads `config.strata`, the
+free, plus env, unlisted and skip, and the same two launch-args panes llama gets
+(`LaunchArgsPanes` with `strata`). Each Auto label reads `config.strata`, the
 value QM launches with today. The draft-token Auto follows the MTP toggle, because the MTP default
 (3) replaces the run config's own `--spec`. The estimate sends only the Strata params. The preview
-is a plain `{cmd}` (`PreviewLayers.cmd`), so `cmdLayers` stays null. The sticky header swaps
+returns tokens tagged `generated` / `custom` / `runconfig` (an engine flag the run config already
+had, drawn grey), with a `section` heading on the first engine token, but no `issues` and no
+`ownedKnobs`: there is no Strata flag table, and the custom text goes on the `strata serve` line,
+where it replaces nothing. The `strata` prop rewords the toggle hint, placeholder and footer to say
+so; `customArgsOff` works as for llama. The sticky header swaps
 GPU/MoE for **Slots** (expert cache slots) and **KV** type, and an unprofiled model says why its bar
 is one block and that its first load will measure one. A profiled model instead names the profile's
 source (`config.strata.fit`: fitted from N loads of engine X, or built-in) and the last load's

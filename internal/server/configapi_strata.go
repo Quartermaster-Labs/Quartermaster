@@ -73,13 +73,36 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 	return resp
 }
 
+// strataCmdToken is one token of a Strata preview. Source is "generated" (QM
+// wrote it: the serve line, or an engine flag the spawn sets), "custom" (the
+// form's extra serve args) or "runconfig" (an engine flag the run config already
+// carried, passed through untouched). Section starts a new block in the pane.
+type strataCmdToken struct {
+	Text    string `json:"text"`
+	Source  string `json:"source"`
+	Knob    string `json:"knob,omitempty"`
+	Section string `json:"section,omitempty"`
+}
+
+// strataPreview is the Strata shape of the launch-args panes' preview: the
+// same fields the llama composer returns, minus the flag check (Strata has no
+// flag table) and ownership (custom text cannot replace anything: it lands on
+// the serve line, and the engine's flags come from the knobs).
+type strataPreview struct {
+	Cmd       string           `json:"cmd"`
+	Effective string           `json:"effective"`
+	Generated string           `json:"generated"`
+	Custom    string           `json:"custom,omitempty"`
+	Tokens    []strataCmdToken `json:"tokens"`
+}
+
 // strataCmdPreview renders what a candidate override launches: the serve
 // command and the engine args of the run config the spawn would derive. The
 // reserve shown is the floor; the spawn raises it to the free VRAM beyond the
 // budget, which is only known then.
 func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc config.ModelConfig, body overrideDTO) {
 	var ov autogen.Override
-	applyOverrideDTO(&ov, body)
+	applyStrataOverrideDTO(&ov, body)
 	if err := autogen.StrataKnobErr(ov); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
@@ -96,12 +119,68 @@ func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc con
 		shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var doc struct {
+	writeJSON(w, strataPreviewOf(mc.Cmd, ov.CustomArgsText(), raw, derived))
+}
+
+// strataPreviewOf lays out the preview. The serve line is the saved command's
+// generated part (everything through `--port <n>`, which strataCmdLines always
+// ends on) followed by the FORM's custom text, so the pane follows the typing
+// rather than the last save.
+func strataPreviewOf(savedCmd, custom string, source, derived []byte) strataPreview {
+	fields := strings.Fields(savedCmd)
+	gen := fields
+	for i, f := range fields {
+		if f == "--port" && i+1 < len(fields) {
+			gen = fields[:i+2]
+			break
+		}
+	}
+	var toks []strataCmdToken
+	for _, f := range gen {
+		toks = append(toks, strataCmdToken{Text: f, Source: "generated"})
+	}
+	custom = strings.TrimSpace(custom)
+	for _, f := range strings.Fields(custom) {
+		toks = append(toks, strataCmdToken{Text: f, Source: "custom"})
+	}
+	toks = append(toks, strataCmdToken{Text: "--config <derived run config>", Source: "generated"})
+
+	var src, der struct {
 		Args []string `json:"args"`
 	}
-	_ = json.Unmarshal(derived, &doc)
-	cmd := strings.TrimSpace(mc.Cmd) + "\n--config <derived run config>\n\n# engine args in the derived run config\n" + strings.Join(engineArgLines(doc.Args), "\n")
-	writeJSON(w, map[string]string{"cmd": cmd})
+	_ = json.Unmarshal(source, &src)
+	_ = json.Unmarshal(derived, &der)
+	own := map[string]bool{}
+	for _, l := range engineArgLines(src.Args) {
+		own[l] = true
+	}
+	lines := engineArgLines(der.Args)
+	for i, l := range lines {
+		t := strataCmdToken{Text: l, Source: "runconfig"}
+		if !own[l] {
+			t.Source = "generated"
+			t.Knob = strings.Fields(l)[0]
+		}
+		if i == 0 {
+			t.Section = "engine args, in the derived run config"
+		}
+		toks = append(toks, t)
+	}
+
+	serve := strings.Join(gen, " ")
+	effective := serve
+	if custom != "" {
+		effective += " " + custom
+	}
+	effective += " --config <derived run config>"
+	engine := "\n\n# engine args in the derived run config\n" + strings.Join(lines, "\n")
+	return strataPreview{
+		Cmd:       effective + engine,
+		Effective: effective + engine,
+		Generated: serve + " --config <derived run config>" + engine,
+		Custom:    custom,
+		Tokens:    toks,
+	}
 }
 
 // engineArgLines puts each `--flag value` pair of an engine argv on one line.

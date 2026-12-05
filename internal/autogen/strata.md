@@ -361,8 +361,11 @@ post-extract exec step in `internal/backends`, which is a package-level change r
   `--ple-gguf` point into it, and `--native`/`--native-dense-gguf` name the trunk setup writes there, so
   the engine reads it at every start. It lives as long as the installed model.
 - **UI knobs**: BUILT as typed fields rather than a flag table (see "Editor knobs and the VRAM
-  split"). The serve line's "Extra serve args" box is the only free text. It goes on the serve command line,
-  never into the derived run config.
+  split"). The "Custom launch arguments" pane (the llama component) is the only free text. It goes on the
+  serve command line, never into the derived run config, and owns no knob: the save and preview use
+  `applyStrataOverrideDTO`, which skips llama's flag-table ownership (otherwise `-c` typed there
+  cleared the context knob). Engine flags are reached through the knobs; letting the text reach the
+  engine would also bypass the forced-off answer room and tail skip.
 - **Dashboard stats**: Strata `/metrics` (draft acceptance, expert cache hit rate) shown next to the
   llama metrics; nothing to scrape until the live shape is recorded.
 

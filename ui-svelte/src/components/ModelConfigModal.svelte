@@ -655,13 +655,8 @@
     cmdTimer = setTimeout(async () => {
       try {
         const layers = await previewCmd(modelId!, ov);
-        // A Strata model's preview is a plain {cmd}: the serve command plus the
-        // engine args of the derived run config, with no flag table behind it.
-        if (strataMode) {
-          cmdLayers = null;
-          cmdDraft = layers.cmd ?? "";
-          return;
-        }
+        // A Strata preview carries tokens tagged by source but no flag check
+        // (no flag table) and no ownership: see LaunchArgsPanes' strata prop.
         cmdLayers = layers;
         cmdDraft = layers.effective;
       } catch {
@@ -2808,13 +2803,6 @@
             <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
           </label>
 
-          <label class="flex flex-col gap-1 text-sm col-span-2">
-            <span class="text-txtsecondary flex items-center gap-1">
-              Extra serve args
-              {@render hint("Appended verbatim to the strata serve command. Engine flags belong in the knobs above: they go into the derived run config, not this line.")}
-            </span>
-            <input type="text" bind:value={customArgs} class="cfg-input font-mono" spellcheck="false" />
-          </label>
           <div class="col-span-2"><LaunchEnvPane bind:env /></div>
           <label class="flex items-center gap-2 text-sm">
             <Toggle size="sm" bind:checked={unlisted} />
@@ -2832,13 +2820,8 @@
           </label>
         </div>
 
-        <details class="group">
-          <summary class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain">
-            Launch parameters {config.hasOverride ? "(custom)" : "(autogen default)"}
-          </summary>
-          <textarea value={cmdDraft} readonly spellcheck="false" rows="10" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
-          <p class="text-xs text-txtsecondary mt-1 font-mono break-all">{config.gguf}</p>
-        </details>
+        <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} strata />
+        <p class="text-xs text-txtsecondary font-mono break-all">{config.gguf}</p>
         {:else}
         <!-- Entry selector: Default is a pinned, non-deletable entry; variants
              follow. Editing one shows its fields below - everything a variant

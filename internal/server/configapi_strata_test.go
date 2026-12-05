@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 )
 
@@ -49,5 +50,59 @@ func TestEngineArgLines(t *testing.T) {
 	want := []string{"--kv int8", "--no-warmup", "--spec 3", "--quiet"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The preview tags each token: the serve line and every engine flag QM set are
+// "generated", the form's text "custom", and a flag the run config already had
+// "runconfig". The saved custom text is replaced by the form's, so the pane
+// follows the typing.
+func TestStrataPreviewOf_Provenance(t *testing.T) {
+	saved := "E:/strata/strata.exe serve --host 127.0.0.1 --port 5800 --old-saved-flag"
+	src := []byte(`{"args":["--kv","fp16","--no-warmup","--prefill","4096"]}`)
+	der := []byte(`{"args":["--kv","fp16","--no-warmup","--prefill","auto:32768","--vram-reserve-mib","1152"]}`)
+	p := strataPreviewOf(saved, " --log-level debug ", src, der)
+
+	var got []string
+	for _, tk := range p.Tokens {
+		got = append(got, tk.Source+":"+tk.Text)
+	}
+	want := []string{
+		"generated:E:/strata/strata.exe", "generated:serve", "generated:--host", "generated:127.0.0.1",
+		"generated:--port", "generated:5800",
+		"custom:--log-level", "custom:debug",
+		"generated:--config <derived run config>",
+		"runconfig:--kv fp16", "runconfig:--no-warmup",
+		"generated:--prefill auto:32768", "generated:--vram-reserve-mib 1152",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("tokens:\n got %q\nwant %q", got, want)
+	}
+	if p.Tokens[9].Section == "" || p.Tokens[10].Section != "" {
+		t.Errorf("the section heading belongs on the first engine token only")
+	}
+	if p.Tokens[11].Knob != "--prefill" {
+		t.Errorf("knob = %q, want --prefill", p.Tokens[11].Knob)
+	}
+	if strings.Contains(p.Effective, "--old-saved-flag") || !strings.Contains(p.Effective, "--log-level debug") {
+		t.Errorf("effective must carry the form's text, not the saved one: %q", p.Effective)
+	}
+	if p.Custom != "--log-level debug" || strings.Contains(p.Generated, "--log-level") {
+		t.Errorf("custom %q / generated %q", p.Custom, p.Generated)
+	}
+}
+
+// Strata's custom text lands on the serve line and owns no knob, so a flag
+// llama's table knows (-c) must not clear the context the editor set.
+func TestApplyStrataOverrideDTO_CustomTextOwnsNothing(t *testing.T) {
+	body := overrideDTO{Ctx: 131072, CustomArgs: "-c 4096"}
+	var strata, llama autogen.Override
+	applyStrataOverrideDTO(&strata, body)
+	applyOverrideDTO(&llama, body)
+	if strata.Ctx != 131072 || strata.CustomArgs != "-c 4096" {
+		t.Errorf("strata: ctx %d, custom %q", strata.Ctx, strata.CustomArgs)
+	}
+	if llama.Ctx != 0 {
+		t.Errorf("llama: -c must still own ctx, got %d", llama.Ctx)
 	}
 }

@@ -520,9 +520,28 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 }
 
 // applyOverrideDTO copies the editor's curated fields (and variants) from the
-// JSON body onto an Override, leaving Match untouched. Shared by the override PUT
-// and the command-preview endpoint.
+// JSON body onto an Override, leaving Match untouched, then lets the custom text
+// own the knobs it sets. Shared by the override PUT and the command-preview
+// endpoint.
 func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
+	applyOverrideFields(ov, body)
+	// A custom flag owns its knob: zero the structured field it shadows, in the
+	// one place every save and preview goes through. Dropping the generated flag
+	// at emit time is not enough, since the stale pin would resurface the moment
+	// the user deletes the flag from the text (issue #38's mmap reset).
+	autogen.ClearOwnedFieldsFromText(ov)
+}
+
+// applyStrataOverrideDTO is applyOverrideDTO for a Strata model, minus the
+// ownership step. Strata's custom text is appended to `strata serve` and
+// replaces nothing (the engine's flags come from the knobs, written into the
+// derived run config), so reading it against llama's flag table would let a
+// serve flag such as -c silently clear the context knob.
+func applyStrataOverrideDTO(ov *autogen.Override, body overrideDTO) {
+	applyOverrideFields(ov, body)
+}
+
+func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.Backend = strings.TrimSpace(body.Backend)
 	ov.VllmGpuUtil = body.VllmGpuUtil
 	ov.VllmTensorParallel = body.VllmTensorParallel
@@ -647,11 +666,6 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	// the config file. The variants above are deliberately left alone - on a
 	// variant the sentinel is meaningful, not redundant.
 	autogen.NormalizeNone(ov)
-	// A custom flag owns its knob: zero the structured field it shadows, in the
-	// one place every save and preview goes through. Dropping the generated flag
-	// at emit time is not enough, since the stale pin would resurface the moment
-	// the user deletes the flag from the text (issue #38's mmap reset).
-	autogen.ClearOwnedFieldsFromText(ov)
 }
 
 // applyVariantPatch layers only the NON-ZERO fields of a variantDTO patch onto

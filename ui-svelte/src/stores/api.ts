@@ -1038,9 +1038,12 @@ export interface EstimateParams {
 // a custom flag replaced; they are reported so the pane can strike them through.
 export interface CmdToken {
   text: string;
-  source: "generated" | "custom";
+  /** "runconfig" is Strata only: an engine flag its run config already had. */
+  source: "generated" | "custom" | "runconfig";
   knob?: string;
   suppressed?: boolean;
+  /** Strata only: this token starts a new block, headed with this text. */
+  section?: string;
 }
 
 // One complaint from the launch-argument flag check. "unknown" means neither
@@ -1058,7 +1061,7 @@ export interface CmdIssue {
 export interface PreviewLayers {
   /** The effective command (also returned as `cmd`). */
   effective: string;
-  /** The command. A Strata model's preview returns only this. */
+  /** The command as plain text (Strata's preview also sets this). */
   cmd?: string;
   /** The command as the generator emitted it, no custom text. */
   generated: string;

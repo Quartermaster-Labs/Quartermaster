@@ -385,7 +385,7 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 // handleAPIModelOverridePut upserts the curated override fields, preserving any
 // existing named variants, then regenerates + reloads.
 func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Request) {
-	_, gguf, _, ok := s.resolveModelOverrideKey(w, r)
+	realID, gguf, _, ok := s.resolveModelOverrideKey(w, r)
 	if !ok {
 		return
 	}
@@ -422,7 +422,11 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ov.Match = gguf
-	applyOverrideDTO(&ov, body)
+	if mc, ok := s.config().Models[realID]; ok && !mc.Strata.Empty() {
+		applyStrataOverrideDTO(&ov, body)
+	} else {
+		applyOverrideDTO(&ov, body)
+	}
 	if err := autogen.StrataKnobErr(ov); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
