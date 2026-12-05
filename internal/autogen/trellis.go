@@ -251,7 +251,7 @@ func emitTrellisModel(b *strings.Builder, s Settings, row GgufRow, ov *Override,
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
-	writeSingleDeviceEnv(b, s, trellisExe(s, ov))
+	writeSingleDeviceEnv(b, s, trellisExe(s, ov), ov)
 	writeEstVram(b, trellisEstVramGB)
 	// /health, not /ready: the process being up is what the spawn wait needs. A
 	// package that is still downloading answers /health but 503s on /generate

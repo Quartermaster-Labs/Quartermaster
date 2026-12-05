@@ -36,15 +36,17 @@ type variantDTO struct {
 	// SlotCache: nil => inherit the model-wide flag, true/false => explicit.
 	SlotCache *bool `json:"slotCache"`
 	// Engine knobs (variant carries the full launch shape; zero/empty => inherit).
-	KvInRam          bool   `json:"kvInRam"`
-	CpuOffload       int    `json:"cpuOffload"`
-	FlashAttn        string `json:"flashAttn"`
-	Mmap             string `json:"mmap"`
-	Mlock            bool   `json:"mlock"`
-	Threads          int    `json:"threads"`
-	Parallel         int    `json:"parallel"`
-	CustomArgs       string `json:"customArgs"`
-	ExtraArgs        string `json:"extraArgs"`
+	KvInRam    bool   `json:"kvInRam"`
+	CpuOffload int    `json:"cpuOffload"`
+	FlashAttn  string `json:"flashAttn"`
+	Mmap       string `json:"mmap"`
+	Mlock      bool   `json:"mlock"`
+	Threads    int    `json:"threads"`
+	Parallel   int    `json:"parallel"`
+	CustomArgs string `json:"customArgs"`
+	ExtraArgs  string `json:"extraArgs"`
+	// Env is NAME=VALUE lines layered on top of the model's ("none" drops them).
+	Env              string `json:"env"`
 	ChatTemplateFile string `json:"chatTemplateFile"`
 	// MmprojFile pins the projector path; empty inherits the model-wide value,
 	// autogen.NoneSentinel falls back to discovery. See autogen.Override.
@@ -150,9 +152,12 @@ type overrideDTO struct {
 	Ub              int    `json:"ub"`
 	// CustomArgs is the user's verbatim launch-argument text; CustomArgsOff keeps
 	// it in the sidecar without applying it (the editor's enable toggle).
-	CustomArgs       string `json:"customArgs"`
-	CustomArgsOff    bool   `json:"customArgsOff"`
-	ExtraArgs        string `json:"extraArgs"`
+	CustomArgs    string `json:"customArgs"`
+	CustomArgsOff bool   `json:"customArgsOff"`
+	ExtraArgs     string `json:"extraArgs"`
+	// Env is the model's launch environment, NAME=VALUE per line, merged over
+	// the backend row's (see autogen/env.go).
+	Env              string `json:"env"`
 	ChatTemplateFile string `json:"chatTemplateFile"`
 	MmprojFile       string `json:"mmprojFile"`
 	// Loras are the LoRA adapters bound into this model at spawn, one
@@ -338,7 +343,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
-		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs,
+		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
 		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
@@ -411,6 +416,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		CustomArgs:       o.CustomArgs,
 		CustomArgsOff:    o.CustomArgsOff,
 		ExtraArgs:        o.ExtraArgs,
+		Env:              o.Env,
 		ChatTemplateFile: o.ChatTemplateFile,
 		MmprojFile:       o.MmprojFile,
 		Loras:            toLoraRefDTOs(o.Loras),
@@ -455,7 +461,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
-		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs,
+		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
 		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
@@ -511,6 +517,7 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	ov.CustomArgs = body.CustomArgs
 	ov.CustomArgsOff = body.CustomArgsOff
 	ov.ExtraArgs = strings.TrimSpace(body.ExtraArgs)
+	ov.Env = body.Env
 	ov.ChatTemplateFile = strings.TrimSpace(body.ChatTemplateFile)
 	ov.MmprojFile = strings.TrimSpace(body.MmprojFile)
 	ov.Loras = toLoraRefs(body.Loras)
@@ -672,6 +679,9 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if strings.TrimSpace(p.ExtraArgs) != "" {
 		ov.ExtraArgs = strings.TrimSpace(p.ExtraArgs)
+	}
+	if strings.TrimSpace(p.Env) != "" {
+		ov.Env = p.Env
 	}
 	if strings.TrimSpace(p.ChatTemplateFile) != "" {
 		ov.ChatTemplateFile = strings.TrimSpace(p.ChatTemplateFile)

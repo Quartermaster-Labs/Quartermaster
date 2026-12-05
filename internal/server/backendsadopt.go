@@ -77,7 +77,7 @@ func AdoptInstalledBackends(genPath string, mgr *backends.Manager, logf func(str
 		}
 		if i >= 0 {
 			// Keep the id: per-model overrides reference it by name.
-			row.ID, row.Default = list[i].ID, list[i].Default
+			row.ID, row.Default, row.Env = list[i].ID, list[i].Default, list[i].Env
 			list[i] = row
 		} else {
 			// Same rule as an interactive install: the first backend of a class

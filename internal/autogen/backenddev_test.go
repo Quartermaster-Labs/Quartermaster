@@ -485,7 +485,7 @@ func TestAutogen_SingleGpu_EmitsNothingNew(t *testing.T) {
 		t.Fatalf("single-GPU DeviceFlagFor = %q,%v, want no flags", devs, order)
 	}
 	var b strings.Builder
-	writeSingleDeviceEnv(&b, Settings{Gpus: one}, filepath.Join(t.TempDir(), "nope"))
+	writeSingleDeviceEnv(&b, Settings{Gpus: one}, filepath.Join(t.TempDir(), "nope"), nil)
 	if b.String() != "" {
 		t.Fatalf("single-GPU writeSingleDeviceEnv emitted %q, want nothing", b.String())
 	}
@@ -505,7 +505,7 @@ func TestAutogen_SingleGpu_PinsWhenBackendSeesMore(t *testing.T) {
 
 	one := GpuSet{{Index: 0, Name: "AMD Radeon RX 7900 XTX", TotalGB: 23.95, FreeGB: 23}}
 	var b strings.Builder
-	writeSingleDeviceEnv(&b, Settings{Gpus: one}, exe)
+	writeSingleDeviceEnv(&b, Settings{Gpus: one}, exe, nil)
 
 	got := b.String()
 	if !strings.Contains(got, "HIP_VISIBLE_DEVICES=0") {

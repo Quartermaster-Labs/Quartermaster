@@ -61,6 +61,7 @@ func mergeInheritStrings(eff *Override, v *VariantSpec) {
 	eff.MmprojFile = inheritStr(v.MmprojFile, eff.MmprojFile)
 	eff.CustomArgs = inheritStr(v.CustomArgs, eff.CustomArgs)
 	eff.ExtraArgs = inheritStr(v.ExtraArgs, eff.ExtraArgs)
+	eff.Env = inheritEnv(v.Env, eff.Env)
 	eff.TensorSplit = inheritStr(v.TensorSplit, eff.TensorSplit)
 	eff.OverrideTensor = inheritStr(v.OverrideTensor, eff.OverrideTensor)
 	eff.KvKDraft = inheritStr(v.KvKDraft, eff.KvKDraft)
@@ -80,6 +81,7 @@ func mergeInheritImageStrings(o *Override, v *VariantSpec) {
 	o.AudioVaePath = inheritStr(v.AudioVaePath, o.AudioVaePath)
 	o.LlmVisionPath = inheritStr(v.LlmVisionPath, o.LlmVisionPath)
 	o.LoraDir = inheritStr(v.LoraDir, o.LoraDir)
+	o.Env = inheritEnv(v.Env, o.Env)
 }
 
 // NormalizeNone clears a sentinel written at MODEL level on every knob
@@ -99,6 +101,7 @@ func NormalizeNone(o *Override) {
 	o.MmprojFile = clearNone(o.MmprojFile)
 	o.CustomArgs = clearNone(o.CustomArgs)
 	o.ExtraArgs = clearNone(o.ExtraArgs)
+	o.Env = clearNone(o.Env)
 	o.TensorSplit = clearNone(o.TensorSplit)
 	o.OverrideTensor = clearNone(o.OverrideTensor)
 	o.KvKDraft = clearNone(o.KvKDraft)

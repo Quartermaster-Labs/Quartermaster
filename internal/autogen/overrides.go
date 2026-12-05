@@ -316,7 +316,9 @@ type ExtraImageModel struct {
 	CustomArgs    string `yaml:"customArgs"`
 	CustomArgsOff bool   `yaml:"customArgsOff"`
 	ExtraArgs     string `yaml:"extraArgs"`
-	Unlisted      bool   `yaml:"unlisted"`
+	// Env mirrors Override.Env.
+	Env      string `yaml:"env,omitempty"`
+	Unlisted bool   `yaml:"unlisted"`
 	// Backend is the registry entry id this extra image model launches with,
 	// carried over from its Override. Empty => auto-pick the class default.
 	Backend string `yaml:"backend"`
@@ -889,6 +891,9 @@ type Override struct {
 	// editor's enable toggle is reversible without retyping. Also suppresses
 	// ExtraArgs while set.
 	CustomArgsOff bool `yaml:"customArgsOff"`
+	// Env is extra launch environment, one NAME=VALUE per line, layered over the
+	// backend row's env and autogen's own device pins (env.go). Empty => none.
+	Env string `yaml:"env,omitempty"`
 	// ExtraArgs is the LEGACY free-form bucket written by the old two-way
 	// launch-parameters box ("anything the parser could not map"). It is still
 	// applied when CustomArgs is empty, so sidecars keep working without a
@@ -1128,6 +1133,9 @@ type VariantSpec struct {
 	Parallel   int    `yaml:"parallel"`
 	CustomArgs string `yaml:"customArgs"`
 	ExtraArgs  string `yaml:"extraArgs"`
+	// Env is layered ON TOP of the model's env (inheritEnv): empty inherits it,
+	// "none" drops it, anything else adds to / replaces it by variable name.
+	Env string `yaml:"env,omitempty"`
 	// ChatTemplateFile mirrors Override; empty => inherit the model-wide value.
 	ChatTemplateFile string `yaml:"chatTemplateFile"`
 	// MmprojFile mirrors Override; empty => inherit the model-wide value, "none"

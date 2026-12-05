@@ -326,6 +326,9 @@ export interface ModelVariant {
   /** Verbatim launch-argument text for this variant. "" => inherit the model's,
    *  "none" => run the variant with none. */
   customArgs?: string;
+  /** NAME=VALUE lines. "" => inherit the model's; other lines are layered
+   *  on top of it; "none" => run the variant without the model's. */
+  env?: string;
   chatTemplateFile?: string; // .jinja path; "" => inherit model-wide
   // Only read on the reserved "vision" variant: the projector gguf this twin
   // loads. "" => inherit the model-wide mmprojFile; "none" => back to discovery.
@@ -463,6 +466,8 @@ export interface ModelOverride {
   customArgs?: string;
   /** Keep customArgs stored but unapplied (the editor's enable toggle). */
   customArgsOff?: boolean;
+  /** Launch environment, NAME=VALUE per line; merged over the backend row's. */
+  env?: string;
   chatTemplateFile?: string; // --chat-template-file path; "" => the gguf's baked-in template
   // --mmproj path. "" => whatever discovery pairs (dir-local, or a family
   // sibling's). Set => that file, and the "-vision" twin exists even when
@@ -1184,6 +1189,9 @@ export interface BackendEntry {
   component?: string;
   version?: string;
   variant?: string;
+  // NAME=VALUE lines set on every model launched with this backend (a fork's
+  // GGML_* switches, a runtime toggle). A model's own env wins on a shared name.
+  env?: string;
   // Set on a derived row: one installed build of a managed component, kept so a
   // model can pin a specific build. Hidden from the backend editor, which is why
   // the server re-attaches them on save.

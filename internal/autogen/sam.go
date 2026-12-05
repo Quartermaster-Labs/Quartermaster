@@ -67,6 +67,11 @@ func emitSamModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, nam
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
+	samExe := resolveBackend(s, ov, "segment").Exe
+	if samExe == "" {
+		samExe = samFallbackExe(s)
+	}
+	writeLaunchEnv(b, s, ov, samExe, nil)
 	// No estVramGB: SAM is pinned to the CPU here (LiveOffloadArgs appends
 	// --no-gpu to every .ggml), so it costs no VRAM budget - consistent with its
 	// persistent, never-evicting group.

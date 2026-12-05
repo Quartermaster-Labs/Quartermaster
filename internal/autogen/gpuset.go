@@ -931,22 +931,29 @@ func LiveGpuSet(stats []perf.GpuStat, multi bool, policy GpuPolicy) GpuSet {
 // A no-op when the device set was never resolved, when the backend agrees with
 // telemetry about the device count, and when neither the probe nor the CUDA
 // fallback can name the device.
-func writeSingleDeviceEnv(b *strings.Builder, s Settings, exe string) {
+//
+// The pins are merged with the backend's and the model's own env (env.go), so
+// this is also where those reach a single-device backend.
+func writeSingleDeviceEnv(b *strings.Builder, s Settings, exe string, ov *Override) {
+	writeLaunchEnv(b, s, ov, exe, singleDevicePins(s, exe))
+}
+
+// singleDevicePins is the derived half of writeSingleDeviceEnv.
+func singleDevicePins(s Settings, exe string) []string {
 	set := s.GpuSetOrEmpty()
 	if len(set) == 0 {
-		return
+		return nil
 	}
 	pin, isCuda := singleDeviceEnvFor(exe, set)
 	if pin == "" {
-		return
+		return nil
 	}
-	b.WriteString("    env:\n")
 	// CUDA_DEVICE_ORDER only means anything alongside CUDA_VISIBLE_DEVICES, and
 	// it is what makes the ordinal in it mean what nvidia-smi means.
 	if isCuda {
-		fmt.Fprintf(b, "      - %q\n", cudaOrderEnv)
+		return []string{cudaOrderEnv, pin}
 	}
-	fmt.Fprintf(b, "      - %q\n", pin)
+	return []string{pin}
 }
 
 // singleDeviceEnvFor returns the NAME=VALUE pin for the plan's main device as

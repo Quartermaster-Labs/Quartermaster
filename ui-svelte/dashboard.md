@@ -133,6 +133,12 @@ Three save shapes, and the difference is worth knowing before adding a knob:
 The first two regenerate the config + hot-reload; the third cannot, because a bound socket cannot
 be moved under a live server.
 
+Each backend registry row has a **launch env** box (the `Variable` icon; opens by itself when the
+row has env): `NAME=VALUE` lines set on every model launched with that build. Saved with the
+registry's autosave on blur. The model editor has the per-model twin (`LaunchEnvPane.svelte`,
+under the custom launch arguments on every class's form; variants layer their lines on top of
+the model's). Both flag bad lines live with `lib/envText.ts`, a mirror of the server's rule.
+
 **Prompt enhancers** (Backends tab, `GET`/`PUT /api/prompt-enhancers`) is a fourth shape: an
 explicit whole-table Save. Each row is a chat model that rewrites an image prompt, plus the fixed
 system prompt it needs and a `vision` flag for whether it is shown the reference images. A model
