@@ -53,6 +53,11 @@ var availRAMGB = sysAvailRAMGB
 // strataRAMMarginGB is the free RAM a Strata load must leave behind.
 const strataRAMMarginGB = 4.0
 
+// strataEngineBaseGB is the RAM the engine needs before any expert: Strata's own
+// figure (strata_control/updater.py ENGINE_BASE_GB) for a load that fits its
+// expert copy to the free RAM.
+const strataEngineBaseGB = 5.3
+
 // strataRAMCheck refuses a Strata spawn that would run the box out of memory.
 // Strata copies its experts into a RAM arena at load (about 20 GB for Qwen4
 // UD-IQ4_XS) instead of mapping the file, so unlike llama-server it cannot shed
@@ -61,7 +66,12 @@ const strataRAMMarginGB = 4.0
 // counts QM's own residents, so this check reads the live figure, which covers
 // every other program as well. It runs after eviction, when the RAM freed by
 // evicted models is already back.
-func strataRAMCheck(estGB float64) error {
+//
+// With --ram-keep-gib set (ramKeepGiB > 0) the engine no longer demands the
+// whole arena: it uses it only when the kept amount stays free after it, and
+// otherwise copies just the hottest experts and reads the rest from the model
+// files. Then the floor is the engine's own base, Strata's low-RAM rule.
+func strataRAMCheck(estGB, ramKeepGiB float64) error {
 	if estGB <= 0 {
 		return nil
 	}
@@ -69,8 +79,15 @@ func strataRAMCheck(estGB float64) error {
 	if !ok {
 		return nil
 	}
+	if ramKeepGiB > 0 {
+		if need := strataEngineBaseGB + strataRAMMarginGB; avail < need {
+			return fmt.Errorf("not enough free RAM to load: even reading most experts from disk, the engine needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+				need, avail)
+		}
+		return nil
+	}
 	if need := estGB + strataRAMMarginGB; avail < need {
-		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs or set ramKeepGiB so it reads the rest from disk",
 			estGB, strataRAMMarginGB, need, avail)
 	}
 	return nil
@@ -86,7 +103,7 @@ func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error
 	if !ok || mc.Strata.Empty() {
 		return args, nil
 	}
-	if err := strataRAMCheck(mc.EstRamGB); err != nil {
+	if err := strataRAMCheck(mc.EstRamGB, mc.Strata.RamKeepGiB); err != nil {
 		return nil, fmt.Errorf("strata: %w", err)
 	}
 	for _, a := range args {
@@ -161,7 +178,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -173,6 +190,9 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		}
 		if sc.MaxContext > 0 {
 			args = setEngineFlag(args, "--max-context", strconv.Itoa(sc.MaxContext))
+		}
+		if sc.RamKeepGiB > 0 {
+			args = setEngineFlag(args, "--ram-keep-gib", strconv.FormatFloat(sc.RamKeepGiB, 'f', -1, 64))
 		}
 		if err := set("args", args); err != nil {
 			return nil, err

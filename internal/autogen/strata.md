@@ -332,6 +332,7 @@ Generated from a control file naming the Strata row, `strataDataDir` and `custom
 | `--resident-budget-gib N` | `strata.exe` | the N GiB most-used experts in RAM, the rest read from the model files; setup's rule is `nominal RAM - 17`, at least 8 (`setup.py` `resident_budget_gib`) and it is only written for a low-RAM PC |
 | `--resident-experts` | `strata.exe` | low-RAM resident mode: copied only when it fits beside the engine's own headroom |
 | `--ple-io direct\|mmap\|ram` | `strata.exe` | PLE n-gram table reads; default `direct` (unbuffered SSD, no RAM). `ram` locks 10.7 GiB |
+| `--ram-keep-gib W` | `strata.exe` | RAM to leave free (`STRATA_RAM_KEEP_GIB` is the env twin, default 0). The full arena is used only if W GiB stay available after it; otherwise the hottest experts get a RAM copy that leaves max(W, 8 GiB on Windows) free and the rest are read from the model files. Strata's setup recommends 8 on 32 GB hosts. **QM sets it** (below) |
 | `--ram-budget-mib N` / `--ssd-experts` | `strata-q4-lite.exe` / NVFP4 | the `.strata` build's RAM budget (`auto` = physical RAM minus `ENGINE_RAM_RESERVE_GIB` 10), the rest stays on the drive; NOT accepted by `strata.exe` |
 
 The engine's own "memory guard: limit X GiB (source: ...), available Y GiB, floor 2560 MiB" line is
@@ -339,12 +340,29 @@ informational: it is the floor below which session parking and save/restore are 
 start (`strata_control/tune_session.py`). The arena size is computed from PHYSICAL RAM, not from what is
 free, which is why a busy box overshoots.
 
+## RAM: --ram-keep-gib (QM's default)
+
+A full-arena Strata load needs the model's size plus margin free (~24 GB for Qwen4 UD-IQ4_XS), which a
+31 GB box with a browser open does not have, and QM's spawn guard used to refuse it outright. The engine
+can fit itself instead: with `--ram-keep-gib W` it takes the arena only when W GiB stay free after it and
+otherwise copies just the hottest experts, reading the rest from the files. So:
+
+- autogen emits `strata.ramKeepGiB` = the run config's own `--ram-keep-gib` when its args set one (an
+  explicit 0, "arena whenever it fits", is honoured and emits nothing), else `strataRamKeepGiB` = 8,
+  Strata's own advice for 32 GB hosts and its Windows floor for the partial copy anyway.
+- `deriveStrataConfig` writes it into the derived args via `setEngineFlag`.
+- `strataRAMCheck`: with `ramKeepGiB > 0` the floor is Strata's engine base (5.3 GB,
+  `strata_control/updater.py` `ENGINE_BASE_GB`) + the 4 GB margin = 9.3 GB available; with 0 it is the
+  old `estRamGB + 4`.
+- `estRamGB` is unchanged: the scheduler still charges the whole model, the conservative side, since
+  an engine that finds more RAM free takes it.
+
 ## Open questions
 
-1. **Host memory**: see the verified finding above. Open: whether the GPU expert-cache fill really charges
-   system commit on every WDDM box or only here, and whether `--mmap-experts` (no arena) plus a smaller
-   `--expert-cache N` runs inside this box's commit headroom. Not tried (the commit floor was hit before
-   it could be).
+1. **Host memory**: the arena-mode finding above stands; whether `--ram-keep-gib` (QM's default, see
+   "RAM: --ram-keep-gib" below) also stays inside this box's commit headroom while the GPU expert cache
+   fills is not yet observed. The earlier commit-floor kill happened at 26.9 GB headroom; the box now
+   reports ~57 GB, so a retry is due.
 2. **Real-engine throughput** against the llama.cpp HIP baseline (~1887 pp / 89 tg for QM's config):
    not measured (see 1).
 3. **Parent-only kill with a real engine**: observed clean for the mock engine (no engine child);
