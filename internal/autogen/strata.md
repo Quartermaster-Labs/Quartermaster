@@ -157,6 +157,14 @@ tmp+rename, fnv-hashed name) with the QM-owned changes, and appends `--config <d
 without a `strata:` block, or an argv with a hand-written `--config`, passes through. The derived copy:
 
 - `lazy_load=false`, `idle_unload_s=0`, `min_free_vram_mib=0`, `before_load` removed;
+- **output fidelity, forced**: `answer_room=false` and `env.STRATA_ROUTE_TAIL_SKIP="0"` (other `env`
+  keys kept). Answer room (`serve/server.py` ~6464, from `max_tokens >= 1024`) caps thinking at
+  `max_tokens - max(512, max_tokens/4)` and injects a wrap-up the client never sent: live, a 1500-token
+  request came out as "988 generated" + a second pass "19 read, 494 generated". Tail skip skips
+  low-ranked experts not yet on the GPU (engine default for an unset value is rank 7 on CUDA and
+  gfx1200/1201); serve only defaults it to 0 when unset, so a run config saying 7 would win. Owner
+  rule: QM serves the model's own answer, never a speed trade that changes it. Same rule for any
+  future engine with similar switches (e.g. Basalt's answer room);
 - `--vram-reserve-mib` (and `--max-context` when the model pins a ctx) set inside `args`;
 - `hip_ordinal` set only when `Settings.StrataHipOrdinal` is given (QM does not derive it: the
   mapping from a QM device to a HIP ordinal is unverified, so the run config's own value stands);

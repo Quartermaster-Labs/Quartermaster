@@ -92,7 +92,9 @@ func TestDeriveStrataConfig_ForcesSchedulerOffAndKeepsTheRest(t *testing.T) {
 		t.Errorf("--max-context = %q in %v", v, args)
 	}
 	// Everything QM does not own is carried across exactly as Strata wrote it.
-	for _, key := range []string{"exe", "cwd", "tokenizer", "model_name", "arch", "custom_bytes", "env", "base_family"} {
+	// (env is not in the list: QM adds STRATA_ROUTE_TAIL_SKIP to it, see
+	// TestDeriveStrataConfig_ForcesOutputFidelity.)
+	for _, key := range []string{"exe", "cwd", "tokenizer", "model_name", "arch", "custom_bytes", "base_family"} {
 		if before[key] == nil {
 			continue
 		}
@@ -130,6 +132,38 @@ func TestDeriveStrataConfig_NoOptionsLeavesEngineArgs(t *testing.T) {
 	}
 	if _, ok := doc["hip_ordinal"]; ok {
 		t.Error("hip_ordinal invented without a setting")
+	}
+}
+
+func TestDeriveStrataConfig_ForcesOutputFidelity(t *testing.T) {
+	cases := map[string]string{
+		"no env":         `{"args":[],"answer_room":true}`,
+		"null env":       `{"args":[],"env":null}`,
+		"tail skip on":   `{"args":[],"env":{"STRATA_ROUTE_TAIL_SKIP":"7","STRATA_HC_Q8":"1"}}`,
+		"other env kept": `{"args":[],"env":{"STRATA_HC_Q8":"1"}}`,
+	}
+	for name, raw := range cases {
+		out, err := deriveStrataConfig([]byte(raw), config.StrataConfig{Source: "x"})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc := decodeDerived(t, out)
+		if string(doc["answer_room"]) != "false" {
+			t.Errorf("%s: answer_room = %s, want false", name, doc["answer_room"])
+		}
+		var env map[string]string
+		if err := json.Unmarshal(doc["env"], &env); err != nil {
+			t.Fatalf("%s: env %s: %v", name, doc["env"], err)
+		}
+		if env["STRATA_ROUTE_TAIL_SKIP"] != "0" {
+			t.Errorf("%s: STRATA_ROUTE_TAIL_SKIP = %q, want 0", name, env["STRATA_ROUTE_TAIL_SKIP"])
+		}
+		if strings.Contains(raw, "STRATA_HC_Q8") && env["STRATA_HC_Q8"] != "1" {
+			t.Errorf("%s: another env key was dropped: %v", name, env)
+		}
+	}
+	if _, err := deriveStrataConfig([]byte(`{"env":["x"]}`), config.StrataConfig{Source: "x"}); err == nil {
+		t.Error("a non-object env accepted")
 	}
 }
 
