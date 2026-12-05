@@ -187,6 +187,20 @@ type ModelConfig struct {
 	// -20% decode). Emitted by autogen; a hand-written config may set it too.
 	PlacementPinned bool `yaml:"placementPinned"`
 
+	// CalibrationKey identifies the inputs this entry's VRAM estimate was
+	// computed from (backend binary, model file, tuning). The post-load VRAM
+	// check files what it measured under this key, and generate only applies a
+	// stored correction whose key still matches (autogen/vramcredit.go). ""
+	// means the entry is not calibrated: a hand-written config, a multi-GPU
+	// split, or a vision twin whose projector allocates on first use.
+	CalibrationKey string `yaml:"calibrationKey"`
+
+	// VramCreditGB is how far this entry's estimate is known to run ABOVE what
+	// the process really holds in VRAM, measured on an earlier load. Generate
+	// has already sized the entry with it; the spawn guard subtracts it too, or
+	// it would re-place the credited plan against the uncredited estimate.
+	VramCreditGB float64 `yaml:"vramCreditGB"`
+
 	// SlotCachePreamble opts this model out of PREAMBLE caches (the shared
 	// system+tools KV seed that is minted once per agent and reused by every
 	// load) while leaving its per-conversation snapshots alone. nil/absent =>

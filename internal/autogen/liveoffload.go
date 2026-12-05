@@ -171,6 +171,10 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 		Spec:         specTypes(args),
 		RopeScaling:  flagStr(args, "--rope-scaling"),
 		TargetVramGB: budgetGB, // EstimatePlan subtracts overhead via s
+		// The measured overshoot this entry was generated with (vramcredit.go):
+		// without it the guard re-places the credited plan against the raw
+		// estimate and spills right back what generate reclaimed.
+		VramCreditGB: s.VramCreditGB,
 		// The compute buffer is sized by the physical batch, so the live guard has
 		// to charge the -ub the argv actually launches with rather than re-deriving
 		// the auto pick and mis-sizing a model with a pinned ub.

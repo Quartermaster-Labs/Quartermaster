@@ -152,6 +152,11 @@ type Settings struct {
 	// LiveOffloadPlan launches them as written (see liveoffload.md). Never
 	// serialised.
 	PlacementPinned bool `yaml:"-"`
+	// VramCreditGB is set by the spawn hook from config.ModelConfig's field of
+	// the same name: how far this model's estimate is known to overshoot its
+	// real footprint (vramcredit.go). EstimatePlan subtracts it from the
+	// overhead, matching what generate already did. Never serialised.
+	VramCreditGB float64 `yaml:"-"`
 	// ComputeBufFactor scales the modeled compute buffer (logits + activations).
 	// 1.0 = the analytic estimate; tune against the "compute buffer size" llama
 	// prints at load if your build/arch differs. 0 => default 1.0. Measure PEAK
@@ -277,6 +282,12 @@ type Settings struct {
 	// the word-timestamp companion of every qwen3_asr entry. Derived and
 	// unexported for the same reason as autoEnhancers. See audiocppaligner.go.
 	qwen3Aligner *audioCppAligner
+
+	// vramCredits are the per-model estimate corrections the post-load VRAM
+	// check measured on this box (vramcredit.go), loaded by LoadGenerateFile
+	// from their own file beside the sidecar. Unexported for the same reason as
+	// autoEnhancers: they describe measurements, never a setting a user edits.
+	vramCredits map[string]VramCredit
 }
 
 // ExtraImageModel is one hand-declared sd-server image model (see
@@ -1443,6 +1454,9 @@ func LoadGenerateFile(path, modelsDirOverride string) (GenerateFile, error) {
 		gf.Settings.Backends = list
 	}
 	gf.Settings.applyDefaults()
+	// Measured VRAM corrections. Best effort: a missing or corrupt file is no
+	// credits, never a failed load.
+	gf.Settings.vramCredits, _ = LoadVramCredits(path)
 	// Overlay the UI-owned settings patch (dashboard VRAM/headroom edits) ahead of
 	// modelsDir resolution. Absent => no-op.
 	patch, err := LoadSidecarSettings(path)

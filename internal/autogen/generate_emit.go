@@ -616,6 +616,9 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	}
 	fmt.Fprintf(b, "\n  # arch=%s size=%gGB%s blocks=%d moe=%v\n", meta.Architecture, meta.FileSizeGB, host, meta.BlockCount, meta.IsMoE)
 	fmt.Fprintf(b, "  # est vram=%gGB ram=%gGB\n", plan.EstVramGB, plan.EstRamGB)
+	if prof.DraftDropped {
+		fmt.Fprintf(b, "  # spec %s: the auto drafter was dropped, it pushed expert layers to the CPU\n", prof.Spec)
+	}
 	fmt.Fprintf(b, "  %q:\n", prof.Name)
 	// The user's custom launch arguments are the last layer of the emitted
 	// command: a knob the text sets drops the generated flags for that knob. A
@@ -649,6 +652,14 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	// custom arguments), so the spawn guard must not re-place it.
 	if prof.CpuOffload > 0 || prof.CpuOffloadSet {
 		b.WriteString("    placementPinned: true\n")
+	}
+	// The key the post-load VRAM check files its measurement under, and the
+	// credit this entry was already sized with (vramcredit.go).
+	if prof.CalibKey != "" {
+		fmt.Fprintf(b, "    calibrationKey: %q\n", prof.CalibKey)
+		if prof.CreditGB > 0 {
+			fmt.Fprintf(b, "    vramCreditGB: %g\n", prof.CreditGB)
+		}
 	}
 	writeDisplayName(b, s, prof.Name)
 	if prof.Unlisted {

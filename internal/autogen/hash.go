@@ -399,7 +399,11 @@ const hashCacheSuffix = ".modelhash"
 // --n-cpu-moe in customArgs) carries placementPinned: true, and the spawn guard
 // launches it as written instead of re-placing it on its estimate. (v133-v139
 // are taken by other branches.)
-const genVersion = "v140"
+// v141: every single-GPU llama profile carries calibrationKey (and vramCreditGB
+// once a load has measured the estimate overshooting, vramcredit.go), and an
+// MoE whose auto drafter cost it expert layers drops the drafter
+// (drafterdrop.go).
+const genVersion = "v141"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
@@ -495,6 +499,10 @@ func buildHashInput(roots []string, rawGenerate, sidecarBytes []byte, s Settings
 	// walk covers, so installing or removing a model is folded in here.
 	out = append(out, "\x00strata\x00"...)
 	out = append(out, strataHashInput(s)...)
+	// Measured VRAM credits live in their own file beside the sidecar; a
+	// credit that moves has to regenerate, or the config keeps the old sizing.
+	out = append(out, "\x00vramcredit\x00"...)
+	out = append(out, vramCreditHashInput(s.vramCredits)...)
 	out = append(out, "\x00exedir\x00"...)
 	if exe, err := os.Executable(); err == nil {
 		out = append(out, []byte(filepath.ToSlash(filepath.Dir(exe)))...)

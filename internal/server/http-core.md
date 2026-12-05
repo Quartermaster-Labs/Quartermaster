@@ -261,6 +261,11 @@ Five pieces, the first four surfaced through `/api/performance`:
   Reload button, and held back from free VRAM on that model's next placement, cumulatively. The
   penalty retires itself once the raw free reading rises by its size (whatever pinned the hidden
   VRAM left), and a restart forgets it. Windows only; `ProcessGpuMemory` is `ok=false` elsewhere.
+  The same reading also feeds the estimate back (`recordVramCredit`): when the entry carries a
+  `calibrationKey`, `autogen.UpdateVramCredit` files `uncredited estimate` vs dedicated MB (the
+  spawn hook attached key, credit and headroom with `demotionTracker.calibrate`), and a changed
+  credit triggers a background `regenReload`. A demoted load wipes the credit. Design:
+  `internal/autogen/sizing.md`, "Measured VRAM credit".
 
 ## Reasoning effort: advertised, then translated (fork)
 

@@ -59,6 +59,11 @@ type EstimateInput struct {
 	// for s.ServerExe; -1 => the target's own ub, which is what llama runs the
 	// draft context at when a decoded argv carries no such flag.
 	DraftUb int
+	// VramCreditGB is the measured overshoot of this model's estimate
+	// (vramcredit.go), subtracted from the overhead. The spawn guard passes the
+	// credit generate sized the entry with; a preview passes 0 unless it is
+	// previewing a calibrated entry.
+	VramCreditGB float64
 }
 
 // EstimateResult is the previewed load plan for a candidate tuning.
@@ -100,6 +105,14 @@ type EstimateResult struct {
 	FixedGB     float64 `json:"fixedGB"`
 	RamExceeded bool    `json:"ramExceeded"`
 	IsMoE       bool    `json:"isMoE"`
+	// Spec is the speculative chain this plan was sized for: the input's, or
+	// the auto pick when the input left it empty.
+	Spec string `json:"spec,omitempty"`
+	// DraftDropped reports that the auto spec's drafter was dropped because it
+	// was what pushed expert layers to the CPU (dropDrafterForExperts).
+	DraftDropped bool `json:"draftDropped,omitempty"`
+	// CreditGB is the VramCreditGB the plan was sized with.
+	CreditGB float64 `json:"creditGB,omitempty"`
 }
 
 // EstimatePlan sizes one candidate tuning against the given settings + gguf
@@ -107,6 +120,25 @@ type EstimateResult struct {
 // reuses sizeProfile/forceLowActiveMoE so the preview matches what a save would
 // actually emit for the solo profile.
 func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, error) {
+	res, err := estimatePlan(s, meta, in)
+	if err != nil || res.NCpuMoe == 0 || !drafterDroppable(meta, in.Spec, in.CpuOffload > 0 || in.CpuOffloadSet, in.KvInRam || in.CpuDevice) || !specHasDraft(res.Spec) {
+		return res, err
+	}
+	// The same rule generate applies (dropDrafterForExperts): on an MoE the
+	// auto drafter must not be what costs expert layers. Re-size without it
+	// and take that plan when it puts every expert on the GPU.
+	alt := in
+	alt.Spec = withoutDraft(res.Spec)
+	alt.DraftGB, alt.DraftKind, alt.DraftPath = 0, "", ""
+	ares, aerr := estimatePlan(s, meta, alt)
+	if aerr == nil && keepsDrafterlessPlan(s, res.Ctx, res.Ngl, ares.Ctx, ares.Ngl, ares.NCpuMoe) {
+		ares.DraftDropped = true
+		return ares, nil
+	}
+	return res, err
+}
+
+func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, error) {
 	// KV quant: the fleet default (f16, stepping down to q8_0 only under VRAM
 	// pressure) unless a valid matched override is given — mirrors emitModel, so
 	// the preview's KV reserve matches what a save would emit.
@@ -172,7 +204,7 @@ func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	prof := profile{
 		Name:     "estimate",
 		Target:   target,
-		Overhead: s.VramOverheadGB + specOh,
+		Overhead: s.VramOverheadGB + specOh - in.VramCreditGB,
 		Ctx:      in.Ctx,
 		CtxExact: in.CtxExact,
 		Spec:     spec,
@@ -293,6 +325,8 @@ func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 		FixedGB:      mainFixedGB,
 		RamExceeded:  plan.RamExceeded,
 		IsMoE:        meta.IsMoE,
+		Spec:         spec,
+		CreditGB:     in.VramCreditGB,
 	}
 	// A CPU-device pin has no GPU, so every VRAM component is zero, not just the
 	// total: the UI draws each one as its own segment of the VRAM bar, and the

@@ -103,6 +103,15 @@ and spills as before.
   too little free VRAM once the projector + image buffers loaded. Tune `visionOverheadGB`
   against the "CLIP … compute buffer size" llama prints for a real image.
 
+## The measured credit is charged the same way
+
+`vramCreditGB:` on the entry (copied onto `Settings.VramCreditGB` by the spawn hook) goes
+into `EstimateInput.VramCreditGB`, so the guard prices the argv exactly as generate sized it.
+Without it the guard would re-place a credited plan against the raw estimate and spill back
+what generate reclaimed. `PlacedEstimate.VramGB` is therefore the CREDITED estimate; the
+server adds the credit back before filing a new measurement (sizing.md, "Measured VRAM
+credit"). The guard never drops an auto drafter (that is generate-only, `drafterdrop.go`).
+
 ## `minGpuFraction` is the admission floor
 
 `LiveOffloadArgs` only ever offloads *more*, so without a floor a tight VRAM situation

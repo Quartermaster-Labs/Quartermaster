@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
 	"github.com/quartermaster-labs/quartermaster/internal/process"
@@ -95,6 +96,11 @@ type demotionPenalty struct {
 // the raw free reading.
 type spawnPlan struct {
 	vramGB, ramGB, pinnedGB, freeGB float64
+	// The calibration the estimate was made under (autogen/vramcredit.go):
+	// the entry's calibrationKey, the credit already folded into vramGB, and
+	// the headroom the estimate carries. calibKey "" = not calibratable.
+	calibKey             string
+	creditGB, headroomGB float64
 }
 
 // demotionTracker joins the spawn-time plan to the post-load measurement. All
@@ -169,6 +175,20 @@ func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB f
 		return
 	}
 	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB}
+}
+
+// calibrate attaches the calibration inputs to the plan planned just recorded.
+// No-op without a plan or a key.
+func (d *demotionTracker) calibrate(model, key string, creditGB, headroomGB float64) {
+	if d == nil || key == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p, ok := d.plans[model]; ok {
+		p.calibKey, p.creditGB, p.headroomGB = key, creditGB, headroomGB
+		d.plans[model] = p
+	}
 }
 
 // measured stores a post-load result and reports whether the UI-visible value
@@ -321,4 +341,36 @@ func (s *Server) checkDemotion(ctx context.Context, model string) {
 	if s.demotion.measured(model, mb) {
 		event.Emit(shared.ModelStatusChangedEvent{Model: model})
 	}
+	s.recordVramCredit(model, plan, ded, mb > 0)
+}
+
+// recordVramCredit feeds the measurement back into the estimate
+// (autogen/vramcredit.go): the uncredited estimate against the dedicated VRAM
+// the load really holds. A change regenerates the config in the background;
+// the running process keeps its argv, the next load is placed with the new
+// credit.
+func (s *Server) recordVramCredit(model string, plan spawnPlan, dedicatedMB int, demoted bool) {
+	a := s.autogen
+	if a == nil || plan.calibKey == "" || dedicatedMB <= 0 {
+		return
+	}
+	prev, next, changed, err := autogen.UpdateVramCredit(a.GeneratePath, autogen.VramCreditMeasurement{
+		Model: model, Key: plan.calibKey,
+		RawEstGB: plan.vramGB + plan.creditGB, Headroom: plan.headroomGB,
+		VramMB: dedicatedMB, Demoted: demoted,
+	})
+	if err != nil {
+		s.proxylog.Warnf("<%s> vram credit: %v", model, err)
+		return
+	}
+	if !changed {
+		return
+	}
+	s.proxylog.Infof("<%s> vram credit %.2f -> %.2f GB (estimate %.1f GB uncredited, %d MB measured%s); regenerating config",
+		model, prev, next, plan.vramGB+plan.creditGB, dedicatedMB, map[bool]string{true: ", load was demoted", false: ""}[demoted])
+	go func() {
+		if err := s.regenReload(); err != nil {
+			s.proxylog.Warnf("<%s> vram credit regen: %v", model, err)
+		}
+	}()
 }

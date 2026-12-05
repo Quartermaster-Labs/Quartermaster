@@ -189,3 +189,25 @@ func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
 		t.Error("no free reading must not hide the penalty")
 	}
 }
+
+// The calibration rides on the plan planned recorded, and is replaced with it:
+// a respawn of an entry without a key must not inherit the old key.
+func TestDemotion_CalibrateAttachesToThePlan(t *testing.T) {
+	d := newDemotionTracker()
+	d.calibrate("m", "k", 1, 0.5) // no plan yet: nothing to attach to
+	if _, ok := d.plan("m"); ok {
+		t.Fatal("calibrate created a plan")
+	}
+	d.planned("m", 21.8, 0, 0, 22.1)
+	d.calibrate("m", "k", 1, 0.5)
+	p, _ := d.plan("m")
+	if p.calibKey != "k" || p.creditGB != 1 || p.headroomGB != 0.5 || p.vramGB != 21.8 {
+		t.Fatalf("plan = %+v", p)
+	}
+	d.planned("m", 21.8, 0, 0, 22.1)
+	if p, _ := d.plan("m"); p.calibKey != "" {
+		t.Fatalf("a new spawn kept the old calibration: %+v", p)
+	}
+	var nilD *demotionTracker
+	nilD.calibrate("m", "k", 1, 0.5)
+}
