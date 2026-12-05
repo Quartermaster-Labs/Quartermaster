@@ -26,6 +26,11 @@ export const BACKEND_CLASSES: BackendClassDef[] = [
     engines: [
       { kind: "llama", label: "llama.cpp", hint: "llama-server - the default engine; all sizing knobs apply." },
       { kind: "vllm", label: "vLLM", hint: "vllm serve - its own arg set; llama.cpp KV/offload knobs are ignored." },
+      {
+        kind: "strata",
+        label: "Strata",
+        hint: "strata.cmd - serves the models Strata's own setup installed (listed as strata-<name>); never runs a gguf, never the default.",
+      },
     ],
   },
   {
@@ -101,6 +106,7 @@ export function backendClasses(kind: string): string[] {
     case "llama.cpp":
     case "server":
     case "vllm":
+    case "strata":
       return ["llm"];
     case "sd":
     case "sd-server":
@@ -164,6 +170,13 @@ export function isAudioCppBackend(kind: string): boolean {
       return true;
   }
   return false;
+}
+
+/** True for a Strata row. Mirrors Go's kindIsStrata: Strata is filed with the
+ *  LLM engines but serves only its own installed models, so it never takes the
+ *  ★ (the server refuses it, setClassDefault) and is never a pin for a gguf. */
+export function isStrataBackend(kind: string): boolean {
+  return (kind ?? "").trim().toLowerCase() === "strata";
 }
 
 export function backendClass(kind: string): string {
