@@ -212,15 +212,15 @@ var catalog = []Component{
 		// zip, but the GPU engine is laid down by Strata's own `strata update` (signed feed,
 		// per-file manifest, a test start before it switches), and models by its setup.py.
 		// Unpacking the zip alone gives a launcher with no engine. See internal/autogen/strata.md.
-		ID:     "strata",
-		Name:   "Strata",
-		Blurb:  "Strata - serves its own prepared Qwen/Gemma-class MoE models, with experts streamed from RAM and disk."+
+		ID:   "strata",
+		Name: "Strata",
+		Blurb: "Strata - serves its own prepared Qwen/Gemma-class MoE models, with experts streamed from RAM and disk." +
 			" Models are installed by Strata, not discovered as .gguf files.",
 		Repo:   "Niko1221/Strata",
 		Kind:   "strata",
 		Manual: true,
-		Setup: "Install Strata with its own installer (the desktop app, or the Terminal zip followed by `strata update`"+
-			" and `python setup.py` for a model), then add `terminal/current/bin/strata.cmd` as a Strata backend path below."+
+		Setup: "Install Strata with its own installer (the desktop app, or the Terminal zip followed by `strata update`" +
+			" and `python setup.py` for a model), then add `terminal/current/bin/strata.cmd` as a Strata backend path below." +
 			" Quartermaster lists each installed model as strata-<name> and launches it with Strata's own scheduling turned off.",
 	},
 	{
