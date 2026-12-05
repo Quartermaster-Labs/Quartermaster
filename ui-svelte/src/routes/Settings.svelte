@@ -5,7 +5,7 @@
   import { envTextIssues } from "../lib/envText";
   import { getSettings, putSettings, putSlotCache, putBackends, putGuards, putAdvanced, resetAdvanced, pickFolder, pickBackend, resetSettings, getAutostart, putAutostart, fetchProcessSettings, putProcessSettings, listPromptEnhancers, savePromptEnhancers, listExtraModels, saveExtraModels, pickFileOfKind, models, type AppSettings, type BackendEntry, type AutostartStatus, type ProcessSettingsResponse, type ExtraModelInfo } from "../stores/api";
   import type { PromptEnhancerInfo } from "../lib/types";
-  import { BACKEND_CLASSES, backendClass, backendClasses, backendServesClass, type BackendClassDef } from "../lib/backends";
+  import { BACKEND_CLASSES, backendClass, backendClasses, backendServesClass, isStrataBackend, type BackendClassDef } from "../lib/backends";
   import ManagedBackends from "../components/ManagedBackends.svelte";
   import SoftwareUpdate from "../components/SoftwareUpdate.svelte";
   import Select from "../components/Select.svelte";
@@ -116,6 +116,8 @@
   // two, so a group-equality test would leave the old Speech pick starred beside
   // it (the server mirrors this in setClassDefault).
   async function setDefaultBackend(i: number): Promise<void> {
+    // Strata can't run what the ★ picks (a gguf); the server refuses it too.
+    if (isStrataBackend(backends[i].kind)) return;
     const classes = backendClasses(backends[i].kind);
     backends = backends.map((b, j) =>
       classes.some((c) => backendServesClass(b.kind, c)) ? { ...b, default: j === i } : b,
@@ -1721,13 +1723,20 @@
                   {@const envIssues = envTextIssues(be.env)}
                   <div>
                   <div class="flex gap-2 items-center px-3 py-2 font-mono text-xs">
-                    <button
-                      type="button"
-                      class="shrink-0 p-1 rounded transition-colors {be.default ? 'text-primary' : 'text-txtsecondary hover:text-txtmain'}"
-                      use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
-                      aria-pressed={be.default}
-                      onclick={() => setDefaultBackend(i)}
-                    ><Star size={14} fill={be.default ? "currentColor" : "none"} /></button>
+                    {#if isStrataBackend(be.kind)}
+                      <span
+                        class="shrink-0 p-1 text-txtsecondary/40"
+                        use:tip={"Never the default: Strata serves only its own installed models (strata-<name>), never a gguf"}
+                      ><Star size={14} fill="none" /></span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="shrink-0 p-1 rounded transition-colors {be.default ? 'text-primary' : 'text-txtsecondary hover:text-txtmain'}"
+                        use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
+                        aria-pressed={be.default}
+                        onclick={() => setDefaultBackend(i)}
+                      ><Star size={14} fill={be.default ? "currentColor" : "none"} /></button>
+                    {/if}
 
                     {#if g.cls.engines.length > 1}
                       <Select

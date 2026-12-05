@@ -5,6 +5,7 @@ import {
   backendClasses,
   backendServesClass,
   isAudioCppBackend,
+  isStrataBackend,
   backendOptionLabel,
   backendOptionDetail,
   backendPickOptions,
@@ -177,5 +178,19 @@ describe("isAudioCppBackend", () => {
     for (const k of ["ttscpp", "tts.cpp", "kokoro", "parakeet", "llama", ""]) {
       expect(isAudioCppBackend(k)).toBe(false);
     }
+  });
+});
+
+describe("isStrataBackend", () => {
+  // Strata has to be addable in Settings > Backends (filed with the LLM
+  // engines) while never being offered as a gguf pin or taking the star.
+  it("files Strata with the LLM engines so Settings can add it", () => {
+    expect(backendClass("strata")).toBe("llm");
+    expect(BACKEND_CLASSES.find((c) => c.id === "llm")?.engines.map((e) => e.kind)).toContain("strata");
+  });
+
+  it("matches only the strata kind", () => {
+    for (const k of ["strata", "Strata", " strata "]) expect(isStrataBackend(k)).toBe(true);
+    for (const k of ["llama", "vllm", "", "stratax"]) expect(isStrataBackend(k)).toBe(false);
   });
 });

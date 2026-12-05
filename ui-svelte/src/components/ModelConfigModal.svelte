@@ -43,6 +43,7 @@
     backendPickOptions,
     hideDuplicateBuildRows,
     isAudioCppBackend,
+    isStrataBackend,
   } from "../lib/backends";
   import {
     IMG_SAMPLERS,
@@ -572,7 +573,12 @@
   const classBackends = $derived(
     hideDuplicateBuildRows(
       (config?.backends ?? []).filter(
-        (b) => backendServesClass(b.kind, modelClass) && isAudioCppBackend(b.kind) === audioCppMode,
+        // Strata is filed as an LLM engine but cannot read a gguf (autogen
+        // refuses the pin, errStrataGguf), so it is never offered here.
+        (b) =>
+          backendServesClass(b.kind, modelClass) &&
+          isAudioCppBackend(b.kind) === audioCppMode &&
+          !isStrataBackend(b.kind),
       ),
       backend,
     ),
