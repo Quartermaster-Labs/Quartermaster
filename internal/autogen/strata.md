@@ -357,6 +357,22 @@ otherwise copies just the hottest experts, reading the rest from the files. So:
 - `estRamGB` is unchanged: the scheduler still charges the whole model, the conservative side, since
   an engine that finds more RAM free takes it.
 
+## HIP device: hipOrdinal (stratahip.go)
+
+Strata's serve exports `HIP_VISIBLE_DEVICES` from the run config: `hip_ordinal` when setup recorded one, else
+`"gpu"`, which setup numbers in display-adapter order. On this box that is `gpu: 1` (the iGPU is adapter 0)
+while HIP lists only the 7900 XTX, as device 0, so the first QM launch died in 8 s with "native embedding:
+cannot pin 333 MiB: no ROCm-capable device is detected" (QM's error only quoted the line before it, "PCIe
+probe failed -> pcie_frac default 0.55", which is a harmless warning). Strata's own fallback
+(`hip_auto_devices`) skips any config whose exe is a `component:` reference, i.e. every setup-written one.
+
+autogen now emits `hipOrdinal` from, in order: the `strataHipOrdinal` setting; else, for a `backend: hip`
+run config with no `hip_ordinal`, HIP's own list from the `strata-device --list-devices` that ships in every
+HIP engine package (`components/**/engine/*-hip*/`), but only when it lists exactly one device. Several
+devices, none, or a failed probe emit nothing. The probe is memoised per lister (size+mtime) and draws on the
+same probe budget as `ListBackendDevices`. QM's own telemetry is never used for this: it is DXGI order, the
+order that caused the bug.
+
 ## Open questions
 
 1. **Host memory**: the arena-mode finding above stands; whether `--ram-keep-gib` (QM's default, see

@@ -272,8 +272,9 @@ type StrataConfig struct {
 	// MaxContext pins --max-context in the engine args. 0 leaves it alone.
 	MaxContext int `yaml:"maxContext"`
 	// HipOrdinal pins the HIP device. nil leaves the run config's own
-	// hip_ordinal alone: Strata's setup records it, and QM's telemetry order is
-	// not HIP's, so QM never derives one.
+	// hip_ordinal alone. autogen fills it from the setting, or from HIP's own
+	// device list (strata-device) for a run config that records none; never from
+	// QM's telemetry, whose DXGI order is not HIP's.
 	HipOrdinal *int `yaml:"hipOrdinal"`
 	// RamKeepGiB sets --ram-keep-gib in the engine args: the RAM the engine leaves
 	// free. With it the engine uses its full expert arena only when that much
