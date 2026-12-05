@@ -183,6 +183,10 @@ type BackendEntry struct {
 	// Variant), written alongside the Managed row, and the settings editor hides
 	// them: they exist to be referenced by Override.Backend, not edited.
 	Build bool `yaml:"build,omitempty"`
+	// Env is launch environment for every model this build runs, one NAME=VALUE
+	// per line: knobs that belong to the BINARY (a fork's GGML_* switches), not to
+	// one model. A model's own env wins on the same name (env.go).
+	Env string `yaml:"env,omitempty"`
 }
 
 // BackendSource is one user-tracked GitHub repo: a backend the in-app installer

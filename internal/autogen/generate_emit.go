@@ -632,9 +632,11 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	// the two orders disagree and the ratio lands on the wrong cards - silently,
 	// with no error and a model that OOMs the small one. Pinning bus order makes
 	// the ordinal mean one thing everywhere. Ignored by a Vulkan/ROCm build.
+	var pins []string
 	if len(prof.TensorSplit) > 1 {
-		fmt.Fprintf(b, "    env:\n      - %q\n", cudaOrderEnv)
+		pins = []string{cudaOrderEnv}
 	}
+	writeLaunchEnv(b, s, ov, s.ServerExe, pins)
 	writeEstVram(b, plan.EstVramGB)
 	writeEstRam(b, plan.EstRamGB)
 	// The sizer chose this window (prof.Ctx 0 = nobody pinned one), so the

@@ -89,6 +89,12 @@ here 501s when `s.autogen == nil`** — they are the `-generate` surface. Route 
      the stored ones on every PUT — otherwise one save from the Backends tab would unpin every
      model that named a build. `managedEntry` skips them, so activate / ★ / update keep
      addressing the single row the manager owns.
+  4. **`Env` is the one user field a managed row takes from the body** (launch env, see
+     `internal/autogen/env.go`). The installer's activate and startup adoption rebuild the row from
+     scratch, so both copy the stored row's `Env` across like the id and ★; a new rebuild site
+     must too, or an update wipes the user's build env. Env text is validated (`envErr`) on the
+     backends PUT, the override PUT (model + every variant), the variant PUT and the default
+     variants PUT; ad-hoc patches are not, generation drops a bad line.
 
   The model editor receives the full row through `backendEntryToDTO` (one mapping shared with the
   settings list: id, kind, name, path, default, managed, component, version, variant, build), and

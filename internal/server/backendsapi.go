@@ -209,6 +209,7 @@ func (s *Server) registerManagedBackend(inst backends.Installed) error {
 	if i := managedEntry(list, comp.ID); i >= 0 {
 		row.ID = list[i].ID // keep the id: per-model overrides reference it
 		row.Default = list[i].Default
+		row.Env = list[i].Env // user-set build env survives an update/rollback
 		list[i] = row
 	} else {
 		// The first backend of a class becomes the ★ auto-pick; if the class is

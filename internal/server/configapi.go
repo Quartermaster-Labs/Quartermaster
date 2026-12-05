@@ -22,6 +22,29 @@ import (
 // quartermaster_configure from persisting an invented-but-plausible path
 // (a real one: it guessed a repo-style `chat_template.jinja` next to the gguf).
 // Relative paths resolve against the server's cwd, like the built-in template.
+// envErr is the save-time check for a launch-env text box (model, variant or
+// backend row): "" when every line is NAME=VALUE. Generation drops a bad line
+// silently, so this is the only place the user hears about a typo.
+func envErr(text string) string {
+	if err := autogen.ValidateEnvText(text); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// overrideEnvErr checks the model's env and every variant's.
+func overrideEnvErr(body overrideDTO) string {
+	if msg := envErr(body.Env); msg != "" {
+		return msg
+	}
+	for _, v := range body.Variants {
+		if msg := envErr(v.Env); msg != "" {
+			return "variant " + v.Name + ": " + msg
+		}
+	}
+	return ""
+}
+
 func chatTemplateErr(p string) string {
 	p = strings.TrimSpace(p)
 	// "" inherits / omits the flag; autogen.NoneSentinel is the variant's way to
@@ -322,6 +345,10 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 			shared.SendResponse(w, r, http.StatusBadRequest, "every default variant needs a name")
 			return
 		}
+		if msg := envErr(v.Env); msg != "" {
+			shared.SendResponse(w, r, http.StatusBadRequest, "variant "+v.Name+": "+msg)
+			return
+		}
 		vs = append(vs, toVariantSpec(v))
 	}
 	if err := autogen.UpsertSidecarDefaultVariants(s.autogen.GeneratePath, vs); err != nil {
@@ -351,6 +378,10 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := mmprojFileErr(body.MmprojFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := overrideEnvErr(body); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
@@ -529,6 +560,10 @@ func (s *Server) handleAPIModelVariantPost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := mmprojFileErr(v.MmprojFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := envErr(v.Env); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}

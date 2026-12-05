@@ -130,7 +130,7 @@ func emitEmbeddingModel(b *strings.Builder, s Settings, row GgufRow, ov *Overrid
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
-	writeSingleDeviceEnv(b, s, embeddingExe(s, ov))
+	writeSingleDeviceEnv(b, s, embeddingExe(s, ov), ov)
 	// Embedders are small, fully offloaded and their KV is one short sequence:
 	// weights plus a flat pad is close enough for admission. A CPU-device pin
 	// moves the same figure to the RAM pool.

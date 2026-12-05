@@ -300,6 +300,7 @@ func emitVllmModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, na
 		fmt.Fprintf(b, "      %s\n", line)
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
+	writeLaunchEnv(b, s, ov, be.Exe, nil)
 	// vllm allocates its whole pool (weights + KV) up front from
 	// --gpu-memory-utilization, so its footprint is whatever that flag grants,
 	// not a weights+KV sum: the router must charge what vllm will really hold.

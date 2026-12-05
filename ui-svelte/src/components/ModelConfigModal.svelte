@@ -33,6 +33,7 @@
   import { askConfirm } from "../lib/confirm";
   import VramGauge from "./VramGauge.svelte";
   import LaunchArgsPanes from "./LaunchArgsPanes.svelte";
+  import LaunchEnvPane from "./LaunchEnvPane.svelte";
   import Select, { type SelectOption } from "./Select.svelte";
   import Combobox, { type ComboOption } from "./Combobox.svelte";
   import Toggle from "./Toggle.svelte";
@@ -334,6 +335,8 @@
   let cmdLayers = $state<PreviewLayers | null>(null);
   let cmdDraft = $state("");
   let extraArgs = $state("");
+  // Launch environment (NAME=VALUE lines), every model kind.
+  let env = $state("");
 
   // --- Backend selection (per-model) ---
   // backend = the registry entry id ("" => auto-pick the class default). vllm
@@ -1038,6 +1041,7 @@
       customArgsOff = o?.customArgsOff ?? false;
     }
     unlisted = o?.unlisted ?? false;
+    env = o?.env ?? "";
     skip = o?.skip ?? false;
     slotCacheOn = o?.slotCache ?? false;
     slotCachePreambleOn = o?.slotCachePreamble ?? true;
@@ -1099,7 +1103,7 @@
       reasoningFmt: "", unlisted: false, ctxCheckpoints: null, dry: null, preserveThinking: null,
       slotCache: null,
       kvInRam: false, cpuOffload: 0, flashAttn: "", mmap: "", mlock: false,
-      threads: 0, parallel: 0, extraArgs: "", customArgs: "", chatTemplateFile: "", mmprojFile: "",
+      threads: 0, parallel: 0, extraArgs: "", customArgs: "", env: "", chatTemplateFile: "", mmprojFile: "",
       dryMultiplier: 0, dryBase: 0, dryAllowedLength: 0,
       temp: null, topK: null, topP: null, minP: null, presencePenalty: null,
       specDraftNMax: 0, specDefault: false, specNgramSizeN: 0, specNgramSizeM: 0, specNgramMinHits: 0,
@@ -1131,7 +1135,7 @@
       !v.vramTargetGB && !v.kvK && !v.kvV && !v.spec && !v.ub &&
       !v.reasoningFmt && !v.unlisted &&
       v.ctxCheckpoints == null && v.dry == null && v.preserveThinking == null && v.slotCache == null && !v.kvInRam && !v.cpuOffload &&
-      !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.chatTemplateFile && !v.mmprojFile &&
+      !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.env && !v.chatTemplateFile && !v.mmprojFile &&
       !v.dryMultiplier && !v.dryBase && !v.dryAllowedLength &&
       v.temp == null && v.topK == null && v.topP == null && v.minP == null && v.presencePenalty == null &&
       !v.specDraftNMax && !v.specDefault && !v.specNgramSizeN && !v.specNgramSizeM && !v.specNgramMinHits
@@ -1447,6 +1451,7 @@
       extraArgs: isVllm ? (customArgsOff ? "" : customArgs) : extraArgs,
       customArgs: audioMode || samMode ? "" : customArgs,
       customArgsOff: audioMode || samMode ? false : customArgsOff,
+      env,
       unlisted,
       skip,
       slotCache: slotCacheOn,
@@ -2353,6 +2358,7 @@
              sd-server's flag table, so a pinned flag REPLACES the generated one
              instead of being appended beside it (ui-svelte/launch-args.md). -->
         <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} />
+        <LaunchEnvPane bind:env />
         <p class="text-xs text-txtsecondary mt-1 font-mono break-all">{config.gguf}</p>
         {:else if selectedV}
           {@const sv = selectedV}
@@ -2437,6 +2443,7 @@
             inherited={customArgs}
             variant
           />
+          <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
         {/if}
         {:else if audioMode}
         <!-- Audio (Qwen3-TTS / qwentts.cpp tts-server) form. No KV/ctx/spec/estimate:
@@ -2498,6 +2505,7 @@
             </span>
             <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --temperature 0.7" spellcheck="false" />
           </label>
+          <div class="col-span-2"><LaunchEnvPane bind:env /></div>
           <label class="flex items-center gap-2 text-sm">
             <Toggle size="sm" bind:checked={unlisted} />
             <span class="text-txtsecondary flex items-center gap-1">
@@ -2541,6 +2549,7 @@
             </span>
             <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --no-gpu" spellcheck="false" />
           </label>
+          <div class="col-span-2"><LaunchEnvPane bind:env /></div>
           <label class="flex items-center gap-2 text-sm">
             <Toggle size="sm" bind:checked={unlisted} />
             <span class="text-txtsecondary flex items-center gap-1">
@@ -2588,6 +2597,7 @@
             </span>
             <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --texture-size 2048" spellcheck="false" />
           </label>
+          <div class="col-span-2"><LaunchEnvPane bind:env /></div>
           <label class="flex items-center gap-2 text-sm">
             <Toggle size="sm" bind:checked={unlisted} />
             <span class="text-txtsecondary flex items-center gap-1">
@@ -3276,6 +3286,7 @@
              it produces. Both collapsed; the form fields keep owning their knobs
              and the server composes the two layers (ui-svelte/launch-args.md). -->
         <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} />
+        <LaunchEnvPane bind:env />
         <p class="text-xs text-txtsecondary mt-1 font-mono break-all">{config.gguf}</p>
         {:else if selectedV}
           {@const sv = selectedV}
@@ -3684,6 +3695,7 @@
             inherited={customArgs}
             variant
           />
+          <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
         {/if}
         {/if}
       {/if}

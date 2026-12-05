@@ -1084,6 +1084,7 @@ func ExtraImageAsOverride(m ExtraImageModel) Override {
 		CustomArgs:               m.CustomArgs,
 		CustomArgsOff:            m.CustomArgsOff,
 		ExtraArgs:                m.ExtraArgs,
+		Env:                      m.Env,
 		Unlisted:                 m.Unlisted,
 		PromptEnhancer:           m.PromptEnhancer,
 		PromptEnhancerEdit:       m.PromptEnhancerEdit,
@@ -1128,6 +1129,7 @@ func ApplyOverrideToExtraImage(m ExtraImageModel, ov *Override) ExtraImageModel 
 	m.CustomArgs = ov.CustomArgs
 	m.CustomArgsOff = ov.CustomArgsOff
 	m.ExtraArgs = ov.ExtraArgs
+	m.Env = ov.Env
 	m.Unlisted = ov.Unlisted
 	m.PromptEnhancer = ov.PromptEnhancer
 	m.PromptEnhancerEdit = ov.PromptEnhancerEdit
@@ -1177,7 +1179,8 @@ func emitExtraImageModels(b *strings.Builder, s Settings, overrides []Override, 
 			fmt.Fprintf(b, "      %s\n", line)
 		}
 		fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
-		writeSingleDeviceEnv(b, s, imageExe(s, &Override{Backend: m.Backend}))
+		eov := &Override{Backend: m.Backend, Env: m.Env}
+		writeSingleDeviceEnv(b, s, imageExe(s, eov), eov)
 		writeEstVram(b, extraImageBudget(s, m))
 		b.WriteString("    checkEndpoint: /\n")
 		writeEnhancerBlock(b, s, name, m.PromptEnhancer, m.PromptEnhancerEdit, m.PromptEnhancerPrompt, m.PromptEnhancerEditPrompt)
@@ -1226,7 +1229,7 @@ func emitImageModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 	}
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
 	writeMissingComponents(b, missing)
-	writeSingleDeviceEnv(b, s, imageExe(s, ov))
+	writeSingleDeviceEnv(b, s, imageExe(s, ov), ov)
 	// Admission estimate = the whole budget this model was sized against, NOT the
 	// --max-vram it launches with: that one is only the graph-cut headroom left
 	// once the resident weights are paid for, so charging the scheduler that
