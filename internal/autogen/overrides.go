@@ -53,8 +53,9 @@ type Settings struct {
 	// kind "strata" backend row, which covers the standard layout; set it only
 	// for an install whose launcher does not sit at <data>\terminal\...\bin.
 	StrataDataDir string `yaml:"strataDataDir"`
-	// StrataHipOrdinal pins the HIP device of every Strata model. nil leaves each
-	// run config's own hip_ordinal alone (see config.StrataConfig.HipOrdinal).
+	// StrataHipOrdinal pins the HIP device of every Strata model. nil leaves a
+	// run config's own hip_ordinal alone, and fills a missing one from HIP's own
+	// device list when that lists exactly one card (stratahip.go).
 	StrataHipOrdinal *int `yaml:"strataHipOrdinal"`
 	// KvQuant pins the fleet-wide default KV cache type (-ctk/-ctv) for every
 	// llama-backed LLM: f32 | f16 | bf16 | q8_0 | q5_1 | q5_0 | q4_1 | q4_0.

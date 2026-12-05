@@ -69,6 +69,10 @@ type StrataModel struct {
 	SizeBytes int64
 	// RamKeepGiB is the run config's own --ram-keep-gib, -1 when its args set none.
 	RamKeepGiB float64
+	// Backend is the run config's engine family ("hip", "cuda", ...), and
+	// HasHipOrdinal whether setup recorded the card's HIP ordinal (stratahip.go).
+	Backend       string
+	HasHipOrdinal bool
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -82,6 +86,9 @@ type strataRunConfig struct {
 	// models folder (strataLeftovers).
 	Args         []string `json:"args"`
 	CustomSource string   `json:"custom_source"`
+	// Backend and HipOrdinal decide whether QM pins the HIP device (stratahip.go).
+	Backend    string `json:"backend"`
+	HipOrdinal any    `json:"hip_ordinal"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -156,6 +163,9 @@ func DiscoverStrataModels(dataDir string) []StrataModel {
 			Family:     strings.TrimSpace(rc.BaseFamily),
 			SizeBytes:  rc.CustomBytes,
 			RamKeepGiB: strataArgFloat(rc.Args, "--ram-keep-gib"),
+			Backend:    strings.ToLower(strings.TrimSpace(rc.Backend)),
+			// Strata treats an empty string as unset too (serve/server.py hip_visible).
+			HasHipOrdinal: rc.HipOrdinal != nil && strings.TrimSpace(fmt.Sprint(rc.HipOrdinal)) != "",
 		})
 	}
 	return out
@@ -310,8 +320,8 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	if ctx > 0 {
 		fmt.Fprintf(b, "      maxContext: %d\n", ctx)
 	}
-	if s.StrataHipOrdinal != nil {
-		fmt.Fprintf(b, "      hipOrdinal: %d\n", *s.StrataHipOrdinal)
+	if hip := strataHipOrdinal(s, dataDir, m); hip != nil {
+		fmt.Fprintf(b, "      hipOrdinal: %d\n", *hip)
 	}
 	// Always written when non-zero, even when it repeats the run config's own
 	// value: the spawn-time RAM check reads it from here to know the engine will
