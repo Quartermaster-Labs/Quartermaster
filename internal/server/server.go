@@ -471,7 +471,11 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 		// refusal is memoised against the number that actually produced it rather
 		// than the stale one we started from.
 		lastFree := freeGB
-		offload := func(free float64, freeOK bool) ([]string, error) {
+		// over reports a plan that kept the args while its estimate exceeds the
+		// reading: a pinned placement launches as written whatever the number
+		// says, so its args never change and only `over` says the reading
+		// mattered and is worth reconfirming after an eviction.
+		offload := func(free float64, freeOK bool) ([]string, bool, error) {
 			if freeOK {
 				lastFree = free
 			}
@@ -500,7 +504,7 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			if err == nil {
 				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free)
 			}
-			return out, err
+			return out, freeOK && est.VramGB > placeFree, err
 		}
 		n := 0
 		samplePolicy := s.offloadSettingsVal().DevicePolicy()
@@ -527,7 +531,8 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 
 // offloadWithReclaim runs the offload guard once against the (possibly stale,
 // cached) free reading. If that reading MATTERED — the guard refused for lack of
-// VRAM, OR it offloaded more than the baked plan — it re-probes a FRESH reading
+// VRAM, it offloaded more than the baked plan, OR it kept the baked plan while
+// its estimate exceeds the reading (`over`: a pinned placement) — it re-probes a FRESH reading
 // up to `tries` times, `sleep` apart, retrying the guard against each. This
 // absorbs the post-eviction reclaim lag (the cached sample predates the eviction
 // and the driver frees a killed process's VRAM lazily), so a stale-low sample
@@ -536,14 +541,24 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 // still returns on the first call with no probing. `!ok` (no GPU telemetry)
 // passes straight through. Pure/injectable so the retry behavior is unit-testable
 // without a GPU.
+//
+// The pinned case is why `over` exists. A pin's args come back unchanged, which
+// read as "ample VRAM" and skipped the wait, so a pinned Qwen4-35B-A3B spawned
+// at free=16.9GB while the evicted Strata engine was still releasing ~7GB. The
+// allocations that lost the race were demoted to system memory (~0.4GB, under
+// the demotion tracker's 512MB floor, so "resident as planned"), and they were
+// the prefill compute buffer: 496 t/s prefill against 3985 on a clean load,
+// decode 102 against 112.
 func offloadWithReclaim(orig []string, freeGB float64, ok bool,
-	offload func(free float64, freeOK bool) ([]string, error),
+	offload func(free float64, freeOK bool) ([]string, bool, error),
 	sample func() (float64, bool), sleep func(), tries int) ([]string, error) {
-	out, err := offload(freeGB, ok)
+	out, over, err := offload(freeGB, ok)
+	settled := func() bool { return err == nil && !over && sameArgs(out, orig) }
 	// Fast path: no telemetry to second-guess, or the guard trusted the baked
-	// plan as-is (ample VRAM). Only a refusal or an actual offload change means
-	// the (stale) reading drove the outcome and is worth reconfirming.
-	if !ok || (err == nil && sameArgs(out, orig)) {
+	// plan as-is (ample VRAM). Only a refusal, an actual offload change, or a
+	// kept plan the reading cannot hold means the (stale) reading drove the
+	// outcome and is worth reconfirming.
+	if !ok || settled() {
 		return out, err
 	}
 	// Keep probing while reclaim is still in flight. Accepting the FIRST
@@ -560,8 +575,8 @@ func offloadWithReclaim(orig []string, freeGB float64, ok bool,
 		if !fok {
 			continue
 		}
-		out, err = offload(fresh, true)
-		if err == nil && sameArgs(out, orig) {
+		out, over, err = offload(fresh, true)
+		if settled() {
 			return out, nil
 		}
 		if fresh <= bestFree+vramReclaimEpsilonGB && err == nil {

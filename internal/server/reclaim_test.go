@@ -13,16 +13,16 @@ import (
 func TestServer_OffloadWithReclaim(t *testing.T) {
 	baked := []string{"-ngl", "99", "--n-cpu-moe", "3"}
 	offloaded := []string{"-ngl", "99", "--n-cpu-moe", "41"}
-	offload := func(free float64, ok bool) ([]string, error) {
+	offload := func(free float64, ok bool) ([]string, bool, error) {
 		switch {
 		case !ok:
-			return baked, nil // no reading -> trust baked plan
+			return baked, false, nil // no reading -> trust baked plan
 		case free < 4:
-			return nil, errors.New("insufficient VRAM")
+			return nil, false, errors.New("insufficient VRAM")
 		case free < 20:
-			return offloaded, nil // tight -> offload more than baked
+			return offloaded, false, nil // tight -> offload more than baked
 		default:
-			return baked, nil // ample -> leave the baked plan alone
+			return baked, false, nil // ample -> leave the baked plan alone
 		}
 	}
 	noSleep := func() {}
@@ -108,5 +108,32 @@ func TestServer_OffloadWithReclaim(t *testing.T) {
 	out, err = offloadWithReclaim(baked, 0, false, offload, sample, noSleep, 6)
 	if err != nil || !sameArgs(out, baked) || probes != 0 {
 		t.Fatalf("no-telemetry path: out=%v err=%v probes=%d (want passthrough, 0 probes)", out, err, probes)
+	}
+
+	// 7. A pinned placement keeps the baked args whatever the reading, so
+	//    unchanged args must not count as "ample". Spawned on a stale reading
+	//    taken while an evicted model is still releasing VRAM, it has to wait
+	//    for free to stop climbing before launching, or its allocations lose
+	//    the race and are demoted to system memory.
+	pinned := func(free float64, ok bool) ([]string, bool, error) {
+		return baked, ok && free < 22.6, nil // est 22.6GB, kept anyway
+	}
+	probes = 0
+	releasing := []float64{18.0, 21.7, 21.7}
+	sample = func() (float64, bool) {
+		i := min(probes, len(releasing)-1)
+		probes++
+		return releasing[i], true
+	}
+	out, err = offloadWithReclaim(baked, 16.9, true, pinned, sample, noSleep, 6)
+	if err != nil || !sameArgs(out, baked) || probes != 3 {
+		t.Fatalf("pinned reclaim: out=%v err=%v probes=%d (want baked after 3 probes: 18.0, 21.7, plateau)", out, err, probes)
+	}
+
+	// 7b. Pinned and the reading already holds the estimate -> no probing.
+	probes = 0
+	out, err = offloadWithReclaim(baked, 23.0, true, pinned, sample, noSleep, 6)
+	if err != nil || !sameArgs(out, baked) || probes != 0 {
+		t.Fatalf("pinned fits: out=%v err=%v probes=%d (want baked, 0 probes)", out, err, probes)
 	}
 }

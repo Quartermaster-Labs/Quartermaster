@@ -213,6 +213,13 @@ Five pieces, the first four surfaced through `/api/performance`:
   cold and `-ngl 64` after a swap. It therefore keeps probing until either the baked plan fits
   untouched or free VRAM stops climbing (`vramReclaimEpsilonGB`, reclaim finished). Costs one extra
   probe (~0.7 s) on a genuinely tight load.
+  **Unchanged args are not proof of fit.** A pinned placement (`placementPinned`) launches as
+  written whatever the reading, so the guard also reports `over` (estimate > the reading it placed
+  against) and that keeps the probe loop running too. Without it a pinned Qwen4-35B-A3B spawned at
+  free=16.9 GB while an evicted Strata was still releasing; ~0.4 GB lost the race and was demoted to
+  system memory, and it was the prefill compute buffer: 496 t/s prefill vs 3985 clean. The demotion
+  tracker's 512 MB floor called that load "resident as planned", so a small demotion can still be a
+  ruinous one.
 
 - **Post-load watchdog** — `vramGuard` (`vramguard.go`) sheds IDLE residents when foreign VRAM
   grows into their footprint. It publishes **two** ceilings, and the difference is load-bearing:
