@@ -16,7 +16,6 @@ package autogen
 // internal/server/strataconfig.go from the typed `strata:` block emitted here.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +90,16 @@ type StrataModel struct {
 	HasPrefill bool
 	// MTP is the model's MTP head folder (<custom_source>/mtp-rt), "" when none.
 	MTP string
+	// BaseModel is the run config's base_model (the quant, e.g. "UD-IQ4_XS"):
+	// with Family it keys the VRAM profile (strataknobs.go).
+	BaseModel string
+	// Kv, Spec, MaxContext and Prefill are the run config's own --kv, --spec,
+	// --max-context and --prefill ("" / 0 when its args set none), the values a
+	// knob left on its default falls back to.
+	Kv         string
+	Spec       int
+	MaxContext int
+	Prefill    string
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -99,6 +108,7 @@ type strataRunConfig struct {
 	DisplayName string `json:"display_name"`
 	Arch        string `json:"arch"`
 	BaseFamily  string `json:"base_family"`
+	BaseModel   string `json:"base_model"`
 	CustomBytes int64  `json:"custom_bytes"`
 	// Args and CustomSource are read only to find the files setup left in the
 	// models folder (strataLeftovers).
@@ -165,28 +175,9 @@ func strataRunConfigs(dataDir string) []string {
 func DiscoverStrataModels(dataDir string) []StrataModel {
 	var out []StrataModel
 	for _, f := range strataRunConfigs(dataDir) {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			continue
+		if m, ok := ReadStrataModel(f); ok {
+			out = append(out, m)
 		}
-		var rc strataRunConfig
-		if json.Unmarshal(raw, &rc) != nil || strings.TrimSpace(rc.ModelName) == "" {
-			continue
-		}
-		out = append(out, StrataModel{
-			Name:       strings.TrimSpace(rc.ModelName),
-			File:       f,
-			Display:    strings.TrimSpace(rc.DisplayName),
-			Arch:       strings.TrimSpace(rc.Arch),
-			Family:     strings.TrimSpace(rc.BaseFamily),
-			SizeBytes:  rc.CustomBytes,
-			RamKeepGiB: strataArgFloat(rc.Args, "--ram-keep-gib"),
-			Backend:    strings.ToLower(strings.TrimSpace(rc.Backend)),
-			// Strata treats an empty string as unset too (serve/server.py hip_visible).
-			HasHipOrdinal: rc.HipOrdinal != nil && strings.TrimSpace(fmt.Sprint(rc.HipOrdinal)) != "",
-			HasPrefill:    strataHasFlag(rc.Args, "--prefill"),
-			MTP:           strataMTPHead(rc.CustomSource),
-		})
 	}
 	return out
 }
@@ -317,10 +308,6 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	seen[name] = true
 
 	budget := vllmBudgetGB(s, ov)
-	ctx := 0
-	if ov != nil && ov.Ctx > 0 {
-		ctx = ov.Ctx
-	}
 
 	fmt.Fprintf(b, "\n  # strata=%s arch=%s family=%s (Strata, %s)\n", m.Name, orDash(m.Arch), orDash(m.Family), filepath.ToSlash(m.File))
 	fmt.Fprintf(b, "  %q:\n", name)
@@ -344,26 +331,29 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	}
 	writeDisplayName(b, s, name)
 	b.WriteString("    strata:\n")
-	fmt.Fprintf(b, "      source: %q\n", filepath.ToSlash(m.File))
-	// The floor only: the spawn raises it to the free VRAM beyond estVramGB.
-	fmt.Fprintf(b, "      reserveMiB: %d\n", strataMinReserveMiB)
-	if ctx > 0 {
-		fmt.Fprintf(b, "      maxContext: %d\n", ctx)
+	sc := StrataBlock(m, ov)
+	fmt.Fprintf(b, "      source: %q\n", sc.Source)
+	fmt.Fprintf(b, "      reserveMiB: %d\n", sc.ReserveMiB)
+	if sc.MaxContext > 0 {
+		fmt.Fprintf(b, "      maxContext: %d\n", sc.MaxContext)
 	}
 	if hip := strataHipOrdinal(s, dataDir, m); hip != nil {
 		fmt.Fprintf(b, "      hipOrdinal: %d\n", *hip)
 	}
-	// Always written when non-zero, even when it repeats the run config's own
-	// value: the spawn-time RAM check reads it from here to know the engine will
-	// fit itself to the free RAM instead of demanding the whole arena.
-	if keep := strataRamKeep(m); keep > 0 {
-		fmt.Fprintf(b, "      ramKeepGiB: %s\n", strconv.FormatFloat(keep, 'f', -1, 64))
+	if sc.RamKeepGiB > 0 {
+		fmt.Fprintf(b, "      ramKeepGiB: %s\n", strconv.FormatFloat(sc.RamKeepGiB, 'f', -1, 64))
 	}
-	if m.HasPrefill {
-		fmt.Fprintf(b, "      prefill: %q\n", strataPrefill)
+	if sc.Prefill != "" {
+		fmt.Fprintf(b, "      prefill: %q\n", sc.Prefill)
 	}
-	if m.MTP != "" {
-		fmt.Fprintf(b, "      mtp: %q\n", filepath.ToSlash(m.MTP))
+	if sc.MTP != "" {
+		fmt.Fprintf(b, "      mtp: %q\n", sc.MTP)
+	}
+	if sc.Kv != "" {
+		fmt.Fprintf(b, "      kv: %q\n", sc.Kv)
+	}
+	if sc.Spec > 0 {
+		fmt.Fprintf(b, "      spec: %d\n", sc.Spec)
 	}
 	*emitted = append(*emitted, name)
 }

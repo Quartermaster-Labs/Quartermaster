@@ -347,6 +347,13 @@
   let vllmTensorParallel = $state<number | "">("");
   let vllmTokenizer = $state("");
   let vllmToolParser = $state("");
+  // Strata knobs (config.strata set). Blank / "" = Auto, which is the value QM
+  // launches with today (config.strata carries it for the Auto labels).
+  let strataKv = $state("");
+  let strataMtpOff = $state(false);
+  let strataSpec = $state("");
+  let strataPrefill = $state("");
+  let strataRamKeepGiB = $state<number | "">("");
   // vLLM's built-in --tool-call-parser names (`vllm serve --help=tool-call-parser`).
   // Suggestions only: a --tool-parser-plugin registers names no list can know.
   const VLLM_TOOL_PARSERS: ComboOption[] = [
@@ -548,6 +555,16 @@
   // cache and takes the source image per request, so the launch flags are the
   // backend pick, the cache budget (emitted by autogen) and extraArgs.
   const threeDMode = $derived(config?.is3d ?? false);
+  // Strata (MoE experts streamed from host RAM): no gguf, a run config instead.
+  // Its own form (no variants, no llama knobs) and its own estimate split:
+  // fixed weights, KV, MTP head, scratch, and an elastic expert cache that
+  // takes the rest of the budget. See internal/autogen/strata.md.
+  const strataMode = $derived(!!config?.strata);
+  // Draft tokens per step when the knob is on Auto: the MTP default with the
+  // head on, else the run config's own --spec.
+  const strataAutoSpec = $derived(
+    config?.strata ? (config.strata.hasMtp && !strataMtpOff ? config.strata.mtpSpec : config.strata.spec) : 0,
+  );
   // Which speech engine this model runs on. The two are not interchangeable
   // (TTS.cpp reads Kokoro/Parler/Orpheus ggufs, qwentts.cpp reads a talker +
   // paired codec), so the form blurb must not claim the wrong one.
@@ -620,6 +637,7 @@
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
       defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
       selectedV?.threads, selectedV?.parallel, selectedV?.ub, selectedV?.vramTargetGB,
@@ -637,6 +655,13 @@
     cmdTimer = setTimeout(async () => {
       try {
         const layers = await previewCmd(modelId!, ov);
+        // A Strata model's preview is a plain {cmd}: the serve command plus the
+        // engine args of the derived run config, with no flag table behind it.
+        if (strataMode) {
+          cmdLayers = null;
+          cmdDraft = layers.cmd ?? "";
+          return;
+        }
         cmdLayers = layers;
         cmdDraft = layers.effective;
       } catch {
@@ -997,6 +1022,11 @@
     vllmTensorParallel = o?.vllmTensorParallel ? o.vllmTensorParallel : "";
     vllmTokenizer = o?.vllmTokenizer ?? "";
     vllmToolParser = o?.vllmToolParser ?? "";
+    strataKv = o?.strataKv ?? "";
+    strataMtpOff = o?.strataMtp === "off";
+    strataSpec = o?.strataSpec ? String(o.strataSpec) : "";
+    strataPrefill = o?.strataPrefill ?? "";
+    strataRamKeepGiB = o?.strataRamKeepGiB ? o.strataRamKeepGiB : "";
     reasoningOn = (o?.reasoningFmt ?? "") !== "off";
     reasoningBudget = o?.reasoningBudget ? o.reasoningBudget : "";
     preserveThinking = o?.preserveThinking ?? true;
@@ -1185,7 +1215,8 @@
         detectedEnhancers = [];
       }
       const o = cfg.override;
-      autoCtx = parseCtx(cfg.cmd);
+      // A Strata serve command carries no -c: its Auto window is the run config's.
+      autoCtx = cfg.strata ? cfg.strata.maxContext : parseCtx(cfg.cmd);
       cmdDraft = cfg.cmd; // render effect refreshes this to the canonical (${PORT}) form
       seedFromOverride(o);
       defaultVariants = (cfg.defaultVariants ?? []).map((v) => ({ ...v }));
@@ -1265,9 +1296,13 @@
       selectedV?.kvInRam, selectedV?.cpuOffload,
       selectedV?.checkpointMinStep, selectedV?.ropeScaling,
       selectedV?.parallel, selectedV?.customArgs,
+      // Strata: KV type, the MTP head and the draft window come out of the
+      // expert cache; the prompt chunk borrows from it.
+      strataKv, strataMtpOff, strataSpec, strataPrefill,
     ];
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
+    // Strata passes: its estimate has its own server-side model.
     if (!open || !config || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm) return;
     clearTimeout(estTimer);
     estTimer = setTimeout(runEstimate, 100);
@@ -1282,7 +1317,7 @@
   $effect(() => {
     modelId;
     open;
-    if (!open || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm) {
+    if (!open || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm || strataMode) {
       loraList = { dir: "", files: [] };
       return;
     }
@@ -1319,7 +1354,18 @@
         selV && get(models).some((m) => m.id === `${modelId}-${selV.name}`)
           ? `${modelId}-${selV.name}`
           : modelId;
-      const params = selectedV
+      // Strata takes only its own knobs: the llama fields below mean nothing to
+      // its engine, and the server would ignore them anyway.
+      const params = strataMode
+        ? {
+            ctx: ctxAuto ? undefined : Number(ctx),
+            vram: vramAuto ? undefined : Number(vramTarget),
+            strataKv: strataKv || undefined,
+            strataMtp: strataMtpOff ? "off" : undefined,
+            strataSpec: Number(strataSpec) || undefined,
+            strataPrefill: strataPrefill.trim() || undefined,
+          }
+        : selectedV
         ? {
             ctx: selectedV.ctx ? Number(selectedV.ctx) : ctxAuto ? undefined : Number(ctx),
             kvK: selectedV.kvK || kvK || undefined,
@@ -1418,6 +1464,11 @@
       vllmTensorParallel: vllmTensorParallel === "" ? 0 : Number(vllmTensorParallel),
       vllmTokenizer,
       vllmToolParser: vllmToolParser.trim(),
+      strataKv,
+      strataMtp: strataMtpOff ? "off" : "",
+      strataSpec: Number(strataSpec) || 0,
+      strataPrefill: strataPrefill.trim(),
+      strataRamKeepGiB: strataRamKeepGiB === "" ? 0 : Number(strataRamKeepGiB),
       spec,
       mmproj: mmprojMode,
       reasoningFmt: reasoningOn ? "" : "off",
@@ -1681,7 +1732,7 @@
   // a debounced keystroke cannot make the confirm lie. Checks the Default tab
   // and every variant that carries its own text.
   async function unknownLaunchFlags(): Promise<string[]> {
-    if (!modelId || isVllm || audioMode || samMode) return [];
+    if (!modelId || isVllm || audioMode || samMode || strataMode) return [];
     const ask = (ov: ModelOverride) =>
       previewCmd(modelId!, ov)
         .then((l) => (l.issues ?? []).filter((i) => i.kind === "unknown").map((i) => i.token))
@@ -1827,12 +1878,27 @@
                   {estimate.estRamGB.toFixed(1)}{estimate.maxRamGB ? `/${estimate.maxRamGB.toFixed(0)}` : ""}G
                 </div>
               </div>
-              <div class="leading-tight">
-                <div use:tip={"GPU layers"}><span class="text-txtsecondary">GPU</span> {nglDisplay(estimate.ngl, config.blockCount)}</div>
-                <div use:tip={"CPU-offloaded MoE layers"}><span class="text-txtsecondary">MoE</span> {estimate.nCpuMoe}</div>
-              </div>
+              {#if estimate.strata}
+                <!-- Strata has no layer placement: every layer is on the GPU and
+                     the experts stream through a cache, so the readouts are the
+                     cache's size and the KV type that shaped it. -->
+                <div class="leading-tight">
+                  <div use:tip={"Expert slots the GPU cache holds; the rest stream from host RAM on a miss"}><span class="text-txtsecondary">Slots</span> {estimate.strataProfiled ? (estimate.expertSlots ?? 0).toLocaleString() : "-"}</div>
+                  <div use:tip={"KV cache type"}><span class="text-txtsecondary">KV</span> {estimate.strataKv || "-"}</div>
+                </div>
+              {:else}
+                <div class="leading-tight">
+                  <div use:tip={"GPU layers"}><span class="text-txtsecondary">GPU</span> {nglDisplay(estimate.ngl, config.blockCount)}</div>
+                  <div use:tip={"CPU-offloaded MoE layers"}><span class="text-txtsecondary">MoE</span> {estimate.nCpuMoe}</div>
+                </div>
+              {/if}
             </div>
           </div>
+          {#if estimate.strata && !estimate.strataProfiled}
+            <p class="mt-1 font-mono text-[0.65rem] text-txtsecondary">
+              No VRAM profile for this Strata model yet, so the bar shows its whole budget. The engine fills exactly that much.
+            </p>
+          {/if}
           {#if estimate.ramExceeded}
             <p class="mt-1 font-mono text-[0.65rem] text-error">⚠ Estimated RAM exceeds the configured ceiling.</p>
           {/if}
@@ -1958,7 +2024,9 @@
       {/snippet}
 
       {#if config}
-        {#if classBackends.length > 0}
+        <!-- Not for Strata: its engine is the model (a run config, no gguf), and a
+             llama pin would be refused by autogen. -->
+        {#if classBackends.length > 0 && !strataMode}
           <div class="flex items-center gap-2">
             <span class="text-txtsecondary text-sm">Backend</span>
             {@render hint("Which inference backend serves this model. Auto uses the ★ default for the model's class (Settings → Backends). Switching backend kind changes which knobs apply.")}
@@ -2625,6 +2693,138 @@
             Launch parameters {config.hasOverride ? "(custom)" : "(autogen default)"}
           </summary>
           <textarea value={cmdDraft} readonly spellcheck="false" rows="4" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
+          <p class="text-xs text-txtsecondary mt-1 font-mono break-all">{config.gguf}</p>
+        </details>
+        {:else if strataMode && config.strata}
+        <!-- Strata form. The engine streams MoE experts from host RAM through a
+             GPU cache that takes whatever the budget leaves, so every knob here
+             trades against cache slots (the bar above shows the split). No
+             variants: a Strata model is one run config. Blank / Auto = the value
+             in each label, which is what QM launches with today. answer_room and
+             the routing tail skip are not knobs: QM forces them off because they
+             change the output (internal/autogen/strata.md). -->
+        {@const st = config.strata}
+        <div class="grid grid-cols-2 gap-3">
+          <p class="col-span-2 text-xs text-txtsecondary">
+            Served by <code>Strata</code>{st.family ? ` (${st.family}${st.baseModel ? `, ${st.baseModel}` : ""})` : ""}.
+            The experts stream from host RAM through a GPU cache sized to whatever the VRAM budget
+            leaves after the weights, KV, draft head and scratch, so a bigger window or KV type
+            costs cache slots rather than VRAM.
+          </p>
+
+          <label class="flex flex-col gap-1 text-sm col-span-2">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Context window
+              {@render hint("--max-context. Auto = the run config's own window. The KV for the whole window is reserved up front, out of the expert cache.")}
+              <span class="ml-auto font-mono text-txtmain">
+                {ctxAuto ? (autoCtx ? `auto · ${fmtCtx(autoCtx)}` : "auto") : fmtCtx(ctx)}
+              </span>
+            </span>
+            <div class="flex items-center gap-3">
+              <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
+                <Toggle size="sm" bind:checked={ctxAuto} /> Auto
+              </label>
+              <input type="range" min={CTX_MIN} max={nativeCtx} step="4096" bind:value={ctx} disabled={ctxAuto} use:wheelAdjust class="flex-1 disabled:opacity-40" />
+              <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {fmtCtx(nativeCtx)}</span>
+            </div>
+          </label>
+
+          <label class="flex flex-col gap-1 text-sm col-span-2">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Target VRAM
+              {@render hint("The budget Strata fills. Auto = the global target. At spawn QM reserves everything beyond it, so the engine uses exactly this much and the expert cache grows or shrinks to fit.")}
+              <span class="ml-auto font-mono text-txtmain">
+                {vramAuto ? (globalTargetGB ? `auto · ${globalTargetGB.toFixed(1)} GB` : "auto") : `${Number(vramTarget).toFixed(1)} GB`}
+              </span>
+            </span>
+            <div class="flex items-center gap-3">
+              <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
+                <Toggle size="sm" bind:checked={vramAuto} /> Auto
+              </label>
+              <input type="range" min="0" max={maxVram} step="0.5" bind:value={vramTarget} disabled={vramAuto} use:wheelAdjust class="flex-1 disabled:opacity-40" />
+              <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {maxVram.toFixed(0)}G</span>
+            </div>
+          </label>
+
+          <div class="flex flex-col gap-1 text-sm">
+            <span class="text-txtsecondary flex items-center gap-1">
+              KV cache type
+              {@render hint("--kv. Smaller types leave more expert slots; int8 also measured ~10% faster prefill than fp16 on Qwen4.")}
+            </span>
+            <Select
+              bind:value={strataKv}
+              options={[{ value: "", label: `Auto (${st.kv || "engine default"})` }, ...st.kvTypes.map((k) => ({ value: k, label: k }))]}
+              ariaLabel="Strata KV cache type"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1 text-sm">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Draft tokens
+              {@render hint("--spec: tokens proposed per step. The model verifies every draft, so this sets speed, not the answer. Auto = 3 with the MTP head (measured best on Qwen4), else the run config's own.")}
+            </span>
+            <Select
+              bind:value={strataSpec}
+              options={[{ value: "", label: `Auto (${strataAutoSpec || "engine default"})` }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))]}
+              ariaLabel="Strata draft tokens"
+            />
+          </div>
+
+          {#if st.hasMtp}
+            <label class="flex items-center gap-2 text-sm col-span-2">
+              <Toggle size="sm" checked={!strataMtpOff} onchange={(on) => (strataMtpOff = !on)} />
+              <span class="text-txtsecondary flex items-center gap-1">
+                MTP draft head
+                {@render hint("--mtp: the multi-token-prediction head drafts the tokens above. Off frees its weights and KV for expert slots, at the cost of decode speed.")}
+              </span>
+            </label>
+          {/if}
+
+          <label class="flex flex-col gap-1 text-sm">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Prompt chunk
+              {@render hint("--prefill: how much prompt each prefill step takes. auto:N lets the engine pick up to N tokens. The chunk's scratch is borrowed from the expert cache while a prompt is processed. Blank = Auto.")}
+            </span>
+            <input type="text" bind:value={strataPrefill} class="cfg-input font-mono" placeholder={st.prefill || "engine default"} spellcheck="false" />
+          </label>
+
+          <label class="flex flex-col gap-1 text-sm">
+            <span class="text-txtsecondary flex items-center gap-1">
+              RAM to keep free (GiB)
+              {@render hint("--ram-keep-gib: Strata keeps a full RAM copy of the experts only when this much stays free after it; otherwise it copies the hottest and reads the rest from the model files. Blank = Auto.")}
+            </span>
+            <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
+          </label>
+
+          <label class="flex flex-col gap-1 text-sm col-span-2">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Extra serve args
+              {@render hint("Appended verbatim to the strata serve command. Engine flags belong in the knobs above: they go into the derived run config, not this line.")}
+            </span>
+            <input type="text" bind:value={customArgs} class="cfg-input font-mono" spellcheck="false" />
+          </label>
+          <div class="col-span-2"><LaunchEnvPane bind:env /></div>
+          <label class="flex items-center gap-2 text-sm">
+            <Toggle size="sm" bind:checked={unlisted} />
+            <span class="text-txtsecondary flex items-center gap-1">
+              Unlisted
+              {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}
+            </span>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <Toggle size="sm" bind:checked={skip} />
+            <span class="text-txtsecondary flex items-center gap-1">
+              Skip (don't emit)
+              {@render hint("Exclude this model from the generated config entirely.")}
+            </span>
+          </label>
+        </div>
+
+        <details class="group">
+          <summary class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain">
+            Launch parameters {config.hasOverride ? "(custom)" : "(autogen default)"}
+          </summary>
+          <textarea value={cmdDraft} readonly spellcheck="false" rows="10" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
           <p class="text-xs text-txtsecondary mt-1 font-mono break-all">{config.gguf}</p>
         </details>
         {:else}

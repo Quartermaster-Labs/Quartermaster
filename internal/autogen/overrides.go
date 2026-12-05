@@ -705,8 +705,23 @@ type Override struct {
 	// every request that carries `tools` without one, and the parser is
 	// per-family, so it cannot be a fleet-wide default.
 	VllmToolParser string `yaml:"vllmToolParser"`
-	Spec           string `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
-	ReasoningFmt   string `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
+	// --- Strata knobs (kind "strata"; strataknobs.go). Each zero value keeps
+	// QM's default. Ctx and VramTargetGB apply too. ---
+	// StrataKv => --kv (fp16|int8|fp8|k8v4|q4_0). "" => the run config's own.
+	StrataKv string `yaml:"strataKv,omitempty"`
+	// StrataMtp "off" launches without the model's MTP head. "" => on when the
+	// model has one.
+	StrataMtp string `yaml:"strataMtp,omitempty"`
+	// StrataSpec => --spec (tokens drafted per step). 0 => 3 with the MTP head,
+	// the run config's own without it.
+	StrataSpec int `yaml:"strataSpec,omitempty"`
+	// StrataPrefill => --prefill (N, auto or auto:N). "" => auto:32768 when the
+	// run config sets --prefill.
+	StrataPrefill string `yaml:"strataPrefill,omitempty"`
+	// StrataRamKeepGiB => --ram-keep-gib. 0 => the run config's own, else 8.
+	StrataRamKeepGiB float64 `yaml:"strataRamKeepGiB,omitempty"`
+	Spec             string  `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
+	ReasoningFmt     string  `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
 	// ReasoningBudget caps thinking tokens (--reasoning-budget N). 0 => omit (no
 	// cap). Inherited by ctx-tier variants; named variants are standalone.
 	ReasoningBudget int    `yaml:"reasoningBudget"`

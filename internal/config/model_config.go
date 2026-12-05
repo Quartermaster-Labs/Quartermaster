@@ -313,6 +313,12 @@ type StrataConfig struct {
 	// config turns drafting to "mtp" and passes --mtp with QM's speculation
 	// defaults. Empty leaves the run config's drafting alone.
 	MTP string `yaml:"mtp"`
+	// Kv sets --kv in the engine args (the KV cache type). Empty leaves the run
+	// config's own value alone.
+	Kv string `yaml:"kv"`
+	// Spec sets --spec (tokens drafted per step). 0 means QM's default: 3 with
+	// the MTP head, the run config's own value without it.
+	Spec int `yaml:"spec"`
 }
 
 // Empty reports whether this model carries no Strata block.

@@ -403,7 +403,7 @@ const hashCacheSuffix = ".modelhash"
 // once a load has measured the estimate overshooting, vramcredit.go), and an
 // MoE whose auto drafter cost it expert layers drops the drafter
 // (drafterdrop.go).
-const genVersion = "v141"
+const genVersion = "v142"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

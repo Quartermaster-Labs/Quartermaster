@@ -1,0 +1,182 @@
+package autogen
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+// qwen4Strata is the profiled model as discovery reads it from the recorded
+// run config.
+func qwen4Strata() StrataModel {
+	return StrataModel{
+		Name: "qwen4", File: "x.json", Family: "qwen4-35b-a3b", BaseModel: "UD-IQ4_XS",
+		SizeBytes: 19922402432, RamKeepGiB: -1, HasPrefill: true, MTP: "D:/m/mtp-rt",
+		Kv: "int8", Spec: 2, MaxContext: 32768, Prefill: "4096",
+	}
+}
+
+// The parts sum to the total, and nothing is negative.
+func strataSum(t *testing.T, r EstimateResult) {
+	t.Helper()
+	sum := strataFixedMiB(r) / 1024
+	for _, v := range []float64{r.KvReserveGB, r.DraftGB, r.ComputeBufGB, r.ExpertCacheGB, r.PromptChunkGB} {
+		if v < 0 {
+			t.Fatalf("negative part in %+v", r)
+		}
+		sum += v
+	}
+	if math.Abs(sum-r.EstVramGB) > 0.03 {
+		t.Fatalf("parts sum to %.2f, total %.2f: %+v", sum, r.EstVramGB, r)
+	}
+}
+
+func strataFixedMiB(EstimateResult) float64 {
+	return strataProfiles["qwen4-35b-a3b/ud-iq4_xs"].fixedMiB
+}
+
+func TestStrataEstimate_Qwen4(t *testing.T) {
+	m := qwen4Strata()
+	// The live entry: 256K window, int8 KV, MTP head, auto:32768 chunks, a 21 GB
+	// budget. KV = 262144 x 11840 B + 60 MiB = 3020 MiB, the head 1189 MiB, the
+	// unreported buffers 2200 MiB; the cache takes the remaining 12361 MiB.
+	sc := StrataBlock(m, &Override{Ctx: 262144})
+	r := StrataEstimate(m, sc, 21)
+	strataSum(t, r)
+	if !r.Strata || !r.StrataProfiled || r.StrataKv != "int8" || r.Ctx != 262144 {
+		t.Fatalf("labels: %+v", r)
+	}
+	for name, c := range map[string][2]float64{
+		"kv":    {r.KvReserveGB, 3020.0 / 1024},
+		"draft": {r.DraftGB, 1189.0 / 1024},
+		"buf":   {r.ComputeBufGB, 2200.0 / 1024},
+		"cache": {r.ExpertCacheGB + r.PromptChunkGB, 12361.0 / 1024},
+		"total": {r.EstVramGB, 21},
+	} {
+		if math.Abs(c[0]-c[1]) > 0.02 {
+			t.Errorf("%s = %.3f GB, want %.3f", name, c[0], c[1])
+		}
+	}
+	// A 32768-token chunk borrows 273 + 0.265 x 32768 MiB of the cache.
+	if want := (273 + 0.265*32768) / 1024; math.Abs(r.PromptChunkGB-want) > 0.02 {
+		t.Errorf("prompt chunk = %.2f GB, want %.2f", r.PromptChunkGB, want)
+	}
+	if want := 7606; r.ExpertSlots < want-2 || r.ExpertSlots > want+2 {
+		t.Errorf("slots = %d", r.ExpertSlots)
+	}
+
+	// fp16 KV and the MTP head both come out of the cache, not the total.
+	fp16 := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144, StrataKv: "fp16"}), 21)
+	strataSum(t, fp16)
+	if fp16.ExpertSlots >= r.ExpertSlots || fp16.EstVramGB != r.EstVramGB {
+		t.Errorf("fp16: slots %d vs int8 %d, total %.2f vs %.2f", fp16.ExpertSlots, r.ExpertSlots, fp16.EstVramGB, r.EstVramGB)
+	}
+	noMtp := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144, StrataMtp: StrataMtpOff}), 21)
+	if noMtp.DraftGB != 0 || noMtp.ExpertSlots <= r.ExpertSlots {
+		t.Errorf("MTP off: draft %.2f, slots %d vs %d", noMtp.DraftGB, noMtp.ExpertSlots, r.ExpertSlots)
+	}
+}
+
+func TestStrataEstimate_CacheCapAndDefaults(t *testing.T) {
+	m := qwen4Strata()
+	// A budget past every expert: the cache stops at 10240 slots and the total
+	// comes in under the budget.
+	r := StrataEstimate(m, StrataBlock(m, nil), 40)
+	strataSum(t, r)
+	if r.ExpertSlots != 10240 || r.EstVramGB >= 40 {
+		t.Errorf("capped: slots %d, total %.2f", r.ExpertSlots, r.EstVramGB)
+	}
+	// No ctx in the block: the run config's own window.
+	if r.Ctx != 32768 {
+		t.Errorf("ctx = %d, want the run config's 32768", r.Ctx)
+	}
+	// A budget too small for the rest leaves no cache, never a negative one.
+	if r := StrataEstimate(m, StrataBlock(m, nil), 4); r.ExpertCacheGB != 0 || r.PromptChunkGB != 0 {
+		t.Errorf("tiny budget: %+v", r)
+	}
+}
+
+func TestStrataEstimate_Unprofiled(t *testing.T) {
+	m := StrataModel{File: "x.json", Family: "other", RamKeepGiB: -1}
+	r := StrataEstimate(m, StrataBlock(m, nil), 21)
+	if !r.Strata || r.StrataProfiled || r.EstVramGB != 21 || r.ExpertCacheGB != 0 || r.KvReserveGB != 0 {
+		t.Errorf("unprofiled model was split: %+v", r)
+	}
+}
+
+func TestStrataKnobErr(t *testing.T) {
+	for _, ov := range []Override{
+		{}, {StrataKv: "q4_0"}, {StrataMtp: "off"}, {StrataSpec: 4},
+		{StrataPrefill: "auto"}, {StrataPrefill: "auto:65536"}, {StrataPrefill: "8192"}, {StrataRamKeepGiB: 12},
+	} {
+		if err := StrataKnobErr(ov); err != nil {
+			t.Errorf("%+v refused: %v", ov, err)
+		}
+	}
+	for _, ov := range []Override{
+		{StrataKv: "q8_0"}, {StrataMtp: "on"}, {StrataSpec: 1}, {StrataSpec: 9},
+		{StrataPrefill: "auto --x"}, {StrataPrefill: "-1"}, {StrataRamKeepGiB: -1},
+	} {
+		if StrataKnobErr(ov) == nil {
+			t.Errorf("%+v accepted", ov)
+		}
+	}
+}
+
+func TestStrataBlock(t *testing.T) {
+	m := qwen4Strata()
+	auto := StrataBlock(m, nil)
+	if auto.Prefill != strataPrefill || auto.MTP != "D:/m/mtp-rt" || auto.RamKeepGiB != strataRamKeepGiB ||
+		auto.ReserveMiB != strataMinReserveMiB || auto.Kv != "" || auto.Spec != 0 || auto.MaxContext != 0 {
+		t.Errorf("defaults: %+v", auto)
+	}
+	set := StrataBlock(m, &Override{Ctx: 65536, StrataKv: "fp16", StrataMtp: StrataMtpOff, StrataSpec: 4, StrataPrefill: "8192", StrataRamKeepGiB: 12})
+	want := config.StrataConfig{Source: "x.json", ReserveMiB: strataMinReserveMiB, MaxContext: 65536, RamKeepGiB: 12, Prefill: "8192", Kv: "fp16", Spec: 4}
+	if set != want {
+		t.Errorf("knobs:\n got %+v\nwant %+v", set, want)
+	}
+	// A run config without --prefill gets one only when the knob asks.
+	m.HasPrefill = false
+	if sc := StrataBlock(m, nil); sc.Prefill != "" {
+		t.Errorf("prefill invented: %q", sc.Prefill)
+	}
+}
+
+// The knobs reach the generated block, and a run config reads back its own
+// values for the editor's Auto labels.
+func TestGenerate_StrataKnobs(t *testing.T) {
+	withCard(t, 24, true)
+	dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	head := filepath.Join(dataDir, "gguf-src", "mtp-rt")
+	if err := os.MkdirAll(head, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(head, strataMTPMarker), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dataDir, "install", "strata-demo.json")
+	m, ok := ReadStrataModel(file)
+	if !ok || m.Kv != "int8" || m.Spec != 2 || m.MaxContext != 32768 || m.Prefill != "4096" ||
+		m.Family != "qwen4-35b-a3b" || m.BaseModel != "UD-IQ4_XS" || !StrataProfiled(m) {
+		t.Fatalf("run config read as %+v", m)
+	}
+	gf := GenerateFile{Settings: strataSettings(t, launcher), Overrides: []Override{
+		{Match: "*/strata-demo.json", StrataKv: "fp16", StrataMtp: StrataMtpOff, StrataSpec: 4, StrataPrefill: "auto:65536", StrataRamKeepGiB: 12},
+	}}
+	out, err := Generate(gf, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("generated config does not load: %v\n%s", err, out)
+	}
+	sc := cfg.Models["strata-demo"].Strata
+	if sc.Kv != "fp16" || sc.Spec != 4 || sc.MTP != "" || sc.Prefill != "auto:65536" || sc.RamKeepGiB != 12 {
+		t.Errorf("knobs not emitted: %+v", sc)
+	}
+}

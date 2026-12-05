@@ -1,0 +1,286 @@
+package autogen
+
+// Strata's per-model knobs and the VRAM breakdown the config editor and the
+// dashboard draw for a Strata model. See strata.md ("Knobs" and "VRAM model").
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+// StrataKvTypes are the --kv values the engine takes, largest first.
+var StrataKvTypes = []string{"fp16", "int8", "fp8", "k8v4", "q4_0"}
+
+// StrataMtpOff is the Override.StrataMtp value that launches without the head.
+const StrataMtpOff = "off"
+
+// StrataDefaultPrefill is the --prefill QM sets when the run config carries one.
+const StrataDefaultPrefill = strataPrefill
+
+// StrataDefaultRamKeepGiB is the --ram-keep-gib QM asks for when the run config
+// sets none.
+const StrataDefaultRamKeepGiB = strataRamKeepGiB
+
+var strataPrefillRe = regexp.MustCompile(`^(auto(:[0-9]+)?|[0-9]+)$`)
+
+// StrataKnobErr validates the Strata fields of an override before it is saved.
+// Every value lands in the engine argv, so a free-form string must not reach it.
+func StrataKnobErr(ov Override) error {
+	if ov.StrataKv != "" && !slices.Contains(StrataKvTypes, ov.StrataKv) {
+		return fmt.Errorf("strata KV type %q: want one of %s", ov.StrataKv, strings.Join(StrataKvTypes, ", "))
+	}
+	if ov.StrataMtp != "" && ov.StrataMtp != StrataMtpOff {
+		return fmt.Errorf("strata MTP %q: want \"\" (on when the model has a head) or %q", ov.StrataMtp, StrataMtpOff)
+	}
+	if ov.StrataSpec != 0 && (ov.StrataSpec < 2 || ov.StrataSpec > 8) {
+		return fmt.Errorf("strata draft tokens %d: want 2-8, or 0 for the default", ov.StrataSpec)
+	}
+	if ov.StrataPrefill != "" && !strataPrefillRe.MatchString(ov.StrataPrefill) {
+		return fmt.Errorf("strata prompt chunk %q: want N, auto or auto:N", ov.StrataPrefill)
+	}
+	if ov.StrataRamKeepGiB < 0 || ov.StrataRamKeepGiB > 1024 {
+		return fmt.Errorf("strata RAM to keep free %g GiB: out of range", ov.StrataRamKeepGiB)
+	}
+	return nil
+}
+
+// ReadStrataModel reads one run config. ok is false for a file that is not one
+// (unreadable, not JSON, no model_name).
+func ReadStrataModel(path string) (StrataModel, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return StrataModel{}, false
+	}
+	var rc strataRunConfig
+	if json.Unmarshal(raw, &rc) != nil || strings.TrimSpace(rc.ModelName) == "" {
+		return StrataModel{}, false
+	}
+	return StrataModel{
+		Name:       strings.TrimSpace(rc.ModelName),
+		File:       path,
+		Display:    strings.TrimSpace(rc.DisplayName),
+		Arch:       strings.TrimSpace(rc.Arch),
+		Family:     strings.TrimSpace(rc.BaseFamily),
+		BaseModel:  strings.TrimSpace(rc.BaseModel),
+		SizeBytes:  rc.CustomBytes,
+		RamKeepGiB: strataArgFloat(rc.Args, "--ram-keep-gib"),
+		Backend:    strings.ToLower(strings.TrimSpace(rc.Backend)),
+		// Strata treats an empty string as unset too (serve/server.py hip_visible).
+		HasHipOrdinal: rc.HipOrdinal != nil && strings.TrimSpace(fmt.Sprint(rc.HipOrdinal)) != "",
+		HasPrefill:    strataHasFlag(rc.Args, "--prefill"),
+		MTP:           strataMTPHead(rc.CustomSource),
+		Kv:            strataArgString(rc.Args, "--kv"),
+		Spec:          int(math.Max(0, strataArgFloat(rc.Args, "--spec"))),
+		MaxContext:    int(math.Max(0, strataArgFloat(rc.Args, "--max-context"))),
+		Prefill:       strataArgString(rc.Args, "--prefill"),
+	}, true
+}
+
+// strataArgString reads a `--flag v` / `--flag=v` value from engine args, ""
+// when the flag is absent.
+func strataArgString(args []string, flag string) string {
+	for i, a := range args {
+		switch {
+		case a == flag && i+1 < len(args):
+			return strings.TrimSpace(args[i+1])
+		case strings.HasPrefix(a, flag+"="):
+			return strings.TrimSpace(strings.TrimPrefix(a, flag+"="))
+		}
+	}
+	return ""
+}
+
+// StrataBlock is the `strata:` block a model launches with: QM's defaults with
+// the override's knobs on top. The HIP ordinal is not here: the emitter adds it,
+// and finding it may run Strata's device probe, which a preview must not.
+func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
+	if ov == nil {
+		ov = &Override{}
+	}
+	sc := config.StrataConfig{
+		Source: filepath.ToSlash(m.File),
+		// The floor only: the spawn raises it to the free VRAM beyond estVramGB.
+		ReserveMiB: strataMinReserveMiB,
+		MaxContext: ov.Ctx,
+		// Always set when non-zero, even when it repeats the run config's own
+		// value: the spawn-time RAM check reads it from here to know the engine will
+		// fit itself to the free RAM instead of demanding the whole arena.
+		RamKeepGiB: strataRamKeep(m),
+		Kv:         ov.StrataKv,
+		Spec:       ov.StrataSpec,
+	}
+	if ov.StrataRamKeepGiB > 0 {
+		sc.RamKeepGiB = ov.StrataRamKeepGiB
+	}
+	switch {
+	case ov.StrataPrefill != "":
+		sc.Prefill = ov.StrataPrefill
+	case m.HasPrefill:
+		// Only replaces a --prefill the run config already carries, since only
+		// those engines are known to take it.
+		sc.Prefill = strataPrefill
+	}
+	if m.MTP != "" && ov.StrataMtp != StrataMtpOff {
+		sc.MTP = filepath.ToSlash(m.MTP)
+	}
+	return sc
+}
+
+// strataProfile is a model's VRAM cost model, fitted from the engine's own load
+// log lines ("expert cache N slots", "draft layer loaded, N MiB", "N MiB of VRAM
+// free with everything loaded"). The expert cache is ELASTIC: it takes whatever
+// the budget leaves after everything else, so the knobs move VRAM between the
+// cache and the rest rather than changing the total.
+type strataProfile struct {
+	// trainedCtx is the model's longest window.
+	trainedCtx int
+	// fixedMiB is every non-expert weight resident on the GPU.
+	fixedMiB float64
+	// kvBytes is the attention KV per token for each --kv type; kvExtraBytes is
+	// the per-token cost on top that does not shrink with the type (the
+	// GatedDeltaNet layers' scratch and indexing), stateMiB the recurrent state.
+	kvBytes      map[string]float64
+	kvExtraBytes float64
+	stateMiB     float64
+	// mtpBaseMiB is the MTP head's weights and graph; its own KV costs
+	// kvBytes/10 + mtpExtraBytes per token (one attention layer of ten).
+	mtpBaseMiB    float64
+	mtpExtraBytes float64
+	// scratchShortMiB / scratchLongMiB are the compute and staging buffers the
+	// engine reports nowhere, measured as the gap between the logged figures and
+	// the budget at <=32K and >=64K windows; linear in between.
+	scratchShortMiB, scratchLongMiB float64
+	// slotMiB is one cached expert; maxSlots every expert of every layer.
+	slotMiB  float64
+	maxSlots int
+	// chunkBaseMiB + chunkMiBPerToken is what a prompt chunk borrows from the
+	// expert cache while a prompt is read (given back for generation).
+	chunkBaseMiB, chunkMiBPerToken float64
+}
+
+// strataProfiles is keyed by base_family/base_model (lower case): the expert
+// and dense sizes depend on the quant as well as the architecture.
+var strataProfiles = map[string]strataProfile{
+	// Qwen4-35B-A3B UD-IQ4_XS on a 7900 XTX (HIP), Strata 0.1.74, from load
+	// logs at 32K/128K/256K windows with fp16 and int8 KV (2026-12-05).
+	"qwen4-35b-a3b/ud-iq4_xs": {
+		trainedCtx:       262144,
+		fixedMiB:         2734,
+		kvBytes:          map[string]float64{"fp16": 20480, "int8": 10560, "fp8": 10560, "k8v4": 8160, "q4_0": 5760},
+		kvExtraBytes:     1280,
+		stateMiB:         60,
+		mtpBaseMiB:       893,
+		mtpExtraBytes:    128,
+		scratchShortMiB:  1740,
+		scratchLongMiB:   2200,
+		slotMiB:          1.625,
+		maxSlots:         10240,
+		chunkBaseMiB:     273,
+		chunkMiBPerToken: 0.265,
+	},
+}
+
+func strataProfileFor(m StrataModel) (strataProfile, bool) {
+	p, ok := strataProfiles[strings.ToLower(m.Family+"/"+m.BaseModel)]
+	return p, ok
+}
+
+// StrataTrainedCtx is the model's longest window when its profile is known, 0
+// otherwise.
+func StrataTrainedCtx(m StrataModel) int {
+	p, _ := strataProfileFor(m)
+	return p.trainedCtx
+}
+
+// StrataProfiled reports whether QM has a VRAM model for this Strata model.
+func StrataProfiled(m StrataModel) bool {
+	_, ok := strataProfileFor(m)
+	return ok
+}
+
+// strataDefaultCtx is the window assumed when neither the block nor the run
+// config names one.
+const strataDefaultCtx = 32768
+
+// strataPrefillTokens is the prompt chunk a --prefill value asks for, 0 when it
+// does not name one ("auto" alone sizes itself inside the engine).
+func strataPrefillTokens(v string) int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "auto")
+	v = strings.TrimPrefix(v, ":")
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// StrataEstimate splits a Strata model's VRAM budget into its parts for the
+// block it launches with. budgetGB is the model's estVramGB: the reserve the
+// spawn sets leaves the engine exactly that much to fill. An unprofiled model
+// gets the budget as one undivided total.
+func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) EstimateResult {
+	ctx := sc.MaxContext
+	if ctx <= 0 {
+		ctx = m.MaxContext
+	}
+	if ctx <= 0 {
+		ctx = strataDefaultCtx
+	}
+	res := EstimateResult{Ctx: ctx, EstVramGB: round2(budgetGB), TargetVramGB: budgetGB, EstRamGB: strataEstRamGB(m), IsMoE: true, Strata: true}
+	p, ok := strataProfileFor(m)
+	if !ok || budgetGB <= 0 {
+		return res
+	}
+	res.StrataProfiled = true
+	kv := sc.Kv
+	if kv == "" {
+		kv = m.Kv
+	}
+	kvB, ok := p.kvBytes[kv]
+	if !ok {
+		kv, kvB = "int8", p.kvBytes["int8"]
+	}
+	res.StrataKv = kv
+	const mib = 1024 * 1024
+	c := float64(ctx)
+	kvMiB := c*(kvB+p.kvExtraBytes)/mib + p.stateMiB
+	mtpMiB := 0.0
+	if sc.MTP != "" {
+		mtpMiB = p.mtpBaseMiB + c*(kvB/10+p.mtpExtraBytes)/mib
+	}
+	scratch := p.scratchShortMiB
+	switch {
+	case ctx >= 65536:
+		scratch = p.scratchLongMiB
+	case ctx > 32768:
+		scratch += (p.scratchLongMiB - p.scratchShortMiB) * (c - 32768) / 32768
+	}
+	cache := budgetGB*1024 - p.fixedMiB - kvMiB - mtpMiB - scratch
+	if maxCache := p.slotMiB * float64(p.maxSlots); cache > maxCache {
+		// Every expert fits: the engine stops there and the rest stays free.
+		cache = maxCache
+	}
+	cache = math.Max(0, cache)
+	res.ExpertSlots = int(cache / p.slotMiB)
+	chunk := 0.0
+	if n := strataPrefillTokens(sc.Prefill); n > 0 {
+		chunk = math.Min(cache, p.chunkBaseMiB+p.chunkMiBPerToken*float64(min(n, ctx)))
+	}
+	gb := func(v float64) float64 { return round2(v / 1024) }
+	res.KvReserveGB = gb(kvMiB)
+	res.DraftGB = gb(mtpMiB)
+	res.ComputeBufGB = gb(scratch)
+	res.PromptChunkGB = gb(chunk)
+	res.ExpertCacheGB = gb(cache - chunk)
+	res.EstVramGB = gb(p.fixedMiB + kvMiB + mtpMiB + scratch + cache)
+	return res
+}

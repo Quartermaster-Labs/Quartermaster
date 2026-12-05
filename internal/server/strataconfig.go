@@ -250,7 +250,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -279,6 +279,14 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			args = setEngineFlag(args, "--mtp", sc.MTP)
 			args = setEngineFlag(args, "--spec", strataMTPSpec)
 			args = setEngineFlag(args, "--spec-min-p", strataMTPMinP)
+		}
+		// The editor's knobs. --spec after the MTP default so a chosen window wins
+		// over it; without a head it replaces the run config's own.
+		if sc.Spec > 0 {
+			args = setEngineFlag(args, "--spec", strconv.Itoa(sc.Spec))
+		}
+		if sc.Kv != "" {
+			args = setEngineFlag(args, "--kv", sc.Kv)
 		}
 		if err := set("args", args); err != nil {
 			return nil, err

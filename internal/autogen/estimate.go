@@ -113,6 +113,17 @@ type EstimateResult struct {
 	DraftDropped bool `json:"draftDropped,omitempty"`
 	// CreditGB is the VramCreditGB the plan was sized with.
 	CreditGB float64 `json:"creditGB,omitempty"`
+	// Strata marks a Strata plan (StrataEstimate). Its VRAM is split differently:
+	// ExpertCacheGB is the expert cache, which takes whatever the budget leaves
+	// (ExpertSlots experts), PromptChunkGB the part of it a prompt chunk borrows
+	// while a prompt is read. StrataProfiled is false when QM has no VRAM model
+	// for it and the plan is one undivided total. StrataKv is the KV type sized.
+	Strata         bool    `json:"strata,omitempty"`
+	StrataProfiled bool    `json:"strataProfiled,omitempty"`
+	StrataKv       string  `json:"strataKv,omitempty"`
+	ExpertCacheGB  float64 `json:"expertCacheGB,omitempty"`
+	PromptChunkGB  float64 `json:"promptChunkGB,omitempty"`
+	ExpertSlots    int     `json:"expertSlots,omitempty"`
 }
 
 // EstimatePlan sizes one candidate tuning against the given settings + gguf

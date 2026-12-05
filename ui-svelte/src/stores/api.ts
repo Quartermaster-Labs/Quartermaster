@@ -436,6 +436,13 @@ export interface ModelOverride {
   backend?: string;
   vllmGpuUtil?: number; // --gpu-memory-utilization (0/undefined => derived from the VRAM budget)
   vllmTensorParallel?: number; // --tensor-parallel-size (>1 emits the flag)
+  // Strata knobs (a Strata model only; ctx and vramTargetGB apply too). Unset
+  // => QM's default, which ModelConfig.strata describes.
+  strataKv?: string; // --kv: fp16 | int8 | fp8 | k8v4 | q4_0
+  strataMtp?: string; // "off" launches without the MTP draft head
+  strataSpec?: number; // --spec draft tokens (2-8)
+  strataPrefill?: string; // --prefill: "auto", "auto:N" or N
+  strataRamKeepGiB?: number; // --ram-keep-gib
   vllmTokenizer?: string; // --tokenizer: base-model repo id or path (never guessed)
   vllmToolParser?: string; // --tool-call-parser ("" => picked from the arch, "none" => off)
   ctx?: number;
@@ -623,6 +630,27 @@ export interface ModelConfig {
   defaultVariants?: ModelVariant[];
   /** Backend registry, so the editor can offer a per-model backend picker. */
   backends?: BackendEntry[];
+  /** Set for a Strata model: it gets the Strata form instead of the llama one. */
+  strata?: StrataInfo;
+}
+
+/** A Strata model as the editor sees it. kv/spec/maxContext are the run
+ *  config's own values ("" / 0 when it sets none); prefill and ramKeepGiB are
+ *  what a knob left on Auto launches with. */
+export interface StrataInfo {
+  family: string;
+  baseModel: string;
+  hasMtp: boolean;
+  kv: string;
+  spec: number;
+  maxContext: number;
+  prefill: string;
+  /** --spec QM launches with when the MTP head is on. */
+  mtpSpec: number;
+  ramKeepGiB: number;
+  kvTypes: string[];
+  /** QM has a VRAM model for it; false => the estimate is one undivided total. */
+  profiled: boolean;
 }
 
 export async function getModelConfig(model: string): Promise<ModelConfig> {
@@ -938,6 +966,16 @@ export interface PlanEstimate {
   heldBackGB?: number;
   plannedCtx?: number;
   plannedVramGB?: number;
+  /** A Strata plan. The expert cache takes whatever the budget leaves after
+   * the fixed weights, KV, MTP head and buffers (expertSlots experts), and a
+   * prompt chunk borrows promptChunkGB of it while a prompt is read. With
+   * strataProfiled false QM has no VRAM model and estVramGB is undivided. */
+  strata?: boolean;
+  strataProfiled?: boolean;
+  strataKv?: string;
+  expertCacheGB?: number;
+  promptChunkGB?: number;
+  expertSlots?: number;
 }
 
 export interface EstimateParams {
@@ -973,6 +1011,11 @@ export interface EstimateParams {
   /** Projector placement the form holds: "gpu" charges its VRAM, "ram"/"none"
    * charge nothing. Undefined reads it off the saved cmd. */
   mmproj?: string;
+  /** Strata form knobs (ctx and vram apply too); the rest are ignored there. */
+  strataKv?: string;
+  strataMtp?: string;
+  strataSpec?: number;
+  strataPrefill?: string;
 }
 
 // One token of a rendered launch command, with the provenance the editor needs
@@ -1000,6 +1043,8 @@ export interface CmdIssue {
 export interface PreviewLayers {
   /** The effective command (also returned as `cmd`). */
   effective: string;
+  /** The command. A Strata model's preview returns only this. */
+  cmd?: string;
   /** The command as the generator emitted it, no custom text. */
   generated: string;
   /** The user's text, unchanged. */
@@ -1057,6 +1102,10 @@ export async function estimatePlan(
   if (p.actual) q.set("actual", "true");
   if (p.custom?.trim()) q.set("custom", p.custom);
   if (p.mmproj) q.set("mmproj", p.mmproj);
+  if (p.strataKv) q.set("strataKv", p.strataKv);
+  if (p.strataMtp) q.set("strataMtp", p.strataMtp);
+  if (p.strataSpec) q.set("strataSpec", String(p.strataSpec));
+  if (p.strataPrefill) q.set("strataPrefill", p.strataPrefill);
   const response = await fetch(
     `/api/models/${encodeURIComponent(model)}/estimate?${q.toString()}`,
   );

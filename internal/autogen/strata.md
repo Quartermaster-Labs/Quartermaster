@@ -209,6 +209,46 @@ so installing or removing a Strata model regenerates the config. `buildHashInput
 v129-v133, so merging the two is a likely textual conflict there (take both comments, keep the
 highest number).
 
+### Editor knobs and the VRAM split (strataknobs.go)
+
+A Strata model is edited like any other model: the config API keys its override on the run config
+path (`resolveModelOverrideKey`, `internal/server/configapi.md`), and the editor shows a Strata form
+instead of the llama one (`ui-svelte/dashboard.md`).
+
+- **Knobs** are typed `Override` fields, never free text into the engine argv:
+  - `StrataKv` (`--kv`, one of `StrataKvTypes`)
+  - `StrataMtp` (`off` drops the head)
+  - `StrataSpec` (`--spec`, 2 to 8: a native pack refuses less than 2)
+  - `StrataPrefill` (`auto`, `auto:N` or `N`)
+  - `StrataRamKeepGiB`
+  - `Ctx` as `--max-context`
+
+  `StrataKnobErr` validates them on save, on preview and on the estimate route. `StrataBlock`
+  is the ONE place an override becomes the `strata:` block, used by the emitter, the preview and the
+  estimate alike, so the three cannot disagree. Blank means QM's default (the Auto value the editor
+  labels), not the engine's. answer_room and `STRATA_ROUTE_TAIL_SKIP` are deliberately NOT knobs:
+  they change the output, and QM forces them off (owner rule).
+- **The VRAM model** (`strataProfiles`, keyed `family/base_model`) is fitted from the engine's own
+  load-log lines, because Strata reports no plan before it loads. The expert cache is ELASTIC: the
+  spawn reserve leaves the engine exactly the budget (`estVramGB`), and the cache takes what the
+  rest leaves. Every knob therefore moves VRAM between the cache and something else, and never
+  changes the total:
+  - **Cache** = budget - fixed weights - KV (ctx x (kvBytes[type] + kvExtra) + state) - MTP head
+    (base + ctx x (kvBytes/10 + extra)) - scratch. The cache is capped at every expert
+    (`maxSlots`), the only case where the total comes in under the budget.
+  - **Scratch** is the compute and staging the engine logs nowhere: 1740 MiB at 32K and below,
+    2200 MiB at 64K and above, linear in between (Qwen4).
+  - **Prompt chunk**: while a prompt is read, `--prefill N` borrows 273 MiB + 0.265 MiB/token out
+    of the cache and gives it back for generation. The estimate shows it as a slice of the cache,
+    not an extra.
+  - **An unprofiled model** (`StrataProfiled` false) is estimated as its whole budget in one
+    block. Splitting it with another model's figures would be a guess presented as a measurement.
+    Profiling a new model means reading its load log at two windows and two KV types, as was done
+    for Qwen4 on 2026-12-05.
+- `EstimateResult` carries the split as `Strata`, `StrataProfiled`, `StrataKv`, `ExpertCacheGB`,
+  `PromptChunkGB` and `ExpertSlots`. Every other figure reuses the llama fields (`KvReserveGB`,
+  `DraftGB`, `ComputeBufGB`), so the bar's segment code needs only two new slices.
+
 ## Phase 2 plan
 
 - **Readiness**: the port only binds when the engine is ready, so a 200 on `/health` already means
@@ -271,8 +311,9 @@ post-extract exec step in `internal/backends`, which is a package-level change r
   folders). The folder can NOT be removed when the job ends: the run config's `custom_source` and
   `--ple-gguf` point into it, and `--native`/`--native-dense-gguf` name the trunk setup writes there, so
   the engine reads it at every start. It lives as long as the installed model.
-- **UI knobs**: the flag table gets a Strata entry (`--vram-reserve-mib`, `--kv`, `--max-context`,
-  `--spec`, `--prefill`, `--expert-cache`) so the editor locks QM-owned flags and validates the rest.
+- **UI knobs**: BUILT as typed fields rather than a flag table (see "Editor knobs and the VRAM
+  split"). The serve line's "Extra serve args" box is the only free text. It goes on the serve command line,
+  never into the derived run config.
 - **Dashboard stats**: Strata `/metrics` (draft acceptance, expert cache hit rate) shown next to the
   llama metrics; nothing to scrape until the live shape is recorded.
 

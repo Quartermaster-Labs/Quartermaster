@@ -395,6 +395,25 @@ of letting the server silently clamp it. Its pure launch-command↔form helpers 
 `specHas`/`specToggle`, `fmtCtx`/`nglDisplay`/`parseCtx`. Anything that reads component state stays
 in the `.svelte`.
 
+**A Strata model gets its own form** (`strataMode`, set when the config GET carries `strata`). It has
+no variants and no llama knobs, and the backend picker is hidden: the engine IS the model's run
+config, and autogen refuses a llama pin on it. The knobs are window, target VRAM, KV type, draft
+tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to keep
+free, plus serve-line extra args, env, unlisted and skip. Each Auto label reads `config.strata`, the
+value QM launches with today. The draft-token Auto follows the MTP toggle, because the MTP default
+(3) replaces the run config's own `--spec`. The estimate sends only the Strata params. The preview
+is a plain `{cmd}` (`PreviewLayers.cmd`), so `cmdLayers` stays null. The sticky header swaps
+GPU/MoE for **Slots** (expert cache slots) and **KV** type, and an unprofiled model says why its bar
+is one block.
+
+**The bar's Strata segments** come from `estimateSegments` in `stores/vram.ts`. The
+**Expert cache** (`bg-speak`) and **Prompt chunk** (`bg-speak/45`) slices are cut out of Weights and
+sit right after it. KV, Draft (the MTP head) and Compute (the engine's unreported scratch) reuse the
+llama segments. An unprofiled model keeps the single Weights block, whose tooltip says QM has no VRAM
+model for it. The dashboard's rail and the loaded-model band get the same split without extra code:
+Strata counts as `llamaSized`, so `activeEstimates` asks `/estimate?actual=true`, and the server's
+Strata branch answers it.
+
 **Checkboxes over tri-state overrides write a DELTA, never a value.** `mmap` (`"" | "on" | "off"`)
 and `preserveThinking` (`null | false`) both have a generator default the user usually agrees
 with — mmap follows the sizer's placement (on only where weights sit on the CPU, `--load-mode

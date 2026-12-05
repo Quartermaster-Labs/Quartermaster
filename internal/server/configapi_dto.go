@@ -138,6 +138,13 @@ type overrideDTO struct {
 	// admission pool: "" follows Device, "gpu" or "cpu". Model-wide, not per variant.
 	Device    string `json:"device,omitempty"`
 	SwapGroup string `json:"swapGroup,omitempty"`
+	// Strata knobs (a Strata model; autogen.Override has the meanings). Ctx and
+	// VramTargetGB apply to it as well.
+	StrataKv         string  `json:"strataKv,omitempty"`
+	StrataMtp        string  `json:"strataMtp,omitempty"`
+	StrataSpec       int     `json:"strataSpec,omitempty"`
+	StrataPrefill    string  `json:"strataPrefill,omitempty"`
+	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
 	// Mmproj places the vision twin's CLIP projector: "" auto | "gpu" | "ram"
 	// (--no-mmproj-offload) | "none" (no twin at all).
 	Mmproj          string `json:"mmproj"`
@@ -333,6 +340,32 @@ type modelConfigResp struct {
 	// (filtered client-side to the model's class). Empty => no configured registry,
 	// the editor shows only the default backend.
 	Backends []backendEntryDTO `json:"backends"`
+	// Strata is set for a Strata model (it gets the Strata form, not the llama
+	// one): the run config's own values and QM's defaults, so each knob can say
+	// what leaving it on Auto launches with.
+	Strata *strataInfoDTO `json:"strata,omitempty"`
+}
+
+// strataInfoDTO describes a Strata model to the editor.
+type strataInfoDTO struct {
+	Family    string `json:"family"`
+	BaseModel string `json:"baseModel"`
+	// HasMtp is whether the model has an MTP draft head to launch with.
+	HasMtp bool `json:"hasMtp"`
+	// Kv, Spec, MaxContext and Prefill are the run config's own values ("" / 0
+	// when it sets none). Prefill here is what Auto launches with.
+	Kv         string `json:"kv"`
+	Spec       int    `json:"spec"`
+	MaxContext int    `json:"maxContext"`
+	Prefill    string `json:"prefill"`
+	// MtpSpec is the --spec QM uses with the MTP head; RamKeepGiB what Auto
+	// keeps free.
+	MtpSpec    int     `json:"mtpSpec"`
+	RamKeepGiB float64 `json:"ramKeepGiB"`
+	// KvTypes are the --kv choices. Profiled is whether QM has a VRAM model for
+	// it (otherwise the estimate is one undivided total).
+	KvTypes  []string `json:"kvTypes"`
+	Profiled bool     `json:"profiled"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {
@@ -410,6 +443,8 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		Ctx: o.Ctx, KvK: o.KvK, KvV: o.KvV, KvInRam: o.KvInRam,
 		VramTargetGB: o.VramTargetGB, CpuOffload: o.CpuOffload, Mmproj: o.Mmproj,
 		Device: o.Device, SwapGroup: o.SwapGroup,
+		StrataKv: o.StrataKv, StrataMtp: o.StrataMtp, StrataSpec: o.StrataSpec,
+		StrataPrefill: o.StrataPrefill, StrataRamKeepGiB: o.StrataRamKeepGiB,
 		Spec: o.Spec, ReasoningFmt: o.ReasoningFmt, ReasoningBudget: o.ReasoningBudget,
 		FlashAttn: o.FlashAttn, Mmap: o.Mmap, Mlock: o.Mlock,
 		Threads: o.Threads, Parallel: o.Parallel, Ub: o.Ub,
@@ -503,6 +538,11 @@ func applyOverrideDTO(ov *autogen.Override, body overrideDTO) {
 	ov.CpuOffload = body.CpuOffload
 	ov.Device = body.Device
 	ov.SwapGroup = body.SwapGroup
+	ov.StrataKv = strings.TrimSpace(body.StrataKv)
+	ov.StrataMtp = strings.TrimSpace(body.StrataMtp)
+	ov.StrataSpec = body.StrataSpec
+	ov.StrataPrefill = strings.TrimSpace(body.StrataPrefill)
+	ov.StrataRamKeepGiB = body.StrataRamKeepGiB
 	ov.Mmproj = body.Mmproj
 	ov.Spec = body.Spec
 	ov.ReasoningFmt = body.ReasoningFmt
