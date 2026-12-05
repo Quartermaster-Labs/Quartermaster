@@ -651,6 +651,21 @@ export interface StrataInfo {
   kvTypes: string[];
   /** QM has a VRAM model for it; false => the estimate is one undivided total. */
   profiled: boolean;
+  /** Where that VRAM model comes from and how the last load compared. */
+  fit?: StrataFit;
+}
+
+/** "measured": fitted from this model's own recorded loads; "builtin": QM's
+ *  shipped profile; absent: no profile yet. */
+export interface StrataFit {
+  source?: "measured" | "builtin";
+  loads?: number;
+  engine?: string;
+  /** The newest load's expert slots, and QM's prediction for it beforehand
+   *  (absent when it had no profile yet). */
+  lastSlots?: number;
+  lastPredicted?: number;
+  lastAt?: string;
 }
 
 export async function getModelConfig(model: string): Promise<ModelConfig> {

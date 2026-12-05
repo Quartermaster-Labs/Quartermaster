@@ -363,9 +363,12 @@ type strataInfoDTO struct {
 	MtpSpec    int     `json:"mtpSpec"`
 	RamKeepGiB float64 `json:"ramKeepGiB"`
 	// KvTypes are the --kv choices. Profiled is whether QM has a VRAM model for
-	// it (otherwise the estimate is one undivided total).
-	KvTypes  []string `json:"kvTypes"`
-	Profiled bool     `json:"profiled"`
+	// it (otherwise the estimate is one undivided total); Fit says where that
+	// model came from (built in, or fitted from N recorded loads) and how the
+	// last load compared with its prediction.
+	KvTypes  []string          `json:"kvTypes"`
+	Profiled bool              `json:"profiled"`
+	Fit      autogen.StrataFit `json:"fit"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {

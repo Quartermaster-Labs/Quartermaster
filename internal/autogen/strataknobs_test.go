@@ -23,7 +23,12 @@ func qwen4Strata() StrataModel {
 // The parts sum to the total, and nothing is negative.
 func strataSum(t *testing.T, r EstimateResult) {
 	t.Helper()
-	sum := strataFixedMiB(r) / 1024
+	strataSumWith(t, r, strataProfiles["qwen4-35b-a3b/ud-iq4_xs"].fixedMiB)
+}
+
+func strataSumWith(t *testing.T, r EstimateResult, fixedMiB float64) {
+	t.Helper()
+	sum := fixedMiB / 1024
 	for _, v := range []float64{r.KvReserveGB, r.DraftGB, r.ComputeBufGB, r.ExpertCacheGB, r.PromptChunkGB} {
 		if v < 0 {
 			t.Fatalf("negative part in %+v", r)
@@ -33,10 +38,6 @@ func strataSum(t *testing.T, r EstimateResult) {
 	if math.Abs(sum-r.EstVramGB) > 0.03 {
 		t.Fatalf("parts sum to %.2f, total %.2f: %+v", sum, r.EstVramGB, r)
 	}
-}
-
-func strataFixedMiB(EstimateResult) float64 {
-	return strataProfiles["qwen4-35b-a3b/ud-iq4_xs"].fixedMiB
 }
 
 func TestStrataEstimate_Qwen4(t *testing.T) {

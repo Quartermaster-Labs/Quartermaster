@@ -63,6 +63,9 @@ type Server struct {
 	// (vramdemotion.go). nil until WireDynamicOffload runs; every method is
 	// nil-safe for the readers that run without it.
 	demotion *demotionTracker
+	// strataSpawns holds each Strata spawn's free-VRAM reading (model id ->
+	// strataSpawnRecord) until the load is ready and recorded (strataloads.go).
+	strataSpawns sync.Map
 	// offloadSettings is the autogen Settings the spawn-time offload guard and
 	// the vramGuard size against (targetVramGB, overheads, minGpuFraction, the
 	// oomGuard* knobs). Held behind a pointer, NOT captured by value in the
@@ -442,6 +445,7 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 	go guard.run(s.shutdownCtx)
 	s.demotion = newDemotionTracker()
 	s.watchDemotion(s.shutdownCtx)
+	s.watchStrataLoads(s.shutdownCtx)
 
 	s.local.SetSpawnArgs(func(modelID string, args []string) ([]string, error) {
 		logf := func(m string) { s.proxylog.Infof("<%s> %s", modelID, m) }

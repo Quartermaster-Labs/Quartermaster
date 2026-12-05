@@ -100,6 +100,12 @@ type StrataModel struct {
 	Spec       int
 	MaxContext int
 	Prefill    string
+	// Native is the run config's --native gguf ("" when none): its header gives
+	// the KV cost per token without a load (strataload.go).
+	Native string
+	// Loads are the model's recorded loads (StrataLoadsFor), attached by the
+	// caller that knows the store; the VRAM model is fitted from them.
+	Loads []StrataLoad
 }
 
 // strataRunConfig is the subset of a run config discovery reads.

@@ -82,6 +82,7 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		Spec:          int(math.Max(0, strataArgFloat(rc.Args, "--spec"))),
 		MaxContext:    int(math.Max(0, strataArgFloat(rc.Args, "--max-context"))),
 		Prefill:       strataArgString(rc.Args, "--prefill"),
+		Native:        strataArgString(rc.Args, "--native"),
 	}, true
 }
 
@@ -137,10 +138,16 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 
 // strataProfile is a model's VRAM cost model, fitted from the engine's own load
 // log lines ("expert cache N slots", "draft layer loaded, N MiB", "N MiB of VRAM
-// free with everything loaded"). The expert cache is ELASTIC: it takes whatever
-// the budget leaves after everything else, so the knobs move VRAM between the
-// cache and the rest rather than changing the total.
+// free with everything loaded"): by hand for the built-in seeds below, by
+// fitStrataProfile (strataload.go) from a model's recorded loads. The expert
+// cache is ELASTIC: it takes whatever the budget leaves after everything else,
+// so the knobs move VRAM between the cache and the rest rather than changing
+// the total.
 type strataProfile struct {
+	// source is StrataSourceBuiltin or StrataSourceMeasured; loads how many
+	// loads a measured profile was fitted from.
+	source string
+	loads  int
 	// trainedCtx is the model's longest window.
 	trainedCtx int
 	// fixedMiB is every non-expert weight resident on the GPU.
@@ -152,13 +159,15 @@ type strataProfile struct {
 	kvExtraBytes float64
 	stateMiB     float64
 	// mtpBaseMiB is the MTP head's weights and graph; its own KV costs
-	// kvBytes/10 + mtpExtraBytes per token (one attention layer of ten).
+	// kvBytes*mtpShare + mtpExtraBytes per token (mtpShare: one attention layer
+	// of the model's, 1/10 for Qwen4).
 	mtpBaseMiB    float64
+	mtpShare      float64
 	mtpExtraBytes float64
-	// scratchShortMiB / scratchLongMiB are the compute and staging buffers the
-	// engine reports nowhere, measured as the gap between the logged figures and
-	// the budget at <=32K and >=64K windows; linear in between.
-	scratchShortMiB, scratchLongMiB float64
+	// scratch is the compute and staging buffers the engine reports nowhere,
+	// measured as the gap between the logged figures and the budget, by window:
+	// linear between the measured windows, flat beyond them (strataScratchAt).
+	scratch []strataPoint
 	// slotMiB is one cached expert; maxSlots every expert of every layer.
 	slotMiB  float64
 	maxSlots int
@@ -166,6 +175,9 @@ type strataProfile struct {
 	// expert cache while a prompt is read (given back for generation).
 	chunkBaseMiB, chunkMiBPerToken float64
 }
+
+// strataPoint is one measured window's unreported buffers.
+type strataPoint struct{ ctx, mib float64 }
 
 // strataProfiles is keyed by base_family/base_model (lower case): the expert
 // and dense sizes depend on the quant as well as the architecture.
@@ -179,9 +191,9 @@ var strataProfiles = map[string]strataProfile{
 		kvExtraBytes:     1280,
 		stateMiB:         60,
 		mtpBaseMiB:       893,
+		mtpShare:         0.1,
 		mtpExtraBytes:    128,
-		scratchShortMiB:  1740,
-		scratchLongMiB:   2200,
+		scratch:          []strataPoint{{32768, 1740}, {65536, 2200}},
 		slotMiB:          1.625,
 		maxSlots:         10240,
 		chunkBaseMiB:     273,
@@ -189,9 +201,19 @@ var strataProfiles = map[string]strataProfile{
 	},
 }
 
+// strataProfileFor is m's VRAM model: fitted from its recorded loads (m.Loads)
+// when they give one, else the built-in seed for its family and quant.
 func strataProfileFor(m StrataModel) (strataProfile, bool) {
-	p, ok := strataProfiles[strings.ToLower(m.Family+"/"+m.BaseModel)]
-	return p, ok
+	seed, seeded := strataProfiles[strings.ToLower(m.Family+"/"+m.BaseModel)]
+	if seeded {
+		seed.source = StrataSourceBuiltin
+	}
+	if loads := strataFitLoads(m); len(loads) > 0 {
+		if p, ok := fitStrataProfile(m, seed, seeded, loads); ok {
+			return p, true
+		}
+	}
+	return seed, seeded
 }
 
 // StrataTrainedCtx is the model's longest window when its profile is known, 0
@@ -255,17 +277,11 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 	kvMiB := c*(kvB+p.kvExtraBytes)/mib + p.stateMiB
 	mtpMiB := 0.0
 	if sc.MTP != "" {
-		mtpMiB = p.mtpBaseMiB + c*(kvB/10+p.mtpExtraBytes)/mib
+		mtpMiB = p.mtpBaseMiB + c*(kvB*p.mtpShare+p.mtpExtraBytes)/mib
 	}
-	scratch := p.scratchShortMiB
-	switch {
-	case ctx >= 65536:
-		scratch = p.scratchLongMiB
-	case ctx > 32768:
-		scratch += (p.scratchLongMiB - p.scratchShortMiB) * (c - 32768) / 32768
-	}
+	scratch := strataScratchAt(p.scratch, c)
 	cache := budgetGB*1024 - p.fixedMiB - kvMiB - mtpMiB - scratch
-	if maxCache := p.slotMiB * float64(p.maxSlots); cache > maxCache {
+	if maxCache := p.slotMiB * float64(p.maxSlots); p.maxSlots > 0 && cache > maxCache {
 		// Every expert fits: the engine stops there and the rest stays free.
 		cache = maxCache
 	}

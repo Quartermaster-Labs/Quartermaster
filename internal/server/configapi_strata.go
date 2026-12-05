@@ -18,19 +18,29 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
-// strataModelOf reads a Strata model's run config. A run config that went
+// strataRunModel reads a Strata model's run config. A run config that went
 // missing still yields a model (named by its path) so the editor opens and the
 // estimate degrades to an undivided total instead of failing.
-func strataModelOf(mc config.ModelConfig) autogen.StrataModel {
+func strataRunModel(mc config.ModelConfig) autogen.StrataModel {
 	if m, ok := autogen.ReadStrataModel(mc.Strata.Source); ok {
 		return m
 	}
 	return autogen.StrataModel{File: mc.Strata.Source, RamKeepGiB: -1}
 }
 
+// strataModelOf is the run config with the model's recorded loads attached,
+// which its VRAM profile is fitted from (strataloads.go records them).
+func (s *Server) strataModelOf(mc config.ModelConfig) autogen.StrataModel {
+	m := strataRunModel(mc)
+	if s.autogen != nil {
+		m.Loads = autogen.StrataLoadsFor(s.autogen.GeneratePath, m)
+	}
+	return m
+}
+
 // strataModelConfig is the config GET payload for a Strata model.
 func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, existing *autogen.Override) modelConfigResp {
-	m := strataModelOf(mc)
+	m := s.strataModelOf(mc)
 	resp := modelConfigResp{Id: realID, Gguf: mc.Strata.Source, Cmd: strings.TrimSpace(cmd), Class: "llm", HasOverride: existing != nil}
 	if dn, err := autogen.LoadSidecarDisplayNames(s.autogen.GeneratePath); err == nil {
 		resp.DisplayName = dn[realID]
@@ -58,6 +68,7 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 		MtpSpec: mtpSpec, RamKeepGiB: auto.RamKeepGiB,
 		KvTypes:  autogen.StrataKvTypes,
 		Profiled: autogen.StrataProfiled(m),
+		Fit:      autogen.StrataFitInfo(m),
 	}
 	return resp
 }
@@ -73,7 +84,7 @@ func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc con
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	sc := autogen.StrataBlock(strataModelOf(mc), &ov)
+	sc := autogen.StrataBlock(strataRunModel(mc), &ov)
 	sc.HipOrdinal = mc.Strata.HipOrdinal
 	raw, err := os.ReadFile(sc.Source)
 	if err != nil {
@@ -113,7 +124,7 @@ func engineArgLines(args []string) []string {
 // strataPrefill) on top of QM's defaults. The budget is the form's vram, else
 // the model's estVramGB: the spawn's reserve leaves the engine exactly that.
 func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc config.ModelConfig) {
-	m := strataModelOf(mc)
+	m := s.strataModelOf(mc)
 	q := r.URL.Query()
 	budget := mc.EstVramGB
 	if v, err := strconv.ParseFloat(q.Get("vram"), 64); err == nil && v > 0 {

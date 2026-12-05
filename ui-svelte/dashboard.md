@@ -404,7 +404,9 @@ value QM launches with today. The draft-token Auto follows the MTP toggle, becau
 (3) replaces the run config's own `--spec`. The estimate sends only the Strata params. The preview
 is a plain `{cmd}` (`PreviewLayers.cmd`), so `cmdLayers` stays null. The sticky header swaps
 GPU/MoE for **Slots** (expert cache slots) and **KV** type, and an unprofiled model says why its bar
-is one block.
+is one block and that its first load will measure one. A profiled model instead names the profile's
+source (`config.strata.fit`: fitted from N loads of engine X, or built-in) and the last load's
+slots beside what QM predicted for it, so a drifting profile is visible without reading logs.
 
 **The bar's Strata segments** come from `estimateSegments` in `stores/vram.ts`. The
 **Expert cache** (`bg-speak`) and **Prompt chunk** (`bg-speak/45`) slices are cut out of Weights and

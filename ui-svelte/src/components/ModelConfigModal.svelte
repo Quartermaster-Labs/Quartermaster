@@ -1896,7 +1896,19 @@
           </div>
           {#if estimate.strata && !estimate.strataProfiled}
             <p class="mt-1 font-mono text-[0.65rem] text-txtsecondary">
-              No VRAM profile for this Strata model yet, so the bar shows its whole budget. The engine fills exactly that much.
+              No VRAM profile for this Strata model yet, so the bar shows its whole budget (the engine fills exactly that much). QM measures one the first time the model loads.
+            </p>
+          {:else if estimate.strata && config.strata?.fit?.source}
+            {@const fit = config.strata.fit}
+            <p class="mt-1 font-mono text-[0.65rem] text-txtsecondary">
+              {#if fit.source === "measured"}
+                VRAM profile fitted from {fit.loads} load{fit.loads === 1 ? "" : "s"}{fit.engine ? ` (engine ${fit.engine})` : ""}.
+              {:else}
+                Built-in VRAM profile; QM refines it from this model's own loads.
+              {/if}
+              {#if fit.lastSlots}
+                Last load: {fit.lastSlots.toLocaleString()} slots{fit.lastPredicted ? `, predicted ${fit.lastPredicted.toLocaleString()}` : ""}.
+              {/if}
             </p>
           {/if}
           {#if estimate.ramExceeded}

@@ -236,18 +236,52 @@ instead of the llama one (`ui-svelte/dashboard.md`).
   - **Cache** = budget - fixed weights - KV (ctx x (kvBytes[type] + kvExtra) + state) - MTP head
     (base + ctx x (kvBytes/10 + extra)) - scratch. The cache is capped at every expert
     (`maxSlots`), the only case where the total comes in under the budget.
-  - **Scratch** is the compute and staging the engine logs nowhere: 1740 MiB at 32K and below,
-    2200 MiB at 64K and above, linear in between (Qwen4).
+  - **Scratch** is the compute and staging the engine logs nowhere, kept as (ctx, MiB) points:
+    linear between them, flat beyond the outermost (Qwen4's seed: 1740 MiB at 32K, 2200 at 64K).
   - **Prompt chunk**: while a prompt is read, `--prefill N` borrows 273 MiB + 0.265 MiB/token out
     of the cache and gives it back for generation. The estimate shows it as a slice of the cache,
     not an extra.
   - **An unprofiled model** (`StrataProfiled` false) is estimated as its whole budget in one
     block. Splitting it with another model's figures would be a guess presented as a measurement.
-    Profiling a new model means reading its load log at two windows and two KV types, as was done
-    for Qwen4 on 2026-12-05.
+    It stays that way only until its first load: see Learned profiles below.
 - `EstimateResult` carries the split as `Strata`, `StrataProfiled`, `StrataKv`, `ExpertCacheGB`,
   `PromptChunkGB` and `ExpertSlots`. Every other figure reuses the llama fields (`KvReserveGB`,
   `DraftGB`, `ComputeBufGB`), so the bar's segment code needs only two new slices.
+
+### Learned profiles (strataload.go, server/strataloads.go)
+
+The hand-fitted Qwen4 table is a seed, not the mechanism: every load QM spawns is measured and the
+profile is refitted from the model's own loads, so a new model gets the split bar after one load.
+
+- **Recording.** `strataSpawnArgs` notes QM's free-VRAM reading at spawn (`noteStrataSpawn`), the
+  one figure the engine's log lacks. On the model's Ready event the recorder re-reads the process
+  log every 3 s (up to 3 min) until the end-free line shows, parses the newest run
+  (`ParseStrataLoadLog`: engine version, argv knobs, "expert cache auto: N GiB free", slots, ranked
+  pairs, MTP MiB, chunk slots, end free) and files it in **`strata-loads.json` beside the generate
+  file**, keyed by the lower-cased model name. A launch whose argv named its own `--config` has no
+  spawn record and is not measured. The log line is `strata: load measured: N expert slots at C
+  ctx, kv K, mtp M (predicted P)`.
+- **Store rules.** A new load replaces an older one of the same shape (engine, pack size, ctx, kv,
+  mtp, prefill); 24 per model; atomic write; a corrupt file starts over. `PredictedSlots` is what
+  the profile said BEFORE the load was added, which is the self-check the editor shows.
+- **What the fit uses.** Only loads from the newest load's engine version and the current pack size
+  (a new engine or a re-packed model invalidates the old figures). From the gguf (`--native`):
+  fp16 KV bytes per token (scaled by the engine's storage ratio per `--kv` type: int8/fp8 33/64,
+  k8v4 51/128, q4_0 9/32), recurrent state, `1/attention layers` as the MTP head's KV share,
+  experts x layers as `maxSlots`, and the trained window when there is no seed.
+- **The fit**, all MiB:
+  - weights+KV+head = free at spawn - engine free; a least-squares line in ctx gives `fixed` and the
+    per-token KV extra (held at the seed's value, or 0, with one distinct ctx).
+  - scratch = engine free - reserve - cache (a capped cache uses end free + 150 instead); the
+    MEDIAN per ctx, because one of the nine Qwen4 research runs sits 196 MiB above its siblings
+    and a mean would drag the whole 32K point.
+  - MTP base and per-token extra from the logged head size; a head with no seed and no measurement
+    is priced at its folder's size on disk.
+  - the prompt chunk is a line in prefill tokens (the seed gives the slope from one point).
+- **Accuracy (unit-tested against the research table):** every clean Qwen4 run within 20 slots;
+  one 32K load plus the seed predicts the 128K run within 60.
+- A model with neither a seed nor a load that has a spawn reading stays unprofiled, because without
+  QM's free reading nothing places the weights.
 
 ## Phase 2 plan
 
