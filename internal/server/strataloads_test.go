@@ -66,7 +66,7 @@ func TestServer_StrataLoadWatchNeedsSpawnRecord(t *testing.T) {
 		t.Fatalf("recorded %d loads without a spawn record", n)
 	}
 
-	s.noteStrataSpawn("strata-demo", 22800.0/1024, true)
+	s.noteStrataSpawn("strata-demo", mc, 22800.0/1024, true)
 	event.Emit(ready)
 	deadline := time.Now().Add(5 * time.Second)
 	for {

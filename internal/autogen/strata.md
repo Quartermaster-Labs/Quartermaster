@@ -254,8 +254,13 @@ The hand-fitted Qwen4 table is a seed, not the mechanism: every load QM spawns i
 profile is refitted from the model's own loads, so a new model gets the split bar after one load.
 
 - **Recording.** `strataSpawnArgs` notes QM's free-VRAM reading at spawn (`noteStrataSpawn`), the
-  one figure the engine's log lacks. On the model's Ready event the recorder re-reads the process
-  log every 3 s (up to 3 min) until the end-free line shows, parses the newest run
+  one figure the engine's log lacks, plus the size of the engine's log FILE (the run config's
+  `log`, `StrataModel.Log`). The figures are only in that file: `strata serve`'s stdout carries
+  progress lines ("filling the GPU's expert cache (7593 experts, ...)"), none of which the fit can
+  use (found on the first live load, 2026-12-05). The file is appended across every run, so only
+  the bytes past the spawn's offset are read; the process log is the fallback when the run config
+  names no log or the file's new bytes hold no load. On the model's Ready event the recorder
+  re-reads every 3 s (up to 3 min) until the end-free line shows, parses the newest run
   (`ParseStrataLoadLog`: engine version, argv knobs, "expert cache auto: N GiB free", slots, ranked
   pairs, MTP MiB, chunk slots, end free) and files it in **`strata-loads.json` beside the generate
   file**, keyed by the lower-cased model name. A launch whose argv named its own `--config` has no
@@ -280,6 +285,16 @@ profile is refitted from the model's own loads, so a new model gets the split ba
   - the prompt chunk is a line in prefill tokens (the seed gives the slope from one point).
 - **Accuracy (unit-tested against the research table):** every clean Qwen4 run within 20 slots;
   one 32K load plus the seed predicts the 128K run within 60.
+- **The editor's budget is the fill, not `estVramGB`** (`StrataFillGB`). The spawn reserves
+  `max(floor, free - budget)`, so the engine fills `min(budget, free at spawn - floor)`. With a
+  1152 MiB floor and 21.2 GB free, a 21 GB budget fills 20.08 GB: the floor wins and ~0.9 GB of the
+  budget is never used. The newest load's free reading stands in for the next spawn's;
+  `TargetVramGB` keeps the budget so the bar shows the gap. The hand-fitted seed had hidden this by
+  folding the gap into its fixed cost (right total, wrong split); the first measured profile
+  exposed it as an editor over-prediction of 576 slots.
+- **Live results (2026-12-05, engine 0.1.74, int8, MTP on):** seed predicted 7030 for a 7610-slot
+  load; the refit predicted a same-shape reload at 7613 (measured 7567) and a never-measured 131072
+  window at 8635 (measured 8627, editor preview 8626).
 - A model with neither a seed nor a load that has a spawn reading stays unprofiled, because without
   QM's free reading nothing places the weights.
 

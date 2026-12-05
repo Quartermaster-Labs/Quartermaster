@@ -130,7 +130,7 @@ func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error
 	}
 	// The load's recorder needs this reading: the engine's log has every other
 	// figure of the fit but not the VRAM it started from (strataloads.go).
-	s.noteStrataSpawn(modelID, free, ok)
+	s.noteStrataSpawn(modelID, mc, free, ok)
 	return append(append([]string{}, args...), "--config", path), nil
 }
 

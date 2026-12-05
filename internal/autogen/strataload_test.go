@@ -47,6 +47,46 @@ func strataLogFor(argv string, mtp bool, slots int) string {
 	return b.String()
 }
 
+// The engine's own log file from a live `strata serve` load (2026-12-05): MTP
+// on, 262144 ctx, --prefill auto:32768, and the engine shrinking its first cache
+// guess (8890 slots) to 7593. It opens on the previous run's last lines.
+func TestParseStrataLoadLog_EngineLogFile(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "strata-load-0.1.74-mtp.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, ok := ParseStrataLoadLog(string(raw))
+	if !ok {
+		t.Fatal("not parsed")
+	}
+	want := StrataLoad{Engine: "0.1.74", Ctx: 262144, Kv: "int8", MTP: true, Prefill: 32768,
+		ReserveMiB: 1152, FreeMiB: 15.42 * 1024, Slots: 7593, CacheMiB: 12.05 * 1024,
+		MaxSlots: 10240, MtpMiB: 1189, ChunkSlots: 5518, EndFreeMiB: 1252}
+	if l != want {
+		t.Fatalf("got  %+v\nwant %+v", l, want)
+	}
+}
+
+// The 2026-12-05 live load: QM read 21719 MiB free, the floor is 1152, so a
+// 21 GB budget fills 20.08 GB. The newest load's reading wins.
+func TestStrataFillGB(t *testing.T) {
+	at := time.Date(2026, 12, 5, 20, 8, 30, 0, time.UTC)
+	m := StrataModel{Loads: []StrataLoad{
+		{At: at.Add(-time.Hour), FreeAtSpawnMiB: 23000},
+		{At: at, FreeAtSpawnMiB: 21719},
+		{At: at.Add(time.Hour)}, // no spawn reading: ignored
+	}}
+	if got := StrataFillGB(m, 1152, 21); math.Abs(got-20.085) > 0.001 {
+		t.Fatalf("fill = %.3f, want 20.085", got)
+	}
+	if got := StrataFillGB(m, 1152, 18); got != 18 {
+		t.Fatalf("a budget the free VRAM covers: fill = %v, want 18", got)
+	}
+	if got := StrataFillGB(StrataModel{}, 1152, 21); got != 21 {
+		t.Fatalf("no loads: fill = %v, want 21", got)
+	}
+}
+
 func TestParseStrataLoadLog_NewestRunAndMtp(t *testing.T) {
 	older := strataLogFor("--kv fp16 --max-context 65536 --vram-reserve-mib 2048", false, 8000)
 	newer := strataLogFor("--prefill auto:32768 --kv int8 --max-context 32768 --vram-reserve-mib 1024 --spec 3 --mtp D:/m/mtp-rt --spec-min-p 0.5", true, 9811)

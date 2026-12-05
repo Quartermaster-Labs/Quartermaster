@@ -130,8 +130,15 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 	if v, err := strconv.ParseFloat(q.Get("vram"), 64); err == nil && v > 0 {
 		budget = v
 	}
+	// The engine fills what the reserve floor leaves of the free VRAM, which can
+	// be less than the budget; TargetVramGB keeps the budget so the gap shows.
+	estimate := func(sc config.StrataConfig) autogen.EstimateResult {
+		res := autogen.StrataEstimate(m, sc, autogen.StrataFillGB(m, mc.Strata.ReserveMiB, budget))
+		res.TargetVramGB = budget
+		return res
+	}
 	if q.Get("actual") == "true" {
-		writeJSON(w, autogen.StrataEstimate(m, mc.Strata, budget))
+		writeJSON(w, estimate(mc.Strata))
 		return
 	}
 	var ov autogen.Override
@@ -144,5 +151,5 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, autogen.StrataEstimate(m, autogen.StrataBlock(m, &ov), budget))
+	writeJSON(w, estimate(autogen.StrataBlock(m, &ov)))
 }

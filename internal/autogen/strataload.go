@@ -225,6 +225,29 @@ func strataLoadBlock(l StrataLoad) config.StrataConfig {
 	return sc
 }
 
+// StrataFillGB is how much of budgetGB the engine will actually fill. The spawn
+// reserves max(floor, free - budget) (server strataLiveReserveMiB), so the
+// engine gets min(budget, free at spawn - floor): when the desktop already holds
+// more than the card's total minus the budget, the floor wins and part of the
+// budget is never used. The free reading is the newest recorded load's, since
+// what the card has free once QM has evicted for the model belongs to the box,
+// not to the launch shape. With no load that has one, budgetGB.
+//
+// The editor's estimate needs this and the self-check does not: a recorded load
+// already carries its exact budget (strataLoadBudgetGB).
+func StrataFillGB(m StrataModel, floorMiB int, budgetGB float64) float64 {
+	var newest *StrataLoad
+	for i := range m.Loads {
+		if l := &m.Loads[i]; l.FreeAtSpawnMiB > 0 && (newest == nil || l.At.After(newest.At)) {
+			newest = l
+		}
+	}
+	if newest == nil || floorMiB <= 0 {
+		return budgetGB
+	}
+	return math.Min(budgetGB, (newest.FreeAtSpawnMiB-float64(floorMiB))/1024)
+}
+
 // strataLoadBudgetGB is the VRAM the engine was left to fill on that load.
 func strataLoadBudgetGB(l StrataLoad) float64 {
 	return (l.FreeAtSpawnMiB - float64(l.ReserveMiB)) / 1024

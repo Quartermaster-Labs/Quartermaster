@@ -53,6 +53,16 @@ func StrataKnobErr(ov Override) error {
 	return nil
 }
 
+// strataLogPath is the run config's "log", resolved against the run config's
+// folder when relative.
+func strataLogPath(runConfig, log string) string {
+	log = strings.TrimSpace(log)
+	if log == "" || filepath.IsAbs(log) {
+		return log
+	}
+	return filepath.Join(filepath.Dir(runConfig), log)
+}
+
 // ReadStrataModel reads one run config. ok is false for a file that is not one
 // (unreadable, not JSON, no model_name).
 func ReadStrataModel(path string) (StrataModel, bool) {
@@ -83,6 +93,7 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		MaxContext:    int(math.Max(0, strataArgFloat(rc.Args, "--max-context"))),
 		Prefill:       strataArgString(rc.Args, "--prefill"),
 		Native:        strataArgString(rc.Args, "--native"),
+		Log:           strataLogPath(path, rc.Log),
 	}, true
 }
 

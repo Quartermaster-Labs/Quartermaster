@@ -103,6 +103,10 @@ type StrataModel struct {
 	// Native is the run config's --native gguf ("" when none): its header gives
 	// the KV cost per token without a load (strataload.go).
 	Native string
+	// Log is the file the engine appends its own log to (the run config's
+	// "log"), "" when none. The load figures are there and not on stdout,
+	// which `strata serve` keeps to progress lines (strataloads.go).
+	Log string
 	// Loads are the model's recorded loads (StrataLoadsFor), attached by the
 	// caller that knows the store; the VRAM model is fitted from them.
 	Loads []StrataLoad
@@ -123,6 +127,8 @@ type strataRunConfig struct {
 	// Backend and HipOrdinal decide whether QM pins the HIP device (stratahip.go).
 	Backend    string `json:"backend"`
 	HipOrdinal any    `json:"hip_ordinal"`
+	// Log is the engine's log file, which the load recorder reads.
+	Log string `json:"log"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data

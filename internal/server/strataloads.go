@@ -6,10 +6,20 @@ package server
 // model is ready, the engine's log is read for the rest and the pair is filed
 // in strata-loads.json beside the generate file. Recording only reads logs: it
 // never loads anything itself.
+//
+// The figures are in the engine's own log FILE (the run config's "log"), not on
+// the process's stdout: `strata serve` prints progress lines there ("filling
+// the GPU's expert cache (7593 experts, ...)") and none of the lines the fit
+// needs. The file is appended across every run, so the spawn notes its size and
+// only what was written after that is read; otherwise a slow start would be
+// filed with the previous run's figures. A run config with no "log" falls back
+// to the process log.
 
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
@@ -31,15 +41,55 @@ const (
 type strataSpawnRecord struct {
 	// freeMiB is the free VRAM it read, 0 when the perf monitor had none.
 	freeMiB float64
+	// logPath is the engine's log file ("" when the run config names none) and
+	// logFrom its size at spawn: this load's lines start there.
+	logPath string
+	logFrom int64
 }
 
 // noteStrataSpawn keeps the spawn-time reading for the load's recorder.
-func (s *Server) noteStrataSpawn(modelID string, freeGB float64, ok bool) {
-	rec := strataSpawnRecord{}
+func (s *Server) noteStrataSpawn(modelID string, mc config.ModelConfig, freeGB float64, ok bool) {
+	rec := strataSpawnRecord{logPath: strataRunModel(mc).Log}
 	if ok {
 		rec.freeMiB = freeGB * 1024
 	}
+	if rec.logPath != "" {
+		if st, err := os.Stat(rec.logPath); err == nil {
+			rec.logFrom = st.Size()
+		}
+	}
 	s.strataSpawns.Store(modelID, rec)
+}
+
+// parseLoad reads this load's figures: from the engine log file past the
+// spawn's offset, else from the process log. The file is tried first and loses
+// to the process log whenever its new bytes hold no load, which covers a run
+// config whose "log" is not where this engine writes. A file that shrank was
+// rotated or truncated, so it is read from the start.
+func (s *Server) parseLoad(modelID string, rec strataSpawnRecord) (autogen.StrataLoad, bool) {
+	if rec.logPath != "" {
+		if f, err := os.Open(rec.logPath); err == nil {
+			from := rec.logFrom
+			if st, err := f.Stat(); err == nil && st.Size() < from {
+				from = 0
+			}
+			var raw []byte
+			if _, err = f.Seek(from, io.SeekStart); err == nil {
+				raw, err = io.ReadAll(f)
+			}
+			f.Close()
+			if err == nil {
+				if l, ok := autogen.ParseStrataLoadLog(string(raw)); ok {
+					return l, true
+				}
+			}
+		}
+	}
+	if logger, ok := s.local.ProcessLogger(modelID); ok {
+		// The per-model log spans respawns; the parser reads the newest run.
+		return autogen.ParseStrataLoadLog(string(logger.GetHistory()))
+	}
+	return autogen.StrataLoad{}, false
 }
 
 // watchStrataLoads records every Strata model that becomes ready after QM
@@ -69,16 +119,11 @@ func (s *Server) watchStrataLoads(ctx context.Context) {
 }
 
 func (s *Server) recordStrataLoad(ctx context.Context, generatePath, modelID string, mc config.ModelConfig, rec strataSpawnRecord) {
-	logger, ok := s.local.ProcessLogger(modelID)
-	if !ok {
-		return
-	}
 	deadline := time.Now().Add(strataLoadWait)
 	var l autogen.StrataLoad
 	for {
-		// The per-model log spans respawns; the parser reads the newest run.
 		var parsed bool
-		l, parsed = autogen.ParseStrataLoadLog(string(logger.GetHistory()))
+		l, parsed = s.parseLoad(modelID, rec)
 		if parsed && l.EndFreeMiB > 0 {
 			break
 		}
