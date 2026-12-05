@@ -299,19 +299,27 @@ func TestBackends_MatchAssets(t *testing.T) {
 // installable asset — the manager must refuse rather than start a job that can
 // only fail at asset matching.
 func TestBackends_ManualComponentRefusesInstall(t *testing.T) {
-	c, ok := Find("vllm")
-	if !ok {
-		t.Fatal("vllm missing from the catalog")
+	// Strata is here for a reason beyond "no asset": its engine goes in through
+	// Strata's own signed-feed updater, so unpacking the Terminal zip alone would
+	// leave a launcher with no engine (internal/autogen/strata.md).
+	for _, id := range []string{"vllm", "strata"} {
+		c, ok := Find(id)
+		if !ok {
+			t.Fatalf("%s missing from the catalog", id)
+		}
+		if !c.Manual || c.Setup == "" {
+			t.Fatalf("%s must be Manual with setup text, got manual=%v setup=%q", id, c.Manual, c.Setup)
+		}
+		if len(c.Variants) != 0 {
+			t.Fatalf("a manual component has nothing to download, got %d variants", len(c.Variants))
+		}
+		m := NewManager(t.TempDir(), nil)
+		if _, err := m.Install(id, "", ""); err == nil {
+			t.Fatalf("Install(%s) should be refused", id)
+		}
 	}
-	if !c.Manual || c.Setup == "" {
-		t.Fatalf("vllm must be Manual with setup text, got manual=%v setup=%q", c.Manual, c.Setup)
-	}
-	if len(c.Variants) != 0 {
-		t.Fatalf("a manual component has nothing to download, got %d variants", len(c.Variants))
-	}
-	m := NewManager(t.TempDir(), nil)
-	if _, err := m.Install("vllm", "", ""); err == nil {
-		t.Fatal("Install(vllm) should be refused")
+	if c, _ := Find("strata"); c.Kind != "strata" {
+		t.Fatalf("strata registers as kind %q", c.Kind)
 	}
 }
 

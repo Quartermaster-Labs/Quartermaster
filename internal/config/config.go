@@ -466,7 +466,13 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 	nextPort := config.StartPort
 	for _, modelId := range modelIds {
 		modelConfig := config.Models[modelId]
-		modelConfig.HealthCheckTimeout = config.HealthCheckTimeout
+		// The global value is copied into every model. Only a Strata model may ask for
+		// longer: its listen socket opens after the engine is resident, a 1-3 minute
+		// load that the global wait would cut off. It can never be SHORTER than the
+		// global value, and no other kind honors a per-model timeout.
+		if own := modelConfig.HealthCheckTimeout; modelConfig.Strata.Empty() || own <= config.HealthCheckTimeout {
+			modelConfig.HealthCheckTimeout = config.HealthCheckTimeout
+		}
 
 		// Strip comments from command fields
 		modelConfig.Cmd = StripComments(modelConfig.Cmd)

@@ -196,6 +196,13 @@ type ModelConfig struct {
 	// internal/server/audiocppconfig.go).
 	AudioCpp AudioCppConfig `yaml:"audiocpp"`
 
+	// Strata carries what a Strata model needs that its command line cannot
+	// say: the run config `strata serve --config` reads. QM never edits the
+	// user's run config; the spawn hook derives a private copy with the
+	// scheduler fields forced off and these values applied (see
+	// internal/server/strataconfig.go and internal/autogen/strata.md).
+	Strata StrataConfig `yaml:"strata"`
+
 	// PromptEnhancer names the Config.PromptEnhancers entry this IMAGE model
 	// sends its prompt through before rendering. Empty (every non-image model,
 	// and every image model that has not opted in) => none.
@@ -252,6 +259,26 @@ type AudioCppConfig struct {
 func (a AudioCppConfig) Empty() bool {
 	return a.Family == "" || a.Path == ""
 }
+
+// StrataConfig is the QM-owned part of a Strata model's run config. Source is
+// the user's own run config (install\strata-<model>.json); every other field is
+// a value QM writes into the derived copy it launches.
+type StrataConfig struct {
+	// Source is the run config the model was discovered from.
+	Source string `yaml:"source"`
+	// ReserveMiB is the VRAM Strata must leave free (--vram-reserve-mib in the
+	// engine args). 0 leaves the run config's own value alone.
+	ReserveMiB int `yaml:"reserveMiB"`
+	// MaxContext pins --max-context in the engine args. 0 leaves it alone.
+	MaxContext int `yaml:"maxContext"`
+	// HipOrdinal pins the HIP device. nil leaves the run config's own
+	// hip_ordinal alone: Strata's setup records it, and QM's telemetry order is
+	// not HIP's, so QM never derives one.
+	HipOrdinal *int `yaml:"hipOrdinal"`
+}
+
+// Empty reports whether this model carries no Strata block.
+func (s StrataConfig) Empty() bool { return s.Source == "" }
 
 func (m *ModelConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	type rawModelConfig ModelConfig

@@ -1,0 +1,301 @@
+package autogen
+
+// The Strata backend (kind "strata", class "llm"). See strata.md for the
+// verified facts and the reasons behind every choice here.
+//
+// Strata serves its OWN installed models, not discovered ggufs: each install
+// leaves a run config (install\strata-<model>.json) and `strata serve --config`
+// starts that model. So this file does the opposite of every other emitter: it
+// discovers run configs instead of model files, and a gguf pinned to a Strata
+// row is refused. Nothing is parsed, converted or downloaded here; preparing a
+// model is Strata's own setup.py.
+//
+// QM keeps ONE scheduler, so everything Strata would schedule itself (lazy load,
+// idle unload, a free-VRAM floor, a before-load hook) is forced off in the run
+// config QM launches. That derived copy is written at spawn time by
+// internal/server/strataconfig.go from the typed `strata:` block emitted here.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// errStrataGguf is why a gguf pinned to a Strata row is skipped.
+var errStrataGguf = errors.New("Strata cannot run a gguf: it serves its own installed models (listed as strata-<name>); pin this model to a llama.cpp or vllm backend")
+
+const (
+	// strataIDPrefix keeps a Strata model id clear of any gguf row id.
+	strataIDPrefix = "strata-"
+	// strataFallbackRamGB is the host RAM charged for a model whose run config
+	// carries no size. Deliberately high: the measured case (a 19.9 GB native
+	// pack) read its experts into ~20 GB of pinned RAM, and under-charging a
+	// model that lands the box in swap is worse than refusing a co-resident one.
+	strataFallbackRamGB = 24.0
+	// strataRamOverheadGB is added to a known model size: the engine's own
+	// buffers and the Python server beside the expert arena.
+	strataRamOverheadGB = 1.0
+	// strataMinReserveMiB is the least VRAM Strata is told to leave free, whatever
+	// the budget arithmetic says (the engine's compute buffers and the display).
+	strataMinReserveMiB = 2048
+	// strataHealthTimeoutSec is the per-model readiness wait. The listen socket
+	// opens only after the engine reports ready, and a real load is 1-3 minutes
+	// of filling RAM, which a short global timeout would cut off.
+	strataHealthTimeoutSec = 600
+)
+
+// StrataModel is one installed Strata model, read from its run config.
+type StrataModel struct {
+	// Name is the run config's model_name, the id Strata itself serves.
+	Name string
+	// File is the run config path.
+	File string
+	// Display, Arch and Family label the model (display_name, arch, base_family).
+	Display, Arch, Family string
+	// SizeBytes is the run config's custom_bytes, 0 when it carries none.
+	SizeBytes int64
+}
+
+// strataRunConfig is the subset of a run config discovery reads.
+type strataRunConfig struct {
+	ModelName   string `json:"model_name"`
+	DisplayName string `json:"display_name"`
+	Arch        string `json:"arch"`
+	BaseFamily  string `json:"base_family"`
+	CustomBytes int64  `json:"custom_bytes"`
+	// Args and CustomSource are read only to find the files setup left in the
+	// models folder (strataLeftovers).
+	Args         []string `json:"args"`
+	CustomSource string   `json:"custom_source"`
+}
+
+// strataBackends returns the registry rows that launch Strata, one per data
+// dir, each paired with that dir. Derived build rows are skipped (they repeat
+// their component's row) and so is a row whose data dir cannot be found.
+func strataBackends(s Settings) (rows []BackendEntry, dirs []string) {
+	seen := map[string]bool{}
+	for _, e := range s.Backends {
+		if !kindIsStrata(e.Kind) || e.Build || strings.TrimSpace(e.Path) == "" {
+			continue
+		}
+		dir := strataDataDirOf(s, e)
+		key := strings.ToLower(filepath.ToSlash(dir))
+		if dir == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		rows = append(rows, e)
+		dirs = append(dirs, dir)
+	}
+	return rows, dirs
+}
+
+// strataDataDirOf finds the Strata data dir for a backend row: the explicit
+// setting, else the nearest ancestor of the launcher that holds a terminal\
+// folder (the launcher sits at <data>\terminal\<ver|current>\bin\strata.cmd).
+func strataDataDirOf(s Settings, e BackendEntry) string {
+	if d := strings.TrimSpace(s.StrataDataDir); d != "" {
+		return filepath.Clean(d)
+	}
+	dir := filepath.Dir(strings.TrimSpace(e.Path))
+	for i := 0; i < 6 && dir != "" && dir != "."; i++ {
+		if fi, err := os.Stat(filepath.Join(dir, "terminal")); err == nil && fi.IsDir() {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
+// strataRunConfigs lists the run config files of a data dir, name order.
+func strataRunConfigs(dataDir string) []string {
+	files, _ := filepath.Glob(filepath.Join(dataDir, "install", "strata-*.json"))
+	sort.Strings(files)
+	return files
+}
+
+// DiscoverStrataModels reads every installed model's run config under a data
+// dir. A file that is not a run config (unreadable, not JSON, no model_name) is
+// skipped rather than failing the whole discovery: the install folder is
+// Strata's, and QM must keep serving everything else when it holds something odd.
+func DiscoverStrataModels(dataDir string) []StrataModel {
+	var out []StrataModel
+	for _, f := range strataRunConfigs(dataDir) {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var rc strataRunConfig
+		if json.Unmarshal(raw, &rc) != nil || strings.TrimSpace(rc.ModelName) == "" {
+			continue
+		}
+		out = append(out, StrataModel{
+			Name:      strings.TrimSpace(rc.ModelName),
+			File:      f,
+			Display:   strings.TrimSpace(rc.DisplayName),
+			Arch:      strings.TrimSpace(rc.Arch),
+			Family:    strings.TrimSpace(rc.BaseFamily),
+			SizeBytes: rc.CustomBytes,
+		})
+	}
+	return out
+}
+
+// strataEnv is the environment the Terminal needs. The launcher (strata.cmd)
+// sets Python's own variables itself; the engine is found only through
+// STRATA_COMPONENTS_DIR (without it the start fails with "no engine package").
+func strataEnv(dataDir string) []string {
+	return []string{
+		"STRATA_DATA_DIR=" + dataDir,
+		"STRATA_COMPONENTS_DIR=" + filepath.Join(dataDir, "components"),
+		"STRATA_INSTALL_DIR=" + filepath.Join(dataDir, "install"),
+		"STRATA_CONTROL_INSTALL=1",
+	}
+}
+
+// strataReserveMiB is the VRAM Strata must leave free: what the card has beyond
+// QM's budget for this model, never under strataMinReserveMiB. Strata sizes its
+// own GPU use inside whatever it is not told to leave.
+func strataReserveMiB(s Settings, ov *Override) int {
+	reserve := strataMinReserveMiB
+	budget := vllmBudgetGB(s, ov)
+	if total, ok := cachedTotalVramGB(); ok && budget > 0 && total > budget {
+		if r := int(math.Ceil((total - budget) * 1024)); r > reserve {
+			reserve = r
+		}
+	}
+	return reserve
+}
+
+// strataEstRamGB is the host RAM charged to a Strata model.
+func strataEstRamGB(m StrataModel) float64 {
+	if m.SizeBytes > 0 {
+		return round2(float64(m.SizeBytes)/gib + strataRamOverheadGB)
+	}
+	return strataFallbackRamGB
+}
+
+// strataCmdLines is the launch command, exe first. --config is NOT here: the
+// spawn hook appends the derived run config (the audio.cpp pattern), and a
+// --config typed into the custom arguments stands as written.
+func strataCmdLines(be BackendEntry, ov *Override) []string {
+	lines := []string{
+		imageArg(be.Path),
+		"serve",
+		"--host 127.0.0.1",
+		"--port ${PORT}",
+	}
+	if extra := strings.TrimSpace(ov.CustomArgsText()); extra != "" {
+		lines = append(lines, extra)
+	}
+	return lines
+}
+
+// strataModelID picks the served id: strata-<name>, numbered when another model
+// (a gguf row, an earlier Strata model) already holds it.
+func strataModelID(name string, taken func(string) bool) string {
+	id := strataIDPrefix + name
+	base := id
+	for n := 2; taken(id); n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+	return id
+}
+
+// emitStrataModels writes one model block per installed Strata model. Runs
+// after the gguf loop so a gguf keeps its id on a collision.
+func emitStrataModels(b *strings.Builder, s Settings, overrides []Override, seen map[string]bool, emitted *[]string) {
+	rows, dirs := strataBackends(s)
+	for i, be := range rows {
+		for _, m := range DiscoverStrataModels(dirs[i]) {
+			emitStrataModel(b, s, overrides, be, dirs[i], m, seen, emitted)
+		}
+	}
+}
+
+func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be BackendEntry, dataDir string, m StrataModel, seen map[string]bool, emitted *[]string) {
+	// Per-model overrides match on the run config path, the only file a Strata
+	// model has that QM can name.
+	row := GgufRow{FullPath: filepath.ToSlash(m.File), FileName: filepath.Base(m.File)}
+	ov := ResolveOverride(row, overrides)
+	if ov != nil && ov.Skip {
+		return
+	}
+	name := strataModelID(m.Name, func(n string) bool { return seen[n] || slices.Contains(*emitted, n) })
+	seen[name] = true
+
+	budget := vllmBudgetGB(s, ov)
+	reserve := strataReserveMiB(s, ov)
+	ctx := 0
+	if ov != nil && ov.Ctx > 0 {
+		ctx = ov.Ctx
+	}
+
+	fmt.Fprintf(b, "\n  # strata=%s arch=%s family=%s (Strata, %s)\n", m.Name, orDash(m.Arch), orDash(m.Family), filepath.ToSlash(m.File))
+	fmt.Fprintf(b, "  %q:\n", name)
+	b.WriteString("    cmd: >\n")
+	for _, line := range strataCmdLines(be, ov) {
+		fmt.Fprintf(b, "      %s\n", line)
+	}
+	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
+	// The Terminal's own variables are the derived layer; the row's and the
+	// model's launch env (env.go) go on top, as for every other kind.
+	writeLaunchEnv(b, s, ov, be.Path, strataEnv(dataDir))
+	// The port opens only once the engine is ready, so a 200 here means resident.
+	b.WriteString("    checkEndpoint: /health\n")
+	fmt.Fprintf(b, "    healthCheckTimeout: %d\n", strataHealthTimeoutSec)
+	// Strata sizes its own GPU use, so the scheduler is told the whole budget is
+	// taken: nothing else may be co-resident on the card with it.
+	writeEstVram(b, budget)
+	writeEstRam(b, strataEstRamGB(m))
+	if ov != nil && ov.Unlisted {
+		b.WriteString("    unlisted: true\n")
+	}
+	writeDisplayName(b, s, name)
+	b.WriteString("    strata:\n")
+	fmt.Fprintf(b, "      source: %q\n", filepath.ToSlash(m.File))
+	fmt.Fprintf(b, "      reserveMiB: %d\n", reserve)
+	if ctx > 0 {
+		fmt.Fprintf(b, "      maxContext: %d\n", ctx)
+	}
+	if s.StrataHipOrdinal != nil {
+		fmt.Fprintf(b, "      hipOrdinal: %d\n", *s.StrataHipOrdinal)
+	}
+	*emitted = append(*emitted, name)
+}
+
+func orDash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}
+
+// strataHashInput folds the run configs' name, size and mtime into the regen
+// hash, so installing or removing a Strata model regenerates the config. The
+// data dir is outside the models root, which is all the walk covers.
+func strataHashInput(s Settings) []byte {
+	var out []byte
+	for _, d := range strataDataDirs(s) {
+		out = append(out, d...)
+		out = append(out, 0)
+		for _, f := range strataRunConfigs(d) {
+			fi, err := os.Stat(f)
+			if err != nil || fi.IsDir() {
+				continue
+			}
+			out = append(out, fmt.Sprintf("%s\x00%d\x00%d\n", filepath.Base(f), fi.Size(), fi.ModTime().UnixNano())...)
+		}
+	}
+	return out
+}

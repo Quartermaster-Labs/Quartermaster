@@ -75,6 +75,7 @@ Also here: `turns_design.md` — the turn runner's design notes.
   (only a real request through the process refreshes its `lastUse`). Terminal documents are served
   from the watcher's cache for `videoJobGrace` because the lease is already gone by then.
 - **audio.cpp's `--config` is written at SPAWN, not at generate** (`audiocppconfig.go`).
+- **Strata's `--config` is written at spawn too** (`strataconfig.go`, composed with audio.cpp's in `materializeSpawnArgs`, the one `SetSpawnArgs` slot). It derives a copy of the user's run config with Strata's own scheduler forced off (QM keeps ONE scheduler) and never edits the original. Design and facts: `internal/autogen/strata.md`.
   `audiocpp_server` has no `--model` flag, so the model is named only inside a JSON file. The
   generated YAML carries a typed `audiocpp:` block and the spawn hook materializes it under
   `<CacheDir>/audiocpp/`, which keeps one source of truth and leaves no stale generated files

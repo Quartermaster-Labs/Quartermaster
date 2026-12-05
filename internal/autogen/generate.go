@@ -126,6 +126,7 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	rows = dropStrataLeftovers(rows, s)
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].ID != rows[j].ID {
 			return rows[i].ID < rows[j].ID
@@ -180,6 +181,9 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 		}
 	}
 
+	// Strata serves its own installed models (run configs), not ggufs, so it has
+	// its own discovery pass after the gguf loop: a gguf keeps its id on a clash.
+	emitStrataModels(&b, s, gf.Overrides, seen, &emitted)
 	emitExtraImageModels(&b, s, gf.Overrides, seen, &emitted)
 	emitExtraModels(&b, s, seen, &emitted)
 
@@ -363,6 +367,9 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 	if strings.EqualFold(be.Kind, "vllm") {
 		emitVllmModel(b, s, row, ov, name, be, meta, emitted)
 		return nil
+	}
+	if kindIsStrata(be.Kind) {
+		return errStrataGguf
 	}
 	if be.Exe != "" {
 		s.ServerExe = be.Exe // this model's chosen llama build wins (local copy)

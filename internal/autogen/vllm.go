@@ -48,7 +48,7 @@ const vllmFallbackCtx = 32768
 // against kindClass.
 func kindClasses(kind string) []string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "llama", "llama.cpp", "server", "vllm":
+	case "llama", "llama.cpp", "server", "vllm", "strata":
 		return []string{"llm"}
 	case "sd", "sd-server", "image":
 		return []string{"image"}
@@ -67,6 +67,17 @@ func kindClasses(kind string) []string {
 	}
 	return nil
 }
+
+// kindIsStrata reports whether a backend kind is Strata. Strata is class "llm"
+// so it lists with the LLM engines, but it serves its OWN installed models and
+// cannot run a gguf, so it is never AUTO-picked, never takes a class star and
+// never counts toward "the class already has a backend" (see strata.md).
+func kindIsStrata(kind string) bool {
+	return strings.EqualFold(strings.TrimSpace(kind), "strata")
+}
+
+// KindIsStrata exposes kindIsStrata to the server's registry code.
+func KindIsStrata(kind string) bool { return kindIsStrata(kind) }
 
 // kindClass is the class a backend is LABELLED with: the first one it serves.
 // Matching a model against a backend is kindServesClass's job.
@@ -109,8 +120,17 @@ func KindServesClass(kind, class string) bool { return kindServesClass(kind, cla
 // backend would serve: audio.cpp arriving on a box that already has parakeet
 // must not take the auto-pick just because nothing claimed the tts class yet.
 func ClassTaken(list []BackendEntry, kind string) bool {
+	// Strata never takes a star (it cannot run what the star picks for), so it
+	// always reads as "taken"; and a Strata row never makes llama's class look
+	// populated, or a box that installed Strata first would never star llama.
+	if kindIsStrata(kind) {
+		return true
+	}
 	for _, c := range kindClasses(kind) {
 		for _, e := range list {
+			if kindIsStrata(e.Kind) {
+				continue
+			}
 			if kindServesClass(e.Kind, c) {
 				return true
 			}
@@ -148,7 +168,9 @@ func resolveBackend(s Settings, ov *Override, class string) resolvedBackend {
 	var first *BackendEntry
 	for i := range s.Backends {
 		e := &s.Backends[i]
-		if !kindServesClass(e.Kind, class) {
+		// Auto-pick never lands on Strata: it cannot load the gguf the pick is for.
+		// Only an explicit Override.Backend (above) reaches a Strata row.
+		if !kindServesClass(e.Kind, class) || kindIsStrata(e.Kind) {
 			continue
 		}
 		if e.Default {

@@ -780,6 +780,9 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		}
 		return plainCmd(strings.Join(vllmCmdLines(s, row, &ov, row.FullPath, be, meta), " "))
 	}
+	if kindIsStrata(be.Kind) {
+		return ComposedCmd{}, errStrataGguf
+	}
 	if be.Exe != "" {
 		s.ServerExe = be.Exe
 	}

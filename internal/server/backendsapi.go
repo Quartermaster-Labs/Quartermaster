@@ -277,6 +277,12 @@ func classDefaultForKind(list []autogen.BackendEntry, kind string, mine int) (is
 	if len(classes) == 0 {
 		return false, "", false
 	}
+	// Strata serves its own installed models and never competes for the LLM star
+	// (it cannot run a gguf), so its card is "in use" by definition: reporting
+	// llama's star as the owner would say the opposite of what happens.
+	if autogen.KindIsStrata(kind) {
+		return true, "", false
+	}
 	won, allImplicit := false, true
 	for _, class := range classes {
 		is, _, imp := classDefaultFor(list, class, mine)
@@ -300,7 +306,7 @@ func classDefaultForKind(list []autogen.BackendEntry, kind string, mine int) (is
 func classDefaultFor(list []autogen.BackendEntry, class string, mine int) (isDefault bool, owner string, implicit bool) {
 	starred, first := -1, -1
 	for i, e := range list {
-		if !autogen.KindServesClass(e.Kind, class) {
+		if !autogen.KindServesClass(e.Kind, class) || autogen.KindIsStrata(e.Kind) {
 			continue
 		}
 		if first < 0 {
@@ -337,6 +343,10 @@ func setClassDefault(list []autogen.BackendEntry, id string) []autogen.BackendEn
 	var classes []string
 	for _, e := range list {
 		if e.ID == id {
+			// A Strata row never takes a star: it cannot run what the star picks.
+			if autogen.KindIsStrata(e.Kind) {
+				return list
+			}
 			classes = autogen.KindClasses(e.Kind)
 		}
 	}

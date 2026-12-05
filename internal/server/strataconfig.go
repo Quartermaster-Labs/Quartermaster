@@ -1,0 +1,232 @@
+package server
+
+// Spawn-time derivation of the run config a Strata model is launched with.
+//
+// `strata serve --config X.json` starts one model from a run config that
+// Strata's own setup wrote and owns. That file carries Strata's own scheduler
+// (lazy load, idle unload, a free-VRAM floor, a before-load hook), which would
+// be a second scheduler beside QM's single router. So QM never launches the
+// user's file: at the moment of spawn it writes a derived copy into a cache
+// directory it owns, with those fields forced off and the values QM decides
+// (the VRAM to leave free, a pinned context) applied, and appends --config
+// pointing at it. The user's run config is never edited.
+//
+// The generated YAML carries the typed `strata:` block (config.StrataConfig);
+// the file is rewritten on every spawn and deliberately not deleted on stop,
+// exactly like audio.cpp's (audiocppconfig.go): it is regenerable, bounded to
+// one per Strata model, and the exact config a process was launched with is
+// worth keeping to read.
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/quartermaster-labs/quartermaster/internal/apppaths"
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+)
+
+// strataConfigDir is where the derived run configs live. A variable only so a
+// test can redirect it away from the real per-user cache directory.
+var strataConfigDir = func() string { return filepath.Join(apppaths.CacheDir(), "strata") }
+
+// materializeSpawnArgs runs every spawn-time config writer in a fixed order.
+// The process layer holds ONE argv rewriter, so the file-materializing tenants
+// (audio.cpp, Strata) compose here and WireDynamicOffload calls this once.
+// Each is a no-op for a model without its typed block.
+func (s *Server) materializeSpawnArgs(modelID string, args []string) ([]string, error) {
+	args, err := s.audioCppSpawnArgs(modelID, args)
+	if err != nil {
+		return nil, err
+	}
+	return s.strataSpawnArgs(modelID, args)
+}
+
+// availRAMGB reads the physical memory free right now. A variable so tests can
+// pin it.
+var availRAMGB = sysAvailRAMGB
+
+// strataRAMMarginGB is the free RAM a Strata load must leave behind.
+const strataRAMMarginGB = 4.0
+
+// strataRAMCheck refuses a Strata spawn that would run the box out of memory.
+// Strata copies its experts into a RAM arena at load (about 20 GB for Qwen4
+// UD-IQ4_XS) instead of mapping the file, so unlike llama-server it cannot shed
+// pages under pressure. A live run on a 31 GB box fell to 0.98 GB available
+// before it was killed, under Strata's own 2.5 GB floor. QM's RAM budget only
+// counts QM's own residents, so this check reads the live figure, which covers
+// every other program as well. It runs after eviction, when the RAM freed by
+// evicted models is already back.
+func strataRAMCheck(estGB float64) error {
+	if estGB <= 0 {
+		return nil
+	}
+	avail, ok := availRAMGB()
+	if !ok {
+		return nil
+	}
+	if need := estGB + strataRAMMarginGB; avail < need {
+		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+			estGB, strataRAMMarginGB, need, avail)
+	}
+	return nil
+}
+
+// strataSpawnArgs derives this model's run config and appends --config. A model
+// with no `strata:` block passes through untouched, and so does an argv that
+// already names a config: a --config (or --profile) typed into the custom
+// arguments is the user taking the wheel, and a second one would either be
+// ignored or silently win.
+func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error) {
+	mc, ok := s.config().Models[modelID]
+	if !ok || mc.Strata.Empty() {
+		return args, nil
+	}
+	if err := strataRAMCheck(mc.EstRamGB); err != nil {
+		return nil, fmt.Errorf("strata: %w", err)
+	}
+	for _, a := range args {
+		if a == "--config" || a == "--profile" || strings.HasPrefix(a, "--config=") || strings.HasPrefix(a, "--profile=") {
+			return args, nil
+		}
+	}
+	path, err := writeStrataConfig(modelID, mc.Strata)
+	if err != nil {
+		// Refusing the spawn is the honest outcome: starting `strata serve` with
+		// no config only prints a usage error.
+		return nil, fmt.Errorf("strata: %w", err)
+	}
+	return append(append([]string{}, args...), "--config", path), nil
+}
+
+// writeStrataConfig derives modelID's run config from its source and returns
+// the path. The write is atomic (temp file + rename): a respawn racing a
+// rewrite of the same model's file must not hand Strata a half-written one.
+func writeStrataConfig(modelID string, sc config.StrataConfig) (string, error) {
+	raw, err := os.ReadFile(sc.Source)
+	if err != nil {
+		return "", fmt.Errorf("reading the run config: %w", err)
+	}
+	data, err := deriveStrataConfig(raw, sc)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", sc.Source, err)
+	}
+	dir := strataConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, strataConfigName(modelID))
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
+}
+
+// deriveStrataConfig applies QM's ownership to a run config's JSON. Every key it
+// does not name is kept as Strata wrote it (unknown keys included), only the
+// order of the keys is lost.
+func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("not a JSON run config: %w", err)
+	}
+	set := func(key string, v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		doc[key] = b
+		return nil
+	}
+	// Strata's own scheduler, forced off: QM is the only thing deciding when this
+	// model is resident, and a Strata-side unload would leave QM believing a
+	// dead model is loaded.
+	for key, v := range map[string]any{"lazy_load": false, "idle_unload_s": 0, "min_free_vram_mib": 0} {
+		if err := set(key, v); err != nil {
+			return nil, err
+		}
+	}
+	delete(doc, "before_load")
+	if sc.HipOrdinal != nil {
+		if err := set("hip_ordinal", *sc.HipOrdinal); err != nil {
+			return nil, err
+		}
+	}
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 {
+		var args []string
+		if rawArgs, ok := doc["args"]; ok {
+			if err := json.Unmarshal(rawArgs, &args); err != nil {
+				return nil, fmt.Errorf("args is not a list of strings: %w", err)
+			}
+		}
+		if sc.ReserveMiB > 0 {
+			args = setEngineFlag(args, "--vram-reserve-mib", strconv.Itoa(sc.ReserveMiB))
+		}
+		if sc.MaxContext > 0 {
+			args = setEngineFlag(args, "--max-context", strconv.Itoa(sc.MaxContext))
+		}
+		if err := set("args", args); err != nil {
+			return nil, err
+		}
+	}
+	out, err := json.MarshalIndent(doc, "", " ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+// setEngineFlag sets a `--flag value` pair in an engine argv: it replaces the
+// value when the flag is there (either `--flag v` or `--flag=v`) and appends the
+// pair when it is not.
+func setEngineFlag(args []string, flag, value string) []string {
+	out := append([]string{}, args...)
+	for i, a := range out {
+		switch {
+		case a == flag:
+			if i+1 < len(out) {
+				out[i+1] = value
+				return out
+			}
+			return append(out, value)
+		case strings.HasPrefix(a, flag+"="):
+			out[i] = flag + "=" + value
+			return out
+		}
+	}
+	return append(out, flag, value)
+}
+
+// strataConfigName is a filesystem-safe, collision-free file name for a model
+// id, built the same way audioCppConfigName is: the readable part sanitized, a
+// hash of the ORIGINAL id appended.
+func strataConfigName(modelID string) string {
+	var b strings.Builder
+	for _, r := range modelID {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(modelID))
+	name := strings.Trim(b.String(), "._")
+	if name == "" {
+		name = "model"
+	}
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return fmt.Sprintf("%s-%08x.json", name, h.Sum32())
+}
