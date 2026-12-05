@@ -241,7 +241,9 @@ post-extract exec step in `internal/backends`, which is a package-level change r
   expects (live: hardlinks).
   **Requirement**: setup wanted shard 2 under the Q4_K_XL name for an IQ4_XS model, so QM stages each
   job's shards in a per-job folder under its own cache/data dir (never hardlinks inside the user's model
-  folders) and removes it when the job ends.
+  folders). The folder can NOT be removed when the job ends: the run config's `custom_source` and
+  `--ple-gguf` point into it, and `--native`/`--native-dense-gguf` name the trunk setup writes there, so
+  the engine reads it at every start. It lives as long as the installed model.
 - **UI knobs**: the flag table gets a Strata entry (`--vram-reserve-mib`, `--kv`, `--max-context`,
   `--spec`, `--prefill`, `--expert-cache`) so the editor locks QM-owned flags and validates the rest.
 - **Dashboard stats**: Strata `/metrics` (draft acceptance, expert cache hit rate) shown next to the
@@ -280,8 +282,24 @@ post-extract exec step in `internal/backends`, which is a package-level change r
 - Preparing the user's GGUF: setup wanted shard 2 under the **Q4_K_XL** name
   (`Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf`, the PLE table lives there), so the IQ4_XS shard 2 was
   hardlinked into a staging dir (no extra disk). QM's model-install design (Phase 4) must handle that
-  name expectation itself (a per-job staging folder inside QM's cache/data dir, removed afterwards),
-  never by dropping hardlinks into the user's model folders.
+  name expectation itself (a per-job staging folder inside QM's cache/data dir, kept for the model's
+  lifetime, see above), never by dropping hardlinks into the user's model folders.
+
+## Setup's files in the models folder (strataleftovers.go)
+
+The manual install above put the staging folder and the trunk under the models root, and the gguf walk
+served them as llama models: the trunk as its own bogus model (`trunk40-ud-iq4_xs`, Strata's re-cut of the
+model for its own engine, not something to hand llama.cpp), and the staged shard 1 as a second copy of the real model, named
+`...-strata` after the folder. Generate now drops them, keyed on the run configs, never on a folder name:
+
+- every file named by `--native` / `--native-dense-gguf` (either `--flag value` or `--flag=value`);
+- a gguf in a run config's `custom_source` dir only when it repeats a row kept elsewhere (`os.SameFile`, so
+  hardlinks; or the same file name and size, so copies). `custom_source` may be the user's REAL model
+  folder, and then that model must stay listed.
+
+The run configs are found under every registered Strata row's data dir, plus `strataDataDir` when it is set (no row
+needed). With neither, autogen cannot know where the run configs are and the leftovers stay listed. The pack folder holds no
+gguf and needs no rule.
 
 ### QM-driven mock run (a dev build on port 1260, a Scratch config holding ONLY the Strata model)
 

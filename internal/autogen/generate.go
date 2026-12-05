@@ -126,6 +126,7 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	rows = dropStrataLeftovers(rows, s)
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].ID != rows[j].ID {
 			return rows[i].ID < rows[j].ID

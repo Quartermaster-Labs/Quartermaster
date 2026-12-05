@@ -69,6 +69,10 @@ type strataRunConfig struct {
 	Arch        string `json:"arch"`
 	BaseFamily  string `json:"base_family"`
 	CustomBytes int64  `json:"custom_bytes"`
+	// Args and CustomSource are read only to find the files setup left in the
+	// models folder (strataLeftovers).
+	Args         []string `json:"args"`
+	CustomSource string   `json:"custom_source"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -282,9 +286,8 @@ func orDash(v string) string {
 // hash, so installing or removing a Strata model regenerates the config. The
 // data dir is outside the models root, which is all the walk covers.
 func strataHashInput(s Settings) []byte {
-	_, dirs := strataBackends(s)
 	var out []byte
-	for _, d := range dirs {
+	for _, d := range strataDataDirs(s) {
 		out = append(out, d...)
 		out = append(out, 0)
 		for _, f := range strataRunConfigs(d) {

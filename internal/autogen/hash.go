@@ -374,7 +374,10 @@ const hashCacheSuffix = ".modelhash"
 //
 // v135: the Strata backend (kind "strata", strata.go) emits one block per installed
 // run config, with a typed strata: block, per-model env and a 600 s readiness wait.
-const genVersion = "v135"
+// v136: the files Strata's setup left in the models folder (its native trunk gguf,
+// and the staged copies of a model already listed) are no longer served as llama
+// models (strataleftovers.go).
+const genVersion = "v136"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

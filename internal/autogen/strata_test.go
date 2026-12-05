@@ -3,6 +3,7 @@ package autogen
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -329,8 +330,9 @@ func TestStrataHashInput_TracksRunConfigs(t *testing.T) {
 	if string(buildHashInput(nil, nil, nil, s)) == before {
 		t.Error("installing a Strata model did not change the regen hash input")
 	}
-	if genVersion != "v135" {
-		t.Errorf("genVersion = %q, want v135", genVersion)
+	// v135 introduced the Strata emitter; later bumps (merges included) are fine.
+	if n, err := strconv.Atoi(strings.TrimPrefix(genVersion, "v")); err != nil || n < 135 {
+		t.Errorf("genVersion = %q, want v135 or later", genVersion)
 	}
 }
 
