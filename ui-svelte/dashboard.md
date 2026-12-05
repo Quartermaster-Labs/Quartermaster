@@ -49,6 +49,14 @@ arrives every ~200 ms (`liveEmitInterval`), so a burst of tokens is released ove
 interval rather than on one frame, and a token count that goes backwards (new request) drops the
 backlog.
 
+- **The live prefill rate comes from llama-server's `prompt_progress` frames**, one per batch,
+  relayed on `liveTokens` as `prompt_total/cache/processed/ms`; the rate is
+  `(processed - cache) / ms`. The proxy asks for them on every streaming chat request to a
+  llama-server model (`applyReturnProgress`, `livemetrics.go`), and the playground's turn runner
+  asks itself. The log-line parsers are fallbacks only: llama-server's "prompt processing" line
+  comes at irregular points and often not at all (an 8.7k-token prefill at ~4000 t/s logged none,
+  so the readout sat on "-" and jumped at the end), and Strata's "reading the prompt: N of M
+  tokens, S s so far" is in whole seconds. A non-streamed request still only has those.
 - The backing store is `clientWidth × $pixelRatio × cssZoom`, the PerformanceChart rule, or the
   dots are a blurry upscale at any interface size above 100%.
 - The loop skips when the canvas has no `offsetParent` (a hidden app-window tab), and steps at

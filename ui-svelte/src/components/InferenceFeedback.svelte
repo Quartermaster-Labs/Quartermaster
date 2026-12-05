@@ -218,9 +218,57 @@
     }
     timing = { task, phase: newest[2] !== undefined ? "prefill" : "decode", prompt, gen };
   });
+  // Strata prints its own progress line every couple of seconds:
+  //   "[strata] reading the prompt: 3,350 of 8,659 tokens, 2 s so far"
+  // Whole seconds only, so its rate is rough, but it is Strata's one live signal.
+  const STRATA_RE = /\[strata\] reading the prompt: ([\d,]+) of ([\d,]+) tokens, ([\d.]+) s so far/g;
+  let strataPrompt = $state<Timing["prompt"]>(null);
+  let strataStale: string | null = null;
+  let prevBusyForStrata = false;
+  $effect(() => {
+    const logs = $upstreamLogs;
+    if (!busy) {
+      strataPrompt = null;
+      prevBusyForStrata = false;
+      return;
+    }
+    const all = [...logs.slice(-8000).matchAll(STRATA_RE)];
+    const m = all.length ? all[all.length - 1] : null;
+    if (!prevBusyForStrata) {
+      prevBusyForStrata = true;
+      strataStale = m?.[0] ?? null;
+      strataPrompt = null;
+    }
+    if (!m || m[0] === strataStale) return;
+    strataStale = null;
+    const done = Number(m[1].replace(/,/g, ""));
+    const total = Number(m[2].replace(/,/g, ""));
+    const s = Number(m[3]);
+    strataPrompt = { tokens: total, progress: total > 0 ? done / total : 0, ms: s * 1000, tps: s > 0 ? done / s : 0 };
+  });
+
+  // The live prefill picture, best source first: llama-server's per-batch
+  // prompt_progress frames relayed on the live-token event (the proxy asks for
+  // them on every streaming chat request), then its "prompt processing" log
+  // lines, then Strata's. The log lines come at irregular points and often not
+  // at all (an 8.7k-token prefill at ~4000 t/s logged none), which is why the
+  // readout used to sit on "-" and only change when prefill ended.
+  const streamPrompt = $derived.by((): Timing["prompt"] => {
+    const lt = $liveTokens;
+    if (!busy || !lt || !(lt.prompt_total > 0)) return null;
+    const fresh = lt.prompt_processed - lt.prompt_cache;
+    return {
+      tokens: lt.prompt_total,
+      progress: lt.prompt_processed / lt.prompt_total,
+      ms: lt.prompt_ms,
+      tps: fresh > 0 && lt.prompt_ms > 0 ? (fresh / lt.prompt_ms) * 1000 : 0,
+    };
+  });
+  const livePrompt = $derived(streamPrompt ?? timing?.prompt ?? strataPrompt);
+
   // Determinate prefill progress for the header and the fire; -1 => none.
   const promptProgress = $derived(
-    busy && timing?.phase === "prefill" && ($liveTokens?.output_tokens ?? 0) === 0 ? (timing.prompt?.progress ?? -1) : -1,
+    busy && ($liveTokens?.output_tokens ?? 0) === 0 && timing?.phase !== "decode" && livePrompt ? livePrompt.progress : -1,
   );
 
   // Unified stat readout: the six stats are fixed and always rendered, only
@@ -252,12 +300,12 @@
   const liveGenTps = $derived(liveTps || (timing?.gen?.tps ?? 0));
   const stats = $derived.by(() => {
     const t = last?.tokens;
-    const tp = timing?.prompt;
+    const tp = livePrompt;
     return {
       // The three the operator watches: decode rate (the hero), TTFT, prefill rate.
       gen: speed(busy ? liveGenTps : (t?.tokens_per_second ?? -1)),
       ttft: busy ? (liveTtftMs >= 0 ? dur(liveTtftMs) : decoding && tp ? dur(Math.round(tp.ms)) : NONE) : t ? dur(t.time_to_first_ms) : NONE,
-      prompt: speed(busy ? (tp?.tps ?? activeBackend?.prompt_tokens_seconds ?? -1) : (t?.prompt_per_second ?? -1)),
+      prompt: speed(busy ? (tp && tp.tps > 0 ? tp.tps : (activeBackend?.prompt_tokens_seconds ?? -1)) : (t?.prompt_per_second ?? -1)),
       duration: busy ? (elapsedMs > 0 ? fmtDur(elapsedMs) : "-") : last ? fmtDur(last.duration_ms) : "-",
       input: busy
         ? tp

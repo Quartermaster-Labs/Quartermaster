@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,5 +71,62 @@ func TestLiveTokenCounter_CountsToolCallChunks(t *testing.T) {
 
 	if c.tokens != 3 {
 		t.Fatalf("tokens = %d, want 3", c.tokens)
+	}
+}
+
+// TestLiveTokenCounter_PromptProgress: every prompt_progress frame is emitted at
+// once, throttle or not (a fast prefill sends only a handful), and the frame's
+// role-only delta never counts as a generated token.
+func TestLiveTokenCounter_PromptProgress(t *testing.T) {
+	events := make(chan shared.LiveTokensEvent, 16)
+	off := event.On(func(e shared.LiveTokensEvent) {
+		if e.Model == "pp" {
+			select {
+			case events <- e:
+			default:
+			}
+		}
+	})
+	defer off()
+
+	c := newLiveTokenCounter("pp", time.Now())
+	frame := func(done, ms int) string {
+		return fmt.Sprintf(`data: {"choices":[{"delta":{"role":"assistant","content":null}}],"prompt_progress":{"total":8673,"cache":1000,"processed":%d,"time_ms":%d}}`+"\n", done, ms)
+	}
+	c.feed([]byte(frame(3048, 520)))
+	c.feed([]byte(frame(5096, 1030))) // within liveEmitInterval of the first
+	if c.tokens != 0 {
+		t.Fatalf("progress frames counted as tokens: %d", c.tokens)
+	}
+	want := []int{3048, 5096}
+	for _, w := range want {
+		select {
+		case e := <-events:
+			if e.PromptProcessed != w || e.PromptTotal != 8673 || e.PromptCache != 1000 {
+				t.Fatalf("event %+v, want processed %d of 8673, cache 1000", e, w)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no event for processed=%d (throttled away?)", w)
+		}
+	}
+}
+
+// TestApplyReturnProgress: added to a stream only, and never overrides the
+// caller's own choice.
+func TestApplyReturnProgress(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`{"stream":true}`, `{"stream":true,"return_progress":true}`},
+		{`{"stream":false}`, `{"stream":false}`},
+		{`{}`, `{}`},
+		{`{"stream":true,"return_progress":false}`, `{"stream":true,"return_progress":false}`},
+	}
+	for _, c := range cases {
+		got, err := applyReturnProgress([]byte(c.in))
+		if err != nil || string(got) != c.want {
+			t.Errorf("applyReturnProgress(%s) = %s, %v; want %s", c.in, got, err, c.want)
+		}
+	}
+	if !isLlamaServerCmd(`E:\x\bin\llama-server.exe -m a.gguf`) || isLlamaServerCmd(`strata-server --config x`) {
+		t.Error("isLlamaServerCmd misclassified")
 	}
 }

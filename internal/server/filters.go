@@ -67,6 +67,16 @@ func CreateFilterMiddleware(cfg config.Config) chain.Middleware {
 				return
 			}
 
+			// Live prefill for the dashboard: see applyReturnProgress.
+			if r.URL.Path == "/v1/chat/completions" {
+				if realName, found := cfg.RealModelName(data.Model); found && isLlamaServerCmd(cfg.Models[realName].Cmd) {
+					if body, err = applyReturnProgress(body); err != nil {
+						shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+						return
+					}
+				}
+			}
+
 			// After the configured filters too, so a setParams seed is the one
 			// that gets carried into sd-server's prompt block.
 			if r.URL.Path == "/v1/images/generations" {

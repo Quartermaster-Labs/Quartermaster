@@ -2,11 +2,15 @@ package server
 
 import (
 	"bytes"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 // liveEmitInterval throttles how often a LiveTokensEvent is published while a
@@ -26,6 +30,11 @@ type liveTokenCounter struct {
 	tokens     int
 	firstToken time.Time // zero until the first generated token lands
 	lastEmit   time.Time
+	// The latest prompt_progress frame. llama-server sends one per batch, so
+	// a fresh one is emitted at once: on a fast prefill there are only a
+	// handful, and the throttle would swallow most of them.
+	progTotal, progCache, progDone, progMs int
+	progDirty                              bool
 }
 
 func newLiveTokenCounter(model string, start time.Time) *liveTokenCounter {
@@ -55,7 +64,7 @@ func (c *liveTokenCounter) feed(b []byte) {
 		c.consumeLine(line)
 	}
 
-	if time.Since(c.lastEmit) >= liveEmitInterval {
+	if c.progDirty || time.Since(c.lastEmit) >= liveEmitInterval {
 		c.emit()
 	}
 }
@@ -70,6 +79,16 @@ func (c *liveTokenCounter) consumeLine(line []byte) {
 		return
 	}
 	parsed := gjson.ParseBytes(data)
+
+	// llama-server's per-batch prefill progress. Its frame carries a role-only
+	// delta, so nothing below counts it as a token.
+	if p := parsed.Get("prompt_progress"); p.Exists() {
+		c.progTotal = int(p.Get("total").Int())
+		c.progCache = int(p.Get("cache").Int())
+		c.progDone = int(p.Get("processed").Int())
+		c.progMs = int(p.Get("time_ms").Int())
+		c.progDirty = true
+	}
 
 	// A streamed usage object is authoritative — prefer it over the estimate.
 	for _, p := range usagePaths {
@@ -103,6 +122,7 @@ func (c *liveTokenCounter) consumeLine(line []byte) {
 
 func (c *liveTokenCounter) emit() {
 	c.lastEmit = time.Now()
+	c.progDirty = false
 	ttft := -1
 	if !c.firstToken.IsZero() {
 		ttft = int(c.firstToken.Sub(c.start).Milliseconds())
@@ -112,5 +132,41 @@ func (c *liveTokenCounter) emit() {
 		OutputTokens: c.tokens,
 		ElapsedMs:    int(time.Since(c.start).Milliseconds()),
 		FirstTokenMs: ttft,
+
+		PromptTotal:     c.progTotal,
+		PromptCache:     c.progCache,
+		PromptProcessed: c.progDone,
+		PromptMs:        c.progMs,
 	})
+}
+
+// applyReturnProgress asks llama-server for its per-batch prompt_progress frames
+// on a streaming chat request, so the dashboard's prefill rate is live for every
+// client and not only the playground (whose turn runner asks for them itself).
+// Without them the only prefill signal is llama-server's "prompt processing" log
+// line, which comes at irregular points and often not at all: an 8.7k-token
+// prefill at ~4000 t/s logged none, so the readout sat on "-" and then jumped.
+//
+// Safe to add to a client's stream: each frame is an ordinary chunk whose delta
+// is {"role":"assistant","content":null}, the same shape as the chunk every
+// stream opens with, plus one extra top-level field. A non-streaming request is
+// left alone (llama-server only sends progress on a stream), and an explicit
+// return_progress, either way, is the caller's to keep.
+func applyReturnProgress(body []byte) ([]byte, error) {
+	if !gjson.GetBytes(body, "stream").Bool() || gjson.GetBytes(body, "return_progress").Exists() {
+		return body, nil
+	}
+	return sjson.SetBytes(body, "return_progress", true)
+}
+
+// isLlamaServerCmd reports whether a launch command runs llama-server, the
+// backend that understands return_progress. A peer or another engine (Strata,
+// vLLM) might reject or echo an unknown field, so it is never sent there.
+func isLlamaServerCmd(cmd string) bool {
+	argv := config.ParseCmd(cmd).Argv
+	if len(argv) == 0 {
+		return false
+	}
+	exe := strings.ToLower(filepath.Base(filepath.ToSlash(argv[0])))
+	return strings.HasPrefix(exe, "llama-server")
 }
