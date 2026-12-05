@@ -9,6 +9,16 @@ Pinned release: **v0.2.26** (Terminal `strata-control-0.1.74`, engine `strata-q4
 File references below are to that release's source; "live" means observed on the dev box (AMD RX
 7900 XTX, `hip-rdna3` engine flavour, Windows 11, 31 GB RAM).
 
+**Also tested: v0.2.28 (2026-12-05), Control and engine `strata-q4-lite` 0.1.75.1**, through QM with
+no code change. The run config, the derived config (scheduler off), `--vram-reserve-mib` (QM's 1152
+beats the engine's new Windows default of 1.5 GB kept free), MTP and the load log all work as on 0.1.74.
+The learned profile recorded the load under `0.1.75.1` and its 0.1.74 fit predicted 7466 slots for
+7555 real. Decode matched 0.1.74 (cap61 104.5, hept 128.8 t/s at 256k). Prefill at 24k read 1961-2026
+t/s against 2269, which is the RAM, not the engine: the RAM copy is `available - --ram-keep-gib - ~0.7
+GiB` on both versions, and that session had ~0.5 GiB less available (15.0 vs 15.4-15.6 GiB), so 77% of
+the prompt path's lend slots read from the SSD instead of 53-71%. Prefill on this box is that sensitive
+to free RAM.
+
 ## The one rule
 
 QM has ONE scheduler (`AGENTS.md`, "Architectural invariant"). Strata ships its own: lazy load, idle
@@ -340,12 +350,25 @@ unverified). Hence the catalog entry `strata` is `Manual` with setup text (the v
 `strata`, never installable, and the user adds the `strata.cmd` path as a backend row.
 
 Design for a later managed install (not built): (1) download the Terminal zip, verify its sha256 against
-the release's `SHA256SUMS.txt`, extract to `<strata>	erminal\<ver>`, point the `current` junction at it;
+the release's `SHA256SUMS.txt`, extract to `<strata>\terminal\<ver>`, point the `current` junction at it;
 (2) run `strata update --yes --no-control --output jsonl` with the `STRATA_*` environment from "Entrypoint
 and environment", mapping its events onto the existing job phases; (3) update and rollback = repeat (1)
 for the new version and re-point the junction (the old `terminal\<ver>` stays for rollback), and let
 `strata update` own the engine's own rollback. This needs a junction-aware layout, a SHA256SUMS check and a
 post-extract exec step in `internal/backends`, which is a package-level change rather than a catalog row.
+
+What the 0.1.74 -> 0.1.75.1 update showed (live, 2026-12-05, `strata update --yes --output jsonl
+--model-config <run config>` with QM's `STRATA_*` env, 4 minutes): it updates the engine AND Control in
+one run (phases feed, download, verify "package signature and every file", test, per component; a
+final `ok` line with `installed_before/after` per component). Control does NOT land in `terminal\<ver>`:
+it goes to `components\control\<ver>\`, and the old Terminal's `strata.cmd` hands over to it from the
+next command. So the `terminal\current` junction stayed on 0.1.74 and QM's backend path kept working
+untouched; a managed install only needs step (1) once, for the first Terminal, and updates are just
+step (2) without `--no-control`. The engine test start took seconds (it did not load the model), and
+the old engine folder is kept beside the new one. `--check --output jsonl` reports
+`shape_engines[].installed/offered` and `control.installed/offered`, which is the update-available
+signal. upstream's own `install.ps1` is the reference for step (1): it checks the Terminal zip against
+`install-manifest.txt` and runs `strata update --check --no-engine` before pointing the junction.
 
 ## Phase 4 design (not built)
 

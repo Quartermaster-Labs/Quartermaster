@@ -35,7 +35,7 @@ func TestParseStrataLoadLog_Recorded(t *testing.T) {
 // strataLogFor writes the log lines one load prints that the parser reads.
 func strataLogFor(argv string, mtp bool, slots int) string {
 	var b strings.Builder
-	b.WriteString("[strata] 2026-12-05 14:03:59 engine started: E:\\S\\engine\\0.1.75-windows-x86_64-hip-rdna3\\strata.exe --serve " + argv + "\n")
+	b.WriteString("[strata] 2026-12-05 14:03:59 engine started: E:\\S\\engine\\0.1.75.1-windows-x86_64-hip-rdna3\\strata.exe --serve " + argv + "\n")
 	b.WriteString("strata generate: profile D:\\p.bin: 10240 ranked pairs, built for 10240 slots\n")
 	if mtp {
 		b.WriteString("strata mtp: draft layer loaded (native Q8_0/Q8_0), 930 MiB of VRAM (experts 816, dense 66), files read in 0.4 s\n")
@@ -95,7 +95,7 @@ func TestParseStrataLoadLog_NewestRunAndMtp(t *testing.T) {
 		t.Fatalf("not parsed: %+v", l)
 	}
 	// No session line yet: the version comes from the exe's folder.
-	if l.Engine != "0.1.75" || l.Ctx != 32768 || l.Kv != "int8" || !l.MTP || l.MtpMiB != 930 ||
+	if l.Engine != "0.1.75.1" || l.Ctx != 32768 || l.Kv != "int8" || !l.MTP || l.MtpMiB != 930 ||
 		l.Prefill != 32768 || l.ReserveMiB != 1024 || l.Slots != 9811 || l.EndFreeMiB != 0 {
 		t.Errorf("parsed %+v", l)
 	}

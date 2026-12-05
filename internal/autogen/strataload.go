@@ -96,7 +96,7 @@ type StrataLoad struct {
 var (
 	strataStartedRe = regexp.MustCompile(`engine started: (.*)`)
 	strataSessionRe = regexp.MustCompile(`session is up \(engine ([^)\s]+)\)`)
-	strataVersionRe = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+`)
+	strataVersionRe = regexp.MustCompile(`[0-9]+(?:\.[0-9]+){2,3}`) // 0.1.74, 0.1.75.1
 	strataAutoRe    = regexp.MustCompile(`expert cache auto: ([0-9.]+) GiB free, ([0-9]+) MiB reserved`)
 	strataCacheRe   = regexp.MustCompile(`expert cache ([0-9]+) slots, ([0-9.]+) GiB of VRAM`)
 	strataPairsRe   = regexp.MustCompile(`: ([0-9]+) ranked pairs`)
