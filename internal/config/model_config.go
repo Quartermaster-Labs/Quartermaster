@@ -177,6 +177,16 @@ type ModelConfig struct {
 	// here, like estVramGB; false for every hand-written config.
 	CtxAuto bool `yaml:"ctxAuto"`
 
+	// PlacementPinned marks a launch whose -ngl / --n-cpu-moe the user chose
+	// (a cpuOffload override, or the knob in customArgs, including 0 = every
+	// layer on the GPU). The spawn-time VRAM guard launches a pinned placement
+	// as written: it may still refuse a model that cannot fit at all, but it
+	// never re-places one. The estimate it would re-place against is a model,
+	// and a pin is a measured decision (the guard turned a hand-pinned
+	// --n-cpu-moe 0 into 4 on an estimate 1.3 GB above the real footprint,
+	// -20% decode). Emitted by autogen; a hand-written config may set it too.
+	PlacementPinned bool `yaml:"placementPinned"`
+
 	// SlotCachePreamble opts this model out of PREAMBLE caches (the shared
 	// system+tools KV seed that is minted once per agent and reused by every
 	// load) while leaving its per-conversation snapshots alone. nil/absent =>

@@ -138,6 +138,11 @@ type Settings struct {
 	// pick, not the user's, so LiveOffloadPlan may trim it below the 60% floor
 	// (down to DenseMinCtx) before spilling a layer. Never serialised.
 	CtxAuto bool `yaml:"-"`
+	// PlacementPinned is set by the spawn hook from config.ModelConfig's field of
+	// the same name: the -ngl / --n-cpu-moe in this argv are the user's, so
+	// LiveOffloadPlan launches them as written (see liveoffload.md). Never
+	// serialised.
+	PlacementPinned bool `yaml:"-"`
 	// ComputeBufFactor scales the modeled compute buffer (logits + activations).
 	// 1.0 = the analytic estimate; tune against the "compute buffer size" llama
 	// prints at load if your build/arch differs. 0 => default 1.0. Measure PEAK

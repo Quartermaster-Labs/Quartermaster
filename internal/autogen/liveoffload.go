@@ -50,8 +50,14 @@ func placedOf(res EstimateResult) PlacedEstimate {
 // (a pinned cpuOffload, a config baked against a smaller card), and the demotion
 // check compares the launch against this figure: res would overstate VRAM and
 // understate the host share, and a partial launch would read as demoted.
+//
+// It also prices a pinned launch whose live plan puts LESS on the GPU (pinnedPlan),
+// so the shortcut is "same placement", not "res at most the baked GPU share".
+// Any -ngl at or past the block count means every layer.
 func placedAtBaked(s Settings, meta Metadata, in EstimateInput, res EstimateResult, bakedNgl, bakedNcpu int) PlacedEstimate {
-	if res.Ngl <= bakedNgl && res.NCpuMoe >= bakedNcpu {
+	allOn := func(ngl int) bool { return ngl >= int(meta.BlockCount) }
+	sameNgl := res.Ngl == bakedNgl || (allOn(res.Ngl) && allOn(bakedNgl))
+	if sameNgl && res.NCpuMoe == bakedNcpu {
 		return placedOf(res)
 	}
 	n := bakedNcpu
@@ -238,6 +244,10 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 			filepath.Base(model), res.EstVramGB, freeGB)
 	}
 
+	if s.PlacementPinned {
+		return pinnedPlan(s, meta, in, res, args, freeGB, bakedNgl, bakedNcpu, logf)
+	}
+
 	// Context is the cheaper currency. When the live reading falls a little short
 	// of what the baked plan assumed, the planner pays for the difference in
 	// PLACEMENT: a dense model drops a layer - its weights AND its KV to RAM,
@@ -305,6 +315,47 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 	placed := placedOf(res)
 	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, res.Ngl)
 	return out, placed, nil
+}
+
+// pinnedPlan is the guard for a placement the user chose (s.PlacementPinned):
+// the baked -ngl / --n-cpu-moe launch as written, whatever the estimate says.
+//
+// The estimate is a model and a pin is a measurement. Re-placing a pin on the
+// model's word is how a hand-pinned --n-cpu-moe 0 (Qwen4-35B-A3B, 24 GB card)
+// launched as 4: the guard charged 22.5 GB where the load really took 21.2, and
+// the four layers of host experts cost 20% decode and 30% prefill. When the pin
+// truly does not fit, the user sees the demotion or the OOM their own choice
+// caused, and the log says the guard saw it coming.
+//
+// An AUTO window is still trimmed to keep the pinned placement: nobody chose
+// that number, and context is the cheaper currency. A chosen window is not.
+func pinnedPlan(s Settings, meta Metadata, in EstimateInput, res EstimateResult, args []string, freeGB float64, bakedNgl, bakedNcpu int, logf func(string)) ([]string, PlacedEstimate, error) {
+	short := res.Ngl < bakedNgl || res.NCpuMoe > bakedNcpu
+	if short && s.CtxAuto {
+		if _, ctxIdx := argVal(args, "-c", "--ctx-size"); ctxIdx >= 0 {
+			if ctx, trimmed, ok := trimCtxForPlacement(s, meta, in, argSlots(args), bakedNgl, bakedNcpu); ok &&
+				trimmed.Ngl >= bakedNgl && trimmed.NCpuMoe <= bakedNcpu {
+				if logf != nil {
+					logf(fmt.Sprintf("dynoffload: free=%.1fGB -> auto -c %d->%d to keep the pinned placement (est %.1fGB)",
+						freeGB, in.Ctx, ctx, trimmed.EstVramGB))
+				}
+				args = rewriteCtx(args, ctxIdx, ctx)
+				in.Ctx, res, short = ctx, trimmed, false
+			}
+		}
+	}
+	placed := placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu)
+	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl)
+	if logf != nil {
+		if short {
+			logf(fmt.Sprintf("dynoffload: free=%.1fGB est=%.1fGB over the %.1fGB budget -> pinned placement kept anyway (-ngl %d --n-cpu-moe %d)",
+				freeGB, placed.VramGB, in.TargetVramGB, bakedNgl, bakedNcpu))
+		} else {
+			logf(fmt.Sprintf("dynoffload: free=%.1fGB est=%.1fGB -> pinned placement kept (-ngl %d --n-cpu-moe %d)",
+				freeGB, placed.VramGB, bakedNgl, bakedNcpu))
+		}
+	}
+	return retuneTensorSplit(s, args, res.FixedGB, logf), placed, nil
 }
 
 // retuneTensorSplit rewrites a baked --tensor-split (and its --main-gpu) from

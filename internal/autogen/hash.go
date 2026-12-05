@@ -383,7 +383,11 @@ const hashCacheSuffix = ".modelhash"
 // v132: KFD classifies by gfx_target_version (local_mem_size was 0 on every card,
 // so every Linux AMD dGPU read as integrated and had its GTT budgeted), and an
 // iGPU named "Radeon 610M"/"780M"/"8060S" is caught by name (#173).
-const genVersion = "v132"
+// v140: a profile whose placement the user chose (cpuOffload, or -ngl /
+// --n-cpu-moe in customArgs) carries placementPinned: true, and the spawn guard
+// launches it as written instead of re-placing it on its estimate. (v133-v139
+// are taken by other branches.)
+const genVersion = "v140"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

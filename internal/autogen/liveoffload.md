@@ -11,12 +11,32 @@ emitted argv (`-m`/`-c`/`-ctk`/`-ctv`/`--spec-type`/`--ctx-checkpoints`/`-cms`/`
 `-ngl`/`--n-cpu-moe`), reads the gguf (cached), and re-runs `EstimatePlan`.
 
 - **It only ever offloads MORE** than the baked plan (raises `--n-cpu-moe` / lowers `-ngl`).
-  Ample VRAM or a hand-pinned `cpuOffload` is left untouched.
+  Ample VRAM is left untouched, and so is a pinned placement (next section).
 - Before it spills anything, it tries to pay in **context** instead - see below.
 - If `EstVramGB > freeGB` even at the planner's max offload it returns an error and the
   spawn is **refused** — a clean load failure, not an OOM crash.
 - **Fails open**: non-`.gguf` cmd, no `-ngl`, unreadable gguf, or no GPU telemetry all pass
   the argv through unchanged.
+
+## A pinned placement launches as written
+
+A profile whose placement the user chose (`cpuOffload` > 0, or `-ngl` / `--n-cpu-moe` in
+`customArgs`, where `--n-cpu-moe 0` counts: `CpuOffloadSet`) is emitted with
+`placementPinned: true`; the spawn hook copies it onto `Settings.PlacementPinned` and
+`pinnedPlan` keeps the baked `-ngl` / `--n-cpu-moe` whatever the estimate says. It logs
+`pinned placement kept anyway` with the estimate and budget when it thinks the pin is over.
+
+- Why: the estimate is a model and the pin is a measurement. Until v140 the comment above
+  claimed pins were untouched, but nothing checked: the guard compared its live plan against
+  the baked flags and a pinned `--n-cpu-moe 0` lost. Measured 2026-12-05, Qwen4-35B-A3B
+  UD-IQ4_XS on the 24 GB card: est 22.5 GB at o0 against a 21.0 budget, so every launch went
+  out as o4, while the real o0 load was 21.22 GB dedicated / 0.68 shared (clean). o4 cost 20%
+  decode and 30% prefill. `/running` showed the config cmd, which hid it (it now carries
+  `launchedCmd`).
+- The hard refusal (does not fit even at max offload) still applies.
+- An auto window (`ctxAuto`) is still trimmed to keep the pin; a chosen window is not.
+- A hand-written config can set `placementPinned: true` itself. An env-only placement
+  (`LLAMA_ARG_N_GPU_LAYERS`, no `-ngl` in the argv) was never touched: no knob to parse.
 
 ## The budget is capped at `targetVramGB`
 
