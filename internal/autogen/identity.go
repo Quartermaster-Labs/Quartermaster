@@ -76,6 +76,18 @@ func dropSizeLabel(base, size string) string {
 	return strings.Trim(strings.Join(kept, "-"), "-")
 }
 
+// hasParamCount reports whether a normalized key already carries a parameter
+// count ("27b", gemma's "e2b"). A MoE active-parameter tail ("a3b") does not
+// count: it says how much of the model runs, not how big the model is.
+func hasParamCount(key string) bool {
+	for _, p := range strings.Split(key, "-") {
+		if sizeTokenRe.MatchString(p) && !moeTokenRe.MatchString(p) {
+			return true
+		}
+	}
+	return false
+}
+
 // identityFrom is the pure half of IdentityOf: header in, keys out.
 //
 // The row key is base + size + finetune and the family key is base + size, so
@@ -101,6 +113,15 @@ func identityFrom(m Metadata) Identity {
 	base = dropSizeLabel(base, size)
 	if base == "" {
 		return id
+	}
+	if hasParamCount(base) {
+		// The basename already names the model's size, so the size label adds
+		// nothing - and for a MoE it is not even the same number. Qwen4-35B-A3B
+		// declares size_label "256x23B" (experts x expert size), which no
+		// basename spells, so appending it split ISTA's GSQ build (basename
+		// "Qwen4-35B-A3B") from unsloth's quants of the same model (general.name
+		// "Qwen4-35B-A3B" only, keyed with no size) onto two rows.
+		size = ""
 	}
 	id.FamilyKey = strings.Trim(base+"-"+size, "-")
 	id.ModelKey = strings.Trim(id.FamilyKey+"-"+normIdentity(m.FineTune), "-")

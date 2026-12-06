@@ -49,6 +49,22 @@ func TestIdentityFrom(t *testing.T) {
 			Metadata{BaseName: "LFM2.5", SizeLabel: "2.7B", FineTune: "799e37a4e60bdaae12c03b982cd0b0a531d87047"},
 			"lfm2.5-2.7b", "lfm2.5-2.7b",
 		}, {
+			// A MoE's size label counts experts ("256x23B"), so it never matches the
+			// "35B" in the name. ISTA's GSQ build writes a basename, unsloth's only a
+			// general.name; both must land on the same row.
+			"MoE basename, expert-count size label",
+			Metadata{BaseName: "Qwen4-35B-A3B", SizeLabel: "256x23B", GeneralName: "Qwen4 35B A3B GSQ-RCO"},
+			"qwen4-35b-a3b", "qwen4-35b-a3b",
+		}, {
+			"MoE general.name only",
+			Metadata{GeneralName: "Qwen4-35B-A3B", SizeLabel: "256x23B"},
+			"qwen4-35b-a3b", "qwen4-35b-a3b",
+		}, {
+			// A basename with no size of its own still takes the size label.
+			"MoE basename without size",
+			Metadata{BaseName: "Qwen4", SizeLabel: "256x23B"},
+			"qwen4-256x23b", "qwen4-256x23b",
+		}, {
 			// Only general.name survives some conversions.
 			"name only",
 			Metadata{GeneralName: "Gemma 4 E2B", SizeLabel: "4.6B"},
