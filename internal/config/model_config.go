@@ -334,10 +334,22 @@ type StrataConfig struct {
 	// POST /slots/0?action=save|restore, and the server's slot cache treats the
 	// model as a participant. Empty leaves the run config's own value alone.
 	SlotSavePath string `yaml:"slotSavePath"`
+	// Parallel is the run config's own batch slot count ("parallel", or --batch /
+	// --slots in its args), echoed so the server knows the engine serves several
+	// requests at once. 0 or 1 is one at a time. Informational: QM never sets it.
+	Parallel int `yaml:"parallel"`
 }
 
 // Empty reports whether this model carries no Strata block.
 func (s StrataConfig) Empty() bool { return s.Source == "" }
+
+// SavesSlots reports whether the model takes part in QM's slot cache. Strata
+// refuses slot save/restore (501) with batch slots, and it moves requests
+// between its solo path and its slots by itself, so a batched model stays out:
+// enrolled anyway, the slot cache's per-slot gate held every request behind the
+// previous one (QM counts slots from --parallel in the cmd, which a Strata cmd
+// never carries), and the engine's slots never ran together.
+func (s StrataConfig) SavesSlots() bool { return s.SlotSavePath != "" && s.Parallel <= 1 }
 
 func (m *ModelConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	type rawModelConfig ModelConfig

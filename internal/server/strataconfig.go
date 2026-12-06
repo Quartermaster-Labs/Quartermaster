@@ -261,7 +261,8 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 	}
 	// QM's slot cache folder, so the files the engine writes are the ones the
 	// cache prunes and restores. Absolute, so the run config's cwd never moves it.
-	if sc.SlotSavePath != "" {
+	// Not for a batched model (SavesSlots): the engine 501s every save there.
+	if sc.SavesSlots() {
 		if err := set("slot_save_path", filepath.FromSlash(sc.SlotSavePath)); err != nil {
 			return nil, err
 		}

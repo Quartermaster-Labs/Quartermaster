@@ -512,3 +512,61 @@ func TestGenerate_StrataSlotCache(t *testing.T) {
 		t.Errorf("model not enrolled, still %q", got)
 	}
 }
+
+// The batch slot count comes from "parallel" (number or string) or, failing
+// that, --batch / --slots in the args. One slot or a bad value is 0.
+func TestStrataParallel(t *testing.T) {
+	cases := []struct {
+		name string
+		rc   strataRunConfig
+		want int
+	}{
+		{"none", strataRunConfig{}, 0},
+		{"number", strataRunConfig{Parallel: float64(2)}, 2},
+		{"string", strataRunConfig{Parallel: " 3 "}, 3},
+		{"one", strataRunConfig{Parallel: float64(1)}, 0},
+		{"malformed", strataRunConfig{Parallel: "two"}, 0},
+		{"wrong type", strataRunConfig{Parallel: true}, 0},
+		{"--batch", strataRunConfig{Args: []string{"--batch", "3"}}, 3},
+		{"--slots=", strataRunConfig{Args: []string{"--slots=4"}}, 4},
+		{"bad arg", strataRunConfig{Args: []string{"--batch", "x"}}, 0},
+		{"key wins", strataRunConfig{Parallel: float64(2), Args: []string{"--batch", "4"}}, 2},
+	}
+	for _, c := range cases {
+		if got := strataParallel(c.rc); got != c.want {
+			t.Errorf("%s: strataParallel = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// A batched run config emits strata.parallel and no slotSavePath, even when
+// enrolled in the slot cache: the engine 501s every save with batch slots,
+// and a slot-cache gate would serialize its concurrent requests.
+func TestGenerate_StrataParallelSkipsSlotCache(t *testing.T) {
+	withCard(t, 24, true)
+	dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	file := filepath.Join(dataDir, "install", "strata-demo.json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(raw), "{", `{"parallel": 2,`, 1)
+	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	s := strataSettings(t, launcher)
+	s.SlotCache = SlotCacheSettings{Enable: true, Path: "D:/qm/slotkv"}
+	out, err := Generate(GenerateFile{Settings: s, Overrides: []Override{{Match: "*/strata-demo.json", SlotCache: &on}}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("generated config does not load: %v\n%s", err, out)
+	}
+	sc := cfg.Models["strata-demo"].Strata
+	if sc.Parallel != 2 || sc.SlotSavePath != "" || sc.SavesSlots() {
+		t.Errorf("parallel = %d, slotSavePath = %q, SavesSlots = %v", sc.Parallel, sc.SlotSavePath, sc.SavesSlots())
+	}
+}

@@ -96,7 +96,32 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		Log:           strataLogPath(path, rc.Log),
 		HasVision:     len(rc.Vision) > 0,
 		EffortLevels:  strataEffortLevels(path, rc.Tokenizer),
+		Parallel:      strataParallel(rc),
 	}, true
+}
+
+// strataParallel is the run config's batch slot count: the "parallel" key, else
+// a --batch / --slots in its args (the engine's own flag and its alias). 0 when
+// neither asks for more than one. A malformed value counts as none.
+func strataParallel(rc strataRunConfig) int {
+	n := 0
+	switch v := rc.Parallel.(type) {
+	case float64:
+		n = int(v)
+	case string:
+		n, _ = strconv.Atoi(strings.TrimSpace(v))
+	}
+	if n <= 1 {
+		for _, f := range []string{"--batch", "--slots"} {
+			if a, err := strconv.Atoi(strataArgString(rc.Args, f)); err == nil && a > n {
+				n = a
+			}
+		}
+	}
+	if n <= 1 {
+		return 0
+	}
+	return n
 }
 
 // strataEffortLevels reads the effort ladder out of the pack's chat template.
@@ -145,6 +170,7 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 		RamKeepGiB: strataRamKeep(m),
 		Kv:         ov.StrataKv,
 		Spec:       ov.StrataSpec,
+		Parallel:   m.Parallel,
 	}
 	if ov.StrataRamKeepGiB > 0 {
 		sc.RamKeepGiB = ov.StrataRamKeepGiB

@@ -280,7 +280,7 @@ func New(cfg config.Config, muxlog *logmon.Monitor, proxylog *logmon.Monitor, up
 	// the slotCache (which would drop its saved-KV state).
 	slotParticipates := func(id string) bool {
 		mc, ok := s.config().Models[id]
-		return ok && (config.ParseCmd(mc.Cmd).Has("--slot-save-path") || mc.Strata.SlotSavePath != "")
+		return ok && (config.ParseCmd(mc.Cmd).Has("--slot-save-path") || mc.Strata.SavesSlots())
 	}
 	// slotSlots reports how many llama-server slots a model launches with, read
 	// from the live config's cmd (--parallel N / -np N). The slot cache pins each

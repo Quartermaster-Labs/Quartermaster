@@ -581,7 +581,20 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
 - **Refusals map onto the existing handling.** The engine checks a file against the model files and engine
   build and refuses a mismatch as `invalid` (HTTP 400), which `restore` already treats as "delete it". `memory`
   (503), `storage` (507) and `io` (500) keep the file. A missing file is 404. Strata refuses save/restore
-  outright (501) with `parallel`/`--batch`, which QM never sets.
+  outright (501) with `parallel`/`--batch`, which QM never sets but the owner's run config may.
+- **A batched model never enrols** (`StrataConfig.SavesSlots`). `strataParallel` reads the run config's
+  `parallel` (number or string) or `--batch`/`--slots` in its args; above 1 the emitter writes
+  `strata.parallel` and no `slotSavePath`, whatever the toggle says, and `deriveStrataConfig` leaves the
+  run config's own `slot_save_path` alone. Why it matters beyond the 501: the slot-cache middleware holds a
+  per-slot gate for the whole response, and `slotSlots` counts slots from `-np`/`--parallel` in the cmd,
+  which a Strata cmd never has. So an enrolled `parallel: 2` model got ONE gate and QM queued every
+  second request behind the first (measured 2026-12-06: walls 11 s / 22 s, the engine never saw two at
+  once). Cost of the trade: a batched model gets no eviction-time save, so a GPU handoff re-prefills.
+- **What batching buys** (Qwen4-35B, 2x128k vs solo 256k, measured 2026-12-06 straight at the engine): batch
+  slots drop MTP drafts unless `--batch-mtp`, so two distinct cap61 streams together run 95 t/s without it
+  and 87-93 with it, against 106 for ONE solo MTP stream; two 24k prefills together 1761 pp vs 2248 solo.
+  Each slot session also takes ~1.55 GiB from the expert cache at 128k (6759-6792 slots vs 7721). The win
+  is that a second user starts at once instead of queueing, not throughput.
 - Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
   the first and never the second.
 
