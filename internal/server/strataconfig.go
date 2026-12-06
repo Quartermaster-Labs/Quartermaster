@@ -254,7 +254,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if vision := strataVisionSection(doc, sc.Mmproj); vision != nil {
+	if vision := strataVisionSection(doc, sc.Mmproj, sc.MmprojGpu); vision != nil {
 		if err := set("vision", vision); err != nil {
 			return nil, err
 		}
@@ -323,14 +323,28 @@ const strataVisionThreadsCap = 16
 // reader (VISION["cpu"]["max_tokens"]); the GPU reader's is 1024.
 const strataVisionMaxTokens = 300
 
+// strataVisionGPUMaxTokens is the GPU reader's (VISION["gpu"]["max_tokens"]).
+const strataVisionGPUMaxTokens = 1024
+
 // strataNumCPU is the logical CPU count. A variable so a test can pin it.
 var strataNumCPU = runtime.NumCPU
 
 // strataVisionSection is the "vision" section QM writes when it paired a
 // projector (mmproj) and the run config has none of its own. It is the section
-// Strata's setup writes for a GGUF model with pictures on and the reader on the
-// CPU: RAM only, no VRAM, so the expert cache keeps every MiB of its budget.
-// The server appends --vision to the engine itself.
+// Strata's setup writes for a GGUF model with pictures on. By default the
+// reader is on the CPU: RAM only, no VRAM, so the expert cache keeps every MiB
+// of its budget. The server appends --vision to the engine itself.
+//
+// gpu (the model's mmproj: gpu pin) asks for the GPU reader, setup's
+// vision_reader.choose: strata-vision-hip on HIP, strata-vision-sycl on SYCL,
+// strata-vision with "gpu": true on CUDA (one program for both there), at the
+// GPU reader's image limit. Any other backend keeps the CPU reader. The reader
+// starts before the engine, which sizes its expert cache around it.
+// "cpu_exe" (the CPU reader Strata falls back on when the GPU one does not
+// start) is written only beside a plain engine path: Strata resolves a
+// component reference for "exe" alone, so a reference there would be spawned
+// as written. Beside a component engine a GPU reader that does not start
+// leaves that load text-only, with one line in the engine log.
 //
 // The reader is named the way the engine is: "component:<id>/strata-vision"
 // beside a "component:<id>" engine, which Strata resolves (and hash-checks)
@@ -340,7 +354,7 @@ var strataNumCPU = runtime.NumCPU
 //
 // nil (nothing written) when no projector was paired, when the run config has
 // its own section, or when the engine or --native cannot be read from it.
-func strataVisionSection(doc map[string]json.RawMessage, mmproj string) map[string]any {
+func strataVisionSection(doc map[string]json.RawMessage, mmproj string, gpu bool) map[string]any {
 	if mmproj == "" {
 		return nil
 	}
@@ -360,26 +374,57 @@ func strataVisionSection(doc map[string]json.RawMessage, mmproj string) map[stri
 		return nil
 	}
 	exe = strings.TrimSpace(exe)
-	var reader string
+	program := strataCPUReader
+	if gpu {
+		var backend string
+		if raw, ok := doc["backend"]; ok {
+			_ = json.Unmarshal(raw, &backend)
+		}
+		program = strataGPUReaders[strings.ToLower(strings.TrimSpace(backend))]
+		gpu = program != ""
+		if !gpu {
+			program = strataCPUReader
+		}
+	}
+	var reader, cpuReader string
 	if rest, ok := strings.CutPrefix(exe, "component:"); ok {
 		component, _, _ := strings.Cut(rest, "/")
-		reader = "component:" + strings.TrimSpace(component) + "/strata-vision"
+		reader = "component:" + strings.TrimSpace(component) + "/" + program
 	} else {
-		name := "strata-vision"
+		ext := ""
 		if strings.EqualFold(filepath.Ext(exe), ".exe") {
-			name += ".exe"
+			ext = ".exe"
 		}
-		reader = filepath.Join(filepath.Dir(exe), name)
+		reader = filepath.Join(filepath.Dir(exe), program+ext)
+		cpuReader = filepath.Join(filepath.Dir(exe), strataCPUReader+ext)
 	}
 	threads := min(max(strataNumCPU()/2, 1), strataVisionThreadsCap)
-	return map[string]any{
+	section := map[string]any{
 		"exe":        reader,
 		"mmproj":     filepath.FromSlash(mmproj),
 		"model":      native,
-		"gpu":        false,
+		"gpu":        gpu,
 		"max_tokens": strataVisionMaxTokens,
 		"threads":    threads,
 	}
+	if gpu {
+		section["max_tokens"] = strataVisionGPUMaxTokens
+		if cpuReader != "" && cpuReader != reader {
+			section["cpu_exe"] = cpuReader
+		}
+	}
+	return section
+}
+
+// strataCPUReader is the CPU picture reader of every engine package.
+const strataCPUReader = "strata-vision"
+
+// strataGPUReaders is the GPU picture reader per run-config backend (Strata's
+// strata_control/vision_reader.py). CUDA's is the CPU program run with --gpu.
+var strataGPUReaders = map[string]string{
+	"hip":  "strata-vision-hip",
+	"sycl": "strata-vision-sycl",
+	"cuda": strataCPUReader,
 }
 
 // engineFlagValue reads a `--flag v` / `--flag=v` value from an engine argv,

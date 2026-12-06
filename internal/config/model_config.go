@@ -324,6 +324,10 @@ type StrataConfig struct {
 	// (strata-vision) with this projector and the run config's --native gguf.
 	// Empty leaves the run config's vision alone.
 	Mmproj string `yaml:"mmproj"`
+	// MmprojGpu puts the picture reader on the GPU (the model's mmproj: gpu pin)
+	// instead of the CPU. Its VRAM comes out of the expert cache: the reader
+	// starts before the engine, which sizes its cache around it.
+	MmprojGpu bool `yaml:"mmprojGpu"`
 	// SlotSavePath is QM's slot cache folder, set when the model is enrolled in
 	// the slot cache (slotCache: true with the cache on). The derived copy gets
 	// it as slot_save_path, which turns on Strata's llama-server-shaped

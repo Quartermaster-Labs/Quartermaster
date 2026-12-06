@@ -21,6 +21,18 @@ import (
 // Strata puts the resident reader at about 1.05 GB with a 0.84 GiB projector.
 const strataVisionOverheadGB = 0.25
 
+// strataVisionGpuMiB is the GPU reader's whole need of the card at its default
+// image limit (1024 tokens): Strata's own planning figure (READER_NEEDS_MIB,
+// strata_control/reader_room.py; 1,342 MiB measured on an R9700 and an A6000).
+const strataVisionGpuMiB = 1536.0
+
+// StrataVisionOnGPU is whether an override puts a Strata model's picture
+// reader on the GPU: the same mmproj: gpu pin a llama model's projector takes.
+// Blank and "ram" keep the CPU reader.
+func StrataVisionOnGPU(ov *Override) bool {
+	return ov != nil && strings.EqualFold(strings.TrimSpace(ov.Mmproj), "gpu")
+}
+
 // strataProjector is the projector QM wires into a Strata model's derived run
 // config, "" when none. Nothing is authored when the run config has its own
 // "vision" section (setup's choice stands), when the model's override sets
@@ -72,13 +84,17 @@ func strataProjectorFrom(native string, rows []GgufRow, readMeta func(string) (M
 	return ""
 }
 
-// strataVisionRamGB is the RAM the CPU reader adds to a Strata model's
-// estimate: the projector file plus the reader's own overhead. 0 when the file
-// cannot be read, which also means the reader would not start.
-func strataVisionRamGB(mmproj string) float64 {
+// strataVisionRamGB is the RAM the reader adds to a Strata model's estimate:
+// on the CPU the projector file plus the reader's own overhead, on the GPU the
+// overhead alone (the projector lives in VRAM). 0 when the file cannot be
+// read, which also means the reader would not start.
+func strataVisionRamGB(mmproj string, gpu bool) float64 {
 	st, err := os.Stat(mmproj)
 	if err != nil {
 		return 0
+	}
+	if gpu {
+		return strataVisionOverheadGB
 	}
 	return float64(st.Size())/gib + strataVisionOverheadGB
 }

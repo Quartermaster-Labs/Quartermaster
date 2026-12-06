@@ -637,7 +637,7 @@
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
       defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
-      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env, slotCacheOn,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env, slotCacheOn, mmprojMode,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
       selectedV?.threads, selectedV?.parallel, selectedV?.ub, selectedV?.vramTargetGB,
@@ -874,6 +874,11 @@
     { value: "native", label: "Native", detail: "The file's own types: smallest footprint" },
     { value: "f16", label: "F16", detail: "Dequantize on load: fixes the Vulkan hiss, about twice the VRAM of q8_0" },
   ]);
+  const STRATA_READER_SEL: SelectOption[] = [
+    { value: "", label: "in RAM (CPU reader, default, no VRAM)" },
+    { value: "gpu", label: "on GPU (fast pictures, ~1.5 GB from the expert cache)" },
+    { value: "none", label: "none (no picture input)" },
+  ];
   const MMPROJ_SEL: SelectOption[] = [
     { value: "", label: "in RAM (default, no VRAM cost)" },
     { value: "gpu", label: "on GPU (fast images, costs VRAM)" },
@@ -1292,8 +1297,8 @@
       selectedV?.checkpointMinStep, selectedV?.ropeScaling,
       selectedV?.parallel, selectedV?.customArgs,
       // Strata: KV type, the MTP head and the draft window come out of the
-      // expert cache; the prompt chunk borrows from it.
-      strataKv, strataMtpOff, strataSpec, strataPrefill,
+      // expert cache; the prompt chunk borrows from it. So does a GPU picture reader.
+      strataKv, strataMtpOff, strataSpec, strataPrefill, mmprojMode,
     ];
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
@@ -1359,6 +1364,7 @@
             strataMtp: strataMtpOff ? "off" : undefined,
             strataSpec: Number(strataSpec) || undefined,
             strataPrefill: strataPrefill.trim() || undefined,
+            mmproj: mmprojMode || "ram",
           }
         : selectedV
         ? {
@@ -2802,6 +2808,18 @@
             </span>
             <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
           </label>
+
+          {#if st.ownVision}
+            <p class="col-span-2 text-xs text-txtsecondary">Pictures: the run config has its own vision section, so Strata setup's choice of reader is used as written.</p>
+          {:else if st.mmproj || mmprojMode === "none" || mmprojMode === "gpu"}
+            <label class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Picture reader
+                {@render hint("Where Strata reads an attached picture (strata-vision with this model's projector). In RAM is the default: no VRAM at all, a few seconds per picture on the CPU, up to 300 image tokens each. On GPU (strata-vision-hip on AMD) reads in a fraction of a second at up to 1024 image tokens, but stays loaded and takes about 1.5 GB out of the expert cache whether a picture comes or not, so decode is a little slower. If the GPU reader cannot start, that load runs text-only (see the engine log). None turns pictures off.")}
+              </span>
+              <Select bind:value={mmprojMode} options={STRATA_READER_SEL} ariaLabel="Picture reader placement" />
+            </label>
+          {/if}
 
           <div class="col-span-2"><LaunchEnvPane bind:env /></div>
           <label class="flex items-center gap-2 text-sm">
