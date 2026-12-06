@@ -30,9 +30,13 @@ package autogen
 // 810 to 1004 MB at 94k to 115k with a 388 MB embedding, 1230 to 1314 MB at
 // 102k to 131k with a 644 MB one. How many masks there are depends on the
 // architecture (SWA layers, a drafter context), which the sizer does not model,
-// so pinnedMaskBytes takes the high end. Erring high can only make the check
-// miss a small demotion, never invent one; the real spill these numbers were
-// checked against (Inkling at 192k, 3906 MB shared) still reads as 1.8 GB.
+// so pinnedMaskBytes takes the high end. Erring high never invents a demotion,
+// but it is NOT harmless: on Qwen4-35B-A3B the masks are not pinned at all
+// (~368 MB at every window against 1.2 to 2.5 GB charged), and the excess hid a
+// 0.5 GB spill that cost 7x prefill (2026-12-06). So once a model has a healthy
+// whole-GPU load on record, the check uses what it measured instead of this
+// formula (pinnedbaseline.go), and this stays the bound for a model it has not
+// seen yet.
 const (
 	// pinnedMaskBytes is the host bytes per ctx token per ubatch token: four
 	// f16 masks, the measured high end.

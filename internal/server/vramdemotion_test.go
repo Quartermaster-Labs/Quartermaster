@@ -1,6 +1,7 @@
 package server
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 func TestDemotion_FixedPlanEarnsNoPenalty(t *testing.T) {
 	d := newDemotionTracker()
 	const m = "qwen4"
-	d.planned(m, 24.1, 0, 2.5, 21.6, true)
+	d.planned(m, 24.1, 0, 2.5, 21.6, true, "")
 	if !d.measured(m, 600) {
 		t.Error("a demotion must report a visible change")
 	}
@@ -120,7 +121,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	d := newDemotionTracker()
 	const m = "qwen"
 
-	d.planned(m, 19.5, 0, 0, 20.6, false)
+	d.planned(m, 19.5, 0, 0, 20.6, false, "")
 	if d.measured(m, 0) {
 		t.Error("a clean first load changed nothing visible, want changed=false")
 	}
@@ -128,7 +129,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 		t.Fatalf("clean load left penalty %.2f, want 0", p)
 	}
 
-	d.planned(m, 19.5, 0, 0, 20.6, false)
+	d.planned(m, 19.5, 0, 0, 20.6, false, "")
 	if !d.measured(m, 1024) {
 		t.Error("a demotion must report a visible change")
 	}
@@ -140,7 +141,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	}
 
 	// The held-back reload demoted again: hold back more, not the same.
-	d.planned(m, 18.5, 0, 0, 20.6, false)
+	d.planned(m, 18.5, 0, 0, 20.6, false, "")
 	d.measured(m, 512)
 	if p := d.penaltyGB(m, 20.6); p != 1.5 {
 		t.Fatalf("penalty after a second demotion = %.2f, want 1.5", p)
@@ -185,7 +186,7 @@ func TestDemotion_ArmTakeOnce(t *testing.T) {
 // Every reader used outside WireDynamicOffload must cope with no tracker.
 func TestDemotion_NilSafe(t *testing.T) {
 	var d *demotionTracker
-	d.planned("m", 1, 0, 0, 1, false)
+	d.planned("m", 1, 0, 0, 1, false, "")
 	if gb, _ := d.heldBack("m", 1, true); gb != 0 {
 		t.Error("nil tracker must hold nothing back")
 	}
@@ -202,7 +203,7 @@ func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
 	if gb, _ := d.heldBack(m, 21.9, true); gb != 0 {
 		t.Fatalf("no demotion yet, held back %.2f", gb)
 	}
-	d.planned(m, 21.5, 0, 0, 21.8, false)
+	d.planned(m, 21.5, 0, 0, 21.8, false, "")
 	d.measured(m, 2765)
 	gb, at := d.heldBack(m, 21.9, true)
 	if gb < 2.69 || gb > 2.71 || at != 21.8 {
@@ -230,13 +231,13 @@ func TestDemotion_CalibrateAttachesToThePlan(t *testing.T) {
 	if _, ok := d.plan("m"); ok {
 		t.Fatal("calibrate created a plan")
 	}
-	d.planned("m", 21.8, 0, 0, 22.1, false)
+	d.planned("m", 21.8, 0, 0, 22.1, false, "")
 	d.calibrate("m", "k", 1, 0.5)
 	p, _ := d.plan("m")
 	if p.calibKey != "k" || p.creditGB != 1 || p.headroomGB != 0.5 || p.vramGB != 21.8 {
 		t.Fatalf("plan = %+v", p)
 	}
-	d.planned("m", 21.8, 0, 0, 22.1, false)
+	d.planned("m", 21.8, 0, 0, 22.1, false, "")
 	if p, _ := d.plan("m"); p.calibKey != "" {
 		t.Fatalf("a new spawn kept the old calibration: %+v", p)
 	}
@@ -257,5 +258,45 @@ func TestOverCardGB(t *testing.T) {
 	}
 	if over, room := overCardGB(30, 0.5, 0, 24516, 0); over != 0 || room != 0 {
 		t.Errorf("no idle floor yet: over %.2f room %.2f, want 0 0", over, room)
+	}
+}
+
+// The spill the formula hid (2026-12-06, Qwen4 2 x 64k): 21011 MB in VRAM,
+// 898 MB shared against a 22.8 GB estimate and 1.5 GB of formula pinning read
+// "resident as planned". With the 368 MB a healthy load of the model pins
+// learned, the same reading flags 530 MB; the healthy loads stay quiet.
+func TestDemotion_LearnedPinnedBaselineCatchesHiddenSpill(t *testing.T) {
+	gen := filepath.Join(t.TempDir(), "generate.yaml")
+	s := &Server{autogen: &AutogenAdmin{GeneratePath: gen}}
+	plan := spawnPlan{vramGB: 22.8, pinnedGB: 1.5, baselineKey: "k"}
+
+	pinned, floor, learned := s.pinnedExcuse("qwen4", plan)
+	if learned || floor != demotionFloorMB {
+		t.Fatalf("learned before any load: %v %v", pinned, learned)
+	}
+	if mb := demotedMB(plan.vramGB, plan.ramGB+pinned, 21011, 898); mb >= floor {
+		t.Fatalf("formula should hide this spill (that is the bug), got %d", mb)
+	}
+
+	// A healthy 1 x 128k load (formula 2.5 GB) is learned.
+	s.recordPinnedBaseline("qwen4", spawnPlan{vramGB: 22.6, pinnedGB: 2.5, baselineKey: "k"}, 368)
+
+	pinned, floor, learned = s.pinnedExcuse("qwen4", plan)
+	if !learned || floor != demotionLearnedFloorMB {
+		t.Fatalf("baseline not used: %v %v %v", pinned, floor, learned)
+	}
+	if mb := demotedMB(plan.vramGB, plan.ramGB+pinned, 21011, 898); mb != 530 {
+		t.Fatalf("spill = %d MB, want 530", mb)
+	}
+	// 2 x 48k healthy (formula 1.2): 367 MB shared stays under the floor.
+	p48 := spawnPlan{vramGB: 22.5, pinnedGB: 1.2, baselineKey: "k"}
+	pinned, floor, _ = s.pinnedExcuse("qwen4", p48)
+	if mb := demotedMB(p48.vramGB, pinned, 21067, 367); mb >= floor {
+		t.Fatalf("healthy 2 x 48k flagged: %d", mb)
+	}
+	// A partial placement never uses (or feeds) the baseline.
+	part := spawnPlan{vramGB: 20, ramGB: 3, pinnedGB: 1.5, baselineKey: "k"}
+	if _, _, learned := s.pinnedExcuse("qwen4", part); learned {
+		t.Fatal("partial load used the whole-GPU baseline")
 	}
 }
