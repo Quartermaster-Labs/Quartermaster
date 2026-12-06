@@ -268,6 +268,11 @@ type Metadata struct {
 	VisionBlocks    int64
 	VisionHeads     int64
 	VisionMerge     int64
+	// VisionProjectionDim is the width of the embeddings the projector hands the
+	// LLM (clip.vision.projection_dim): it equals the embedding_length of every
+	// model it fits, which is how a projector outside the model's own folder is
+	// matched to it (discover.go).
+	VisionProjectionDim int64
 
 	// ChatTemplatePreservesThinking is true when the baked-in
 	// "tokenizer.chat_template" keeps prior-turn <think> blocks in rendered
@@ -813,7 +818,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var nextnLayers, poolingType *int64
 	var decisionType string
 	var nonCausal, classifierHead bool
-	var visImageSize, visPatchSize, visEmbd, visFFN, visBlocks, visHeads, visMerge *int64
+	var visImageSize, visPatchSize, visEmbd, visFFN, visBlocks, visHeads, visMerge, visProj *int64
 
 	// The publisher's own words for what this file IS. Written by convert_hf_
 	// to_gguf from the source repo's name, so they are the only identity in the
@@ -1180,6 +1185,13 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 				}
 				visMerge = pi(v)
 				matched = true
+			case key == pfx+"vision.projection_dim" && isIntType(t):
+				v, err := readInt()
+				if err != nil {
+					return Metadata{}, err
+				}
+				visProj = pi(v)
+				matched = true
 			}
 		}
 
@@ -1286,70 +1298,71 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	}
 
 	m := Metadata{
-		Path:              path,
-		FileSizeGB:        round(float64(max(sizeBytes-scan.hostBytes, 0))/gib, 3),
-		IoWeightsGB:       round(float64(scan.ioBytes)/gib, 3),
-		TokenEmbdGB:       round(float64(scan.embdBytes)/gib, 3),
-		HostWeightsGB:     round(float64(scan.hostBytes)/gib, 3),
-		Architecture:      arch,
-		GeneralType:       genType,
-		BlockCount:        deref(blockCount),
-		ExpertCount:       deref(expertCount),
-		ExpertUsed:        deref(expertUsed),
-		ContextLength:     deref(contextLength),
-		EmbeddingLength:   embWidth,
-		HeadCount:         deref(headCount),
-		HeadCountKv:       deref(headCountKv),
-		HeadCountKvSum:    deref(kvHeadSum),
-		HeadCountKvArr:    headCountKvArr,
-		AttnLayerCount:    deref(attnLayers),
-		KeyLength:         deref(keyLength),
-		ValueLength:       deref(valueLength),
-		RopeScalingType:   derefS(ropeScalingType),
-		RopeScalingFactor: derefF(ropeScalingFactor),
-		RopeOrigCtxLen:    deref(ropeOrigCtxLen),
-		RopeFreqBase:      derefF(ropeFreqBase),
-		SlidingWindow:     deref(slidingWindow),
-		SlidingWinPattern: deref(slidingWinPattern),
-		SwaLayers:         swaLayers,
-		LoopStart:         deref(loopStart),
-		LoopEnd:           deref(loopEnd),
-		LoopCount:         deref(loopCount),
-		KeyLengthSwa:      deref(keyLengthSwa),
-		ValueLengthSwa:    deref(valueLengthSwa),
-		FullAttnInterval:  deref(fullAttnInterval),
-		SsmInnerSize:      deref(ssmInnerSize),
-		SsmConvKernel:     deref(ssmConvKernel),
-		SsmStateSize:      deref(ssmStateSize),
-		VocabSize:         vocab,
-		QuantLabel:        quantLabel,
-		ParamCount:        scan.paramCount,
-		BaseName:          baseName,
-		SizeLabel:         sizeLabel,
-		FineTune:          fineTune,
-		GeneralName:       generalName,
-		AudioFamily:       audioFamily,
-		DiffusionKind:     diffKind,
-		CondHidden:        condHidden,
-		VideoKind:         scan.videoKind,
-		VideoTwoTime:      scan.videoTwoTime,
-		HasAudioOut:       scan.hasAudioOut,
-		HasBakedEncoders:  bakedEnc,
-		PoolingType:       deref(poolingType),
-		DecisionType:      decisionType,
-		NonCausal:         nonCausal,
-		ClassifierHead:    classifierHead,
-		IsMoE:             expertCount != nil && *expertCount > 0,
-		IsMTP:             nextnLayers != nil && *nextnLayers > 0,
-		NextnLayers:       deref(nextnLayers),
-		ExpertWeightShare: expertShare,
-		VisionImageSize:   deref(visImageSize),
-		VisionPatchSize:   deref(visPatchSize),
-		VisionEmbd:        deref(visEmbd),
-		VisionFFN:         deref(visFFN),
-		VisionBlocks:      deref(visBlocks),
-		VisionHeads:       deref(visHeads),
-		VisionMerge:       deref(visMerge),
+		Path:                path,
+		FileSizeGB:          round(float64(max(sizeBytes-scan.hostBytes, 0))/gib, 3),
+		IoWeightsGB:         round(float64(scan.ioBytes)/gib, 3),
+		TokenEmbdGB:         round(float64(scan.embdBytes)/gib, 3),
+		HostWeightsGB:       round(float64(scan.hostBytes)/gib, 3),
+		Architecture:        arch,
+		GeneralType:         genType,
+		BlockCount:          deref(blockCount),
+		ExpertCount:         deref(expertCount),
+		ExpertUsed:          deref(expertUsed),
+		ContextLength:       deref(contextLength),
+		EmbeddingLength:     embWidth,
+		HeadCount:           deref(headCount),
+		HeadCountKv:         deref(headCountKv),
+		HeadCountKvSum:      deref(kvHeadSum),
+		HeadCountKvArr:      headCountKvArr,
+		AttnLayerCount:      deref(attnLayers),
+		KeyLength:           deref(keyLength),
+		ValueLength:         deref(valueLength),
+		RopeScalingType:     derefS(ropeScalingType),
+		RopeScalingFactor:   derefF(ropeScalingFactor),
+		RopeOrigCtxLen:      deref(ropeOrigCtxLen),
+		RopeFreqBase:        derefF(ropeFreqBase),
+		SlidingWindow:       deref(slidingWindow),
+		SlidingWinPattern:   deref(slidingWinPattern),
+		SwaLayers:           swaLayers,
+		LoopStart:           deref(loopStart),
+		LoopEnd:             deref(loopEnd),
+		LoopCount:           deref(loopCount),
+		KeyLengthSwa:        deref(keyLengthSwa),
+		ValueLengthSwa:      deref(valueLengthSwa),
+		FullAttnInterval:    deref(fullAttnInterval),
+		SsmInnerSize:        deref(ssmInnerSize),
+		SsmConvKernel:       deref(ssmConvKernel),
+		SsmStateSize:        deref(ssmStateSize),
+		VocabSize:           vocab,
+		QuantLabel:          quantLabel,
+		ParamCount:          scan.paramCount,
+		BaseName:            baseName,
+		SizeLabel:           sizeLabel,
+		FineTune:            fineTune,
+		GeneralName:         generalName,
+		AudioFamily:         audioFamily,
+		DiffusionKind:       diffKind,
+		CondHidden:          condHidden,
+		VideoKind:           scan.videoKind,
+		VideoTwoTime:        scan.videoTwoTime,
+		HasAudioOut:         scan.hasAudioOut,
+		HasBakedEncoders:    bakedEnc,
+		PoolingType:         deref(poolingType),
+		DecisionType:        decisionType,
+		NonCausal:           nonCausal,
+		ClassifierHead:      classifierHead,
+		IsMoE:               expertCount != nil && *expertCount > 0,
+		IsMTP:               nextnLayers != nil && *nextnLayers > 0,
+		NextnLayers:         deref(nextnLayers),
+		ExpertWeightShare:   expertShare,
+		VisionImageSize:     deref(visImageSize),
+		VisionPatchSize:     deref(visPatchSize),
+		VisionEmbd:          deref(visEmbd),
+		VisionFFN:           deref(visFFN),
+		VisionBlocks:        deref(visBlocks),
+		VisionHeads:         deref(visHeads),
+		VisionMerge:         deref(visMerge),
+		VisionProjectionDim: deref(visProj),
 	}
 	m.ChatTemplatePreservesThinking, m.ChatTemplateEffortLevels = scanChatTemplate(chatTmpl)
 	m.DflashTargetLayers = dflashTargetLayers

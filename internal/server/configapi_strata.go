@@ -109,6 +109,7 @@ func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc con
 	}
 	sc := autogen.StrataBlock(strataRunModel(mc), &ov)
 	sc.HipOrdinal = mc.Strata.HipOrdinal
+	sc.Mmproj = mc.Strata.Mmproj
 	raw, err := os.ReadFile(sc.Source)
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "reading the run config: "+err.Error())

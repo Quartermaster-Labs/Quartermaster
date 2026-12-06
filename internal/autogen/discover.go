@@ -387,6 +387,7 @@ func DiscoverGgufModels(modelsRoot string, skipPatterns ...string) ([]GgufRow, e
 			rows[i].CodecSizeGB = c.sizeGB
 		}
 	}
+	pairRepoRootProjectors(rows, mmprojByDir, modelsRoot, ReadGgufMetadataCached)
 	// Then let the models that got nothing borrow a drafter/projector from a
 	// compatible sibling: another quant of the same model, or a finetune of the
 	// same base. Dir-local always wins - this only fills blanks. See family.go.
@@ -444,6 +445,44 @@ func isDflashDraft(meta Metadata) bool {
 }
 
 // mmprojSidecar is a discovered vision projector paired to a model dir.
+// pairRepoRootProjectors gives a model with no projector of its own the one in
+// the folder directly above it, when that projector's output width
+// (projection_dim) is the model's embedding width. It is the layout of a
+// Hugging Face repo with a subfolder per quant (unsloth/Qwen4-35B-A3B-GGUF:
+// UD-IQ4_XS/, UD-Q4_K_M/, and mmproj-F16.gguf at the repo root), which the hub
+// downloads as it is. Dir-local pairing found nothing there, and inheritance
+// cannot help when no quant of the model has the projector beside it.
+//
+// The models root itself never donates: a stray projector there would otherwise
+// pair with every publisher folder below it. Runs before inheritSidecars, so a
+// projector in the model's own repo beats one borrowed from a sibling model.
+func pairRepoRootProjectors(rows []GgufRow, mmprojByDir map[string]mmprojSidecar, modelsRoot string, readMeta func(string) (Metadata, error)) {
+	root := filepath.Clean(modelsRoot)
+	for i := range rows {
+		if rows[i].MmprojPath != "" || rows[i].skipsGgufPipeline() {
+			continue
+		}
+		parent := filepath.Dir(filepath.Dir(rows[i].FullPath))
+		if filepath.Clean(parent) == root {
+			continue
+		}
+		m, ok := mmprojByDir[parent]
+		if !ok {
+			continue
+		}
+		pm, err := readMeta(m.path)
+		if err != nil || pm.VisionProjectionDim <= 0 {
+			continue
+		}
+		rm, err := readMeta(rows[i].FullPath)
+		if err != nil || rm.EmbeddingLength != pm.VisionProjectionDim {
+			continue
+		}
+		rows[i].MmprojPath = m.path
+		rows[i].MmprojSizeGB = m.sizeGB
+	}
+}
+
 type mmprojSidecar struct {
 	path   string
 	sizeGB float64

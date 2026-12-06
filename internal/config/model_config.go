@@ -319,6 +319,11 @@ type StrataConfig struct {
 	// Spec sets --spec (tokens drafted per step). 0 means QM's default: 3 with
 	// the MTP head, the run config's own value without it.
 	Spec int `yaml:"spec"`
+	// Mmproj is the vision projector QM wires in when the run config has no
+	// "vision" section of its own: the derived copy gets the CPU picture reader
+	// (strata-vision) with this projector and the run config's --native gguf.
+	// Empty leaves the run config's vision alone.
+	Mmproj string `yaml:"mmproj"`
 }
 
 // Empty reports whether this model carries no Strata block.
