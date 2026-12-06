@@ -600,6 +600,11 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
   prompt joining a decode stream slows that stream to ~48 t/s over its wall (it decodes for half of each chunk's
   time, `STRATA_BATCH_DECODE_SHARE`). Each slot session takes ~1.55 GiB from the expert cache at 128k
   (6759-6792 slots vs 7721); the batched run still read 14.8% of routed experts from the CPU.
+  4x16k (same day) reserves less KV than one 256k context, so its expert cache is LARGER (8990 slots / 14.27
+  GiB vs 7724): a lone request keeps 106.5 t/s, 2 at once 111.5 end to end vs 75.2 queued (+48%), 4 at once
+  152.1 vs 86.0 queued (+77%, decode sum ~201, each user 44-57 t/s, all done at 26 s vs 13-46 s queued).
+  Prompt reading stays one at a time (four 8k prompts done at 5/8/11/14 s, ~2600 pp each). The price is
+  the context: every slot, the solo path included, is capped at 16k.
 - Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
   the first and never the second.
 
