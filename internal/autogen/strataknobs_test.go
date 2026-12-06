@@ -29,7 +29,7 @@ func strataSum(t *testing.T, r EstimateResult) {
 func strataSumWith(t *testing.T, r EstimateResult, fixedMiB float64) {
 	t.Helper()
 	sum := fixedMiB / 1024
-	for _, v := range []float64{r.KvReserveGB, r.DraftGB, r.ComputeBufGB, r.ExpertCacheGB, r.PromptChunkGB} {
+	for _, v := range []float64{r.KvReserveGB, r.DraftGB, r.ComputeBufGB, r.MmprojGB, r.ExpertCacheGB, r.PromptChunkGB} {
 		if v < 0 {
 			t.Fatalf("negative part in %+v", r)
 		}
@@ -79,6 +79,20 @@ func TestStrataEstimate_Qwen4(t *testing.T) {
 	noMtp := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144, StrataMtp: StrataMtpOff}), 21)
 	if noMtp.DraftGB != 0 || noMtp.ExpertSlots <= r.ExpertSlots {
 		t.Errorf("MTP off: draft %.2f, slots %d vs %d", noMtp.DraftGB, noMtp.ExpertSlots, r.ExpertSlots)
+	}
+
+	// The GPU picture reader comes out of the cache too; the CPU one costs no VRAM.
+	cpu := sc
+	cpu.Mmproj = "p.gguf"
+	if c := StrataEstimate(m, cpu, 21); c.MmprojGB != 0 || c.ExpertCacheGB != r.ExpertCacheGB {
+		t.Errorf("CPU reader: mmproj %.2f, cache %.2f vs %.2f", c.MmprojGB, c.ExpertCacheGB, r.ExpertCacheGB)
+	}
+	gpu := cpu
+	gpu.MmprojGpu = true
+	g := StrataEstimate(m, gpu, 21)
+	strataSum(t, g)
+	if math.Abs(g.MmprojGB-1.5) > 0.01 || math.Abs((r.ExpertCacheGB-g.ExpertCacheGB)-1.5) > 0.02 || g.EstVramGB != r.EstVramGB {
+		t.Errorf("GPU reader: mmproj %.2f, cache %.2f vs %.2f, total %.2f", g.MmprojGB, g.ExpertCacheGB, r.ExpertCacheGB, g.EstVramGB)
 	}
 }
 

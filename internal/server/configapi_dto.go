@@ -369,6 +369,11 @@ type strataInfoDTO struct {
 	KvTypes  []string          `json:"kvTypes"`
 	Profiled bool              `json:"profiled"`
 	Fit      autogen.StrataFit `json:"fit"`
+	// Mmproj is the projector QM paired for the picture reader ("" none);
+	// OwnVision is whether the run config has its own vision section (setup's
+	// choice of reader, which QM leaves alone).
+	Mmproj    string `json:"mmproj"`
+	OwnVision bool   `json:"ownVision"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {

@@ -284,7 +284,11 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 	if ctx <= 0 {
 		ctx = strataDefaultCtx
 	}
-	res := EstimateResult{Ctx: ctx, EstVramGB: round2(budgetGB), TargetVramGB: budgetGB, EstRamGB: strataEstRamGB(m), IsMoE: true, Strata: true}
+	estRam := strataEstRamGB(m)
+	if sc.Mmproj != "" {
+		estRam += strataVisionRamGB(sc.Mmproj, sc.MmprojGpu)
+	}
+	res := EstimateResult{Ctx: ctx, EstVramGB: round2(budgetGB), TargetVramGB: budgetGB, EstRamGB: estRam, IsMoE: true, Strata: true}
 	p, ok := strataProfileFor(m)
 	if !ok || budgetGB <= 0 {
 		return res
@@ -307,7 +311,13 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 		mtpMiB = p.mtpBaseMiB + c*(kvB*p.mtpShare+p.mtpExtraBytes)/mib
 	}
 	scratch := strataScratchAt(p.scratch, c)
-	cache := budgetGB*1024 - p.fixedMiB - kvMiB - mtpMiB - scratch
+	// The GPU picture reader loads before the engine, so the cache is what is
+	// left after it.
+	readerMiB := 0.0
+	if sc.Mmproj != "" && sc.MmprojGpu {
+		readerMiB = strataVisionGpuMiB
+	}
+	cache := budgetGB*1024 - p.fixedMiB - kvMiB - mtpMiB - scratch - readerMiB
 	if maxCache := p.slotMiB * float64(p.maxSlots); p.maxSlots > 0 && cache > maxCache {
 		// Every expert fits: the engine stops there and the rest stays free.
 		cache = maxCache
@@ -322,8 +332,9 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 	res.KvReserveGB = gb(kvMiB)
 	res.DraftGB = gb(mtpMiB)
 	res.ComputeBufGB = gb(scratch)
+	res.MmprojGB = gb(readerMiB)
 	res.PromptChunkGB = gb(chunk)
 	res.ExpertCacheGB = gb(cache - chunk)
-	res.EstVramGB = gb(p.fixedMiB + kvMiB + mtpMiB + scratch + cache)
+	res.EstVramGB = gb(p.fixedMiB + kvMiB + mtpMiB + scratch + readerMiB + cache)
 	return res
 }

@@ -523,15 +523,32 @@ devices, none, or a failed probe emit nothing. The probe is memoised per lister 
 same probe budget as `ListBackendDevices`. QM's own telemetry is never used for this: it is DXGI order, the
 order that caused the bug.
 
-## Pictures: the CPU reader (stratavision.go, server/strataconfig.go)
+## Pictures: the picture reader (stratavision.go, server/strataconfig.go)
 
 Strata reads an image with a separate program beside the engine (`strata-vision`), configured by the run
 config's `"vision"` section; the server appends `--vision` to the engine itself. Setup writes that section only
 when it was run with pictures on, so a model installed without them has none even with the projector in the
 models folder. QM then authors one in the DERIVED copy (never Strata's own file):
 `{"exe","mmproj","model","gpu":false,"max_tokens":300,"threads"}`, the section setup writes for a GGUF model
-with the reader on the CPU. RAM only, no VRAM: the expert cache keeps every MiB of its budget. The GPU reader
-is deliberately not offered.
+with the reader on the CPU. RAM only, no VRAM: the expert cache keeps every MiB of its budget.
+
+**Placement** is the model's `mmproj` override, the same gpu / ram / none a llama projector takes, shown as
+"Picture reader" in the Strata form (hidden when the run config has its own section: setup chose there).
+Blank or `ram` = the CPU reader (default). `none` = no section. `gpu` = the emitter writes
+`strata.mmprojGpu: true` and the spawn writes setup's GPU section (`vision_reader.choose`):
+`strata-vision-hip` on `backend: hip`, `strata-vision-sycl` on sycl, `strata-vision` with `gpu: true` on cuda,
+`max_tokens` 1024. Any other backend keeps the CPU reader.
+
+- **VRAM.** The GPU reader needs ~1.5 GB (Strata's `READER_NEEDS_MIB` = 1536; 1,342 MiB measured). It starts
+  BEFORE the engine, which sizes its expert cache around what is left, so `estVramGB` (the whole budget) is
+  unchanged. `StrataEstimate` carves the 1536 MiB out of the cache and reports it as `mmprojGB` (the bar's
+  "Vision projector" segment). RAM drops to the 0.25 GB overhead.
+- **Fallback.** `cpu_exe` (the CPU reader Strata uses when the GPU one does not start) is written only beside a
+  plain engine path. Strata resolves a `component:` reference for `exe` alone, so a component reference in
+  `cpu_exe` would be spawned as written. Beside a component engine a failed GPU reader leaves that load
+  text-only (one line in the engine log). Not worth reimplementing Strata's component resolver to close.
+- **AMD stays resident.** On HIP the reader's on-demand/elastic mode is off by default, so the 1.5 GB is held
+  whether a picture comes or not.
 
 - **Which projector.** `strataProjector`: none when the run config has its own section (`HasVision`), when the
   run config names no `--native` gguf, or when the override says `mmproj: none`; an override's `mmprojFile` wins
@@ -543,8 +560,8 @@ is deliberately not offered.
   keeps working); beside a plain exe path, `strata-vision(.exe)` next to it. `model` is the `--native` gguf.
 - **Threads** = logical CPUs / 2, capped at 16 (setup's `VISION_THREADS_CAP`). **max_tokens** 300 (setup's CPU
   default; the GPU reader's is 1024).
-- **RAM.** `estRamGB` grows by the projector file + 0.25 GB (`strataVisionRamGB`; Strata puts the resident
-  reader at ~1.05 GB with the 0.84 GiB Qwen4 projector).
+- **RAM.** `estRamGB` grows by the projector file + 0.25 GB on the CPU, the 0.25 GB alone on the GPU
+  (`strataVisionRamGB`; Strata puts the resident CPU reader at ~1.05 GB with the 0.84 GiB Qwen4 projector).
 - **Emit.** `strata.mmproj` carries the path to the materializer; a model with a section of either origin gets
   `capabilities: in: [text, image]`, so the playground offers attachments.
 

@@ -69,6 +69,7 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 		KvTypes:  autogen.StrataKvTypes,
 		Profiled: autogen.StrataProfiled(m),
 		Fit:      autogen.StrataFitInfo(m),
+		Mmproj:   mc.Strata.Mmproj, OwnVision: m.HasVision,
 	}
 	return resp
 }
@@ -110,6 +111,10 @@ func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc con
 	sc := autogen.StrataBlock(strataRunModel(mc), &ov)
 	sc.HipOrdinal = mc.Strata.HipOrdinal
 	sc.Mmproj = mc.Strata.Mmproj
+	sc.MmprojGpu = sc.Mmproj != "" && autogen.StrataVisionOnGPU(&ov)
+	if strings.EqualFold(strings.TrimSpace(ov.Mmproj), "none") {
+		sc.Mmproj, sc.MmprojGpu = "", false
+	}
 	// The unsaved toggle, shown the way the emitter will write it.
 	if c := s.config().SlotCache; c.Enable && ov.SlotCache != nil && *ov.SlotCache {
 		sc.SlotSavePath = c.Path
@@ -234,9 +239,17 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 	ov.StrataMtp = q.Get("strataMtp")
 	ov.StrataSpec, _ = strconv.Atoi(q.Get("strataSpec"))
 	ov.StrataPrefill = q.Get("strataPrefill")
+	ov.Mmproj = q.Get("mmproj")
 	if err := autogen.StrataKnobErr(ov); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, estimate(autogen.StrataBlock(m, &ov)))
+	sc := autogen.StrataBlock(m, &ov)
+	// The form's unsaved reader pick, on the projector the saved config paired.
+	sc.Mmproj = mc.Strata.Mmproj
+	sc.MmprojGpu = sc.Mmproj != "" && autogen.StrataVisionOnGPU(&ov)
+	if strings.EqualFold(strings.TrimSpace(ov.Mmproj), "none") {
+		sc.Mmproj, sc.MmprojGpu = "", false
+	}
+	writeJSON(w, estimate(sc))
 }

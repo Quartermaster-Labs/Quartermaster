@@ -653,6 +653,10 @@ export interface StrataInfo {
   profiled: boolean;
   /** Where that VRAM model comes from and how the last load compared. */
   fit?: StrataFit;
+  /** The projector QM paired for the picture reader ("" = none). */
+  mmproj?: string;
+  /** The run config has its own vision section (setup picked the reader). */
+  ownVision?: boolean;
 }
 
 /** "measured": fitted from this model's own recorded loads; "builtin": QM's

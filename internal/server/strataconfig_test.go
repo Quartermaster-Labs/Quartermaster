@@ -521,6 +521,55 @@ func TestDeriveStrataConfig_Vision(t *testing.T) {
 	}
 }
 
+// mmproj: gpu gives setup's GPU reader for the run config's backend, at the
+// GPU image limit, with the CPU reader as fallback beside a plain engine path.
+// A backend with no GPU reader keeps the CPU one.
+func TestDeriveStrataConfig_VisionGPU(t *testing.T) {
+	vision := func(t *testing.T, raw string) map[string]any {
+		t.Helper()
+		out, err := deriveStrataConfig([]byte(raw), config.StrataConfig{Source: "x", Mmproj: "p.gguf", MmprojGpu: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(decodeDerived(t, out)["vision"], &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	const native = `"args":["--native","D:/m/trunk40.gguf"]`
+
+	v := vision(t, `{"model_name":"m","backend":"hip","exe":"component:strata-q4-lite",`+native+`}`)
+	if v["exe"] != "component:strata-q4-lite/strata-vision-hip" || v["gpu"] != true || v["max_tokens"] != float64(1024) {
+		t.Errorf("hip component = %v", v)
+	}
+	if _, ok := v["cpu_exe"]; ok {
+		t.Errorf("cpu_exe beside a component engine: %v", v)
+	}
+
+	exe := filepath.Join("E:", "eng", "strata.exe")
+	rawExe, _ := json.Marshal(exe)
+	v = vision(t, `{"model_name":"m","backend":"HIP","exe":`+string(rawExe)+`,`+native+`}`)
+	if v["exe"] != filepath.Join(filepath.Dir(exe), "strata-vision-hip.exe") ||
+		v["cpu_exe"] != filepath.Join(filepath.Dir(exe), "strata-vision.exe") {
+		t.Errorf("hip path = %v", v)
+	}
+
+	// CUDA's GPU reader is the CPU program run with gpu: true, so no fallback.
+	v = vision(t, `{"model_name":"m","backend":"cuda","exe":`+string(rawExe)+`,`+native+`}`)
+	if v["exe"] != filepath.Join(filepath.Dir(exe), "strata-vision.exe") || v["gpu"] != true {
+		t.Errorf("cuda = %v", v)
+	}
+	if _, ok := v["cpu_exe"]; ok {
+		t.Errorf("cuda cpu_exe = %v", v)
+	}
+
+	v = vision(t, `{"model_name":"m","backend":"vulkan","exe":"component:c",`+native+`}`)
+	if v["exe"] != "component:c/strata-vision" || v["gpu"] != false || v["max_tokens"] != float64(300) {
+		t.Errorf("no GPU reader for the backend = %v", v)
+	}
+}
+
 // An enrolled model's derived copy points slot_save_path at QM's slot cache
 // folder, replacing the run config's own; an unenrolled one keeps whatever the
 // run config says.

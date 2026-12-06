@@ -88,4 +88,20 @@ func TestGenerate_StrataVision(t *testing.T) {
 	if got, want := m.EstRamGB-plain.EstRamGB, 1.0/1024+strataVisionOverheadGB; got < want-0.01 || got > want+0.01 {
 		t.Errorf("reader RAM = %.3f GB, want %.3f", got, want)
 	}
+	if m.Strata.MmprojGpu {
+		t.Error("reader on the GPU without the pin")
+	}
+
+	// mmproj: gpu moves the projector off RAM; the VRAM total is unchanged
+	// (the engine sizes its cache around the reader).
+	g := gen([]Override{{Match: "*/strata-demo.json", MmprojFile: mmproj, Mmproj: "gpu"}})
+	if !g.Strata.MmprojGpu || g.Strata.Mmproj != m.Strata.Mmproj {
+		t.Errorf("gpu pin: mmprojGpu %v, mmproj %q", g.Strata.MmprojGpu, g.Strata.Mmproj)
+	}
+	if got := g.EstRamGB - plain.EstRamGB; got < strataVisionOverheadGB-0.01 || got > strataVisionOverheadGB+0.01 {
+		t.Errorf("GPU reader RAM = %.3f GB, want %.3f", got, strataVisionOverheadGB)
+	}
+	if g.EstVramGB != m.EstVramGB {
+		t.Errorf("GPU reader moved the budget: %.2f vs %.2f", g.EstVramGB, m.EstVramGB)
+	}
 }

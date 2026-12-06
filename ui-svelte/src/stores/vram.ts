@@ -68,7 +68,7 @@ export function estimateSegments(est: PlanEstimate, kvInRam = false): VramSegmen
   if (chunkMb > 0)
     segs.push({ label: "Prompt chunk", mb: chunkMb, class: STRATA_CHUNK_CLASS, detail: CHUNK_DETAIL });
   if (mmprojMb > 0)
-    segs.push({ label: "Vision projector", mb: mmprojMb, class: "bg-primary/60", detail: "mmproj weights + CLIP compute reserve" });
+    segs.push({ label: "Vision projector", mb: mmprojMb, class: "bg-primary/60", detail: strata ? "GPU picture reader: projector + its work buffers, taken from the expert cache" : "mmproj weights + CLIP compute reserve" });
   if (draftMb > 0)
     segs.push({ label: "Draft", mb: draftMb, class: "bg-primary/40", detail: strata ? "MTP draft head + its KV" : "speculative draft / MTP model on GPU" });
   if (computeMb > 0)

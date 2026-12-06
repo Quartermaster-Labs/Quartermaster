@@ -352,8 +352,9 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	writeEstVram(b, budget)
 	mmproj := strataProjector(m, ov, rows)
 	estRam := strataEstRamGB(m)
+	visionGpu := mmproj != "" && StrataVisionOnGPU(ov)
 	if mmproj != "" {
-		estRam += strataVisionRamGB(mmproj)
+		estRam += strataVisionRamGB(mmproj, visionGpu)
 	}
 	writeEstRam(b, estRam)
 	if ov != nil && ov.Unlisted {
@@ -387,6 +388,11 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	}
 	if mmproj != "" {
 		fmt.Fprintf(b, "      mmproj: %q\n", filepath.ToSlash(mmproj))
+	}
+	// The reader's VRAM is inside the budget above: it starts before the
+	// engine, which sizes its expert cache around it.
+	if visionGpu {
+		b.WriteString("      mmprojGpu: true\n")
 	}
 	// The slot cache, enrolled the way a llama model is (generate_cmd.go): the
 	// cache on fleet-wide and slotCache: true on the model. The folder is the one
