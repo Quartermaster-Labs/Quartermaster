@@ -41,7 +41,7 @@ func (s *Server) strataModelOf(mc config.ModelConfig) autogen.StrataModel {
 // strataModelConfig is the config GET payload for a Strata model.
 func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, existing *autogen.Override) modelConfigResp {
 	m := s.strataModelOf(mc)
-	resp := modelConfigResp{Id: realID, Gguf: mc.Strata.Source, Cmd: strings.TrimSpace(cmd), Class: "llm", HasOverride: existing != nil}
+	resp := modelConfigResp{Id: realID, Gguf: mc.Strata.Source, Cmd: strings.TrimSpace(cmd), Class: "llm", HasOverride: existing != nil, MaxParallel: autogen.MaxParallelSlots()}
 	if dn, err := autogen.LoadSidecarDisplayNames(s.autogen.GeneratePath); err == nil {
 		resp.DisplayName = dn[realID]
 	}

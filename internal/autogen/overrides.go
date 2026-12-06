@@ -183,6 +183,9 @@ type Settings struct {
 	Groups       []GroupSpec `yaml:"groups"`
 	MaxRamGB     float64     `yaml:"maxRamGB"`
 	MoeCtxTarget int         `yaml:"moeCtxTarget"`
+	// MaxParallelSlots caps a model's --parallel (0 => DefaultMaxParallelSlots).
+	// A guard against a typo, not a VRAM limit: the sizer charges every slot.
+	MaxParallelSlots int `yaml:"maxParallelSlots"`
 	// DefaultVariants are named custom variants emitted for EVERY non-skip model,
 	// in addition to any per-override variants (use-case agnostic). Lets a config
 	// apply a fleet-wide spawn shape (e.g. a low-VRAM coexistence variant) without
@@ -513,6 +516,7 @@ type SettingsPatch struct {
 	VisionOverheadGB   *float64 `yaml:"visionOverheadGB,omitempty"`
 	VisionCtx          *int     `yaml:"visionCtx,omitempty"`
 	MoeCtxTarget       *int     `yaml:"moeCtxTarget,omitempty"`
+	MaxParallelSlots   *int     `yaml:"maxParallelSlots,omitempty"`
 	DenseMinCtx        *int     `yaml:"denseMinCtx,omitempty"`
 	DenseCtxLadder     *[]int   `yaml:"denseCtxLadder,omitempty"`
 	Threads            *int     `yaml:"threads,omitempty"`
@@ -617,6 +621,9 @@ func (p *SettingsPatch) apply(s *Settings) {
 	}
 	if p.MoeCtxTarget != nil {
 		s.MoeCtxTarget = *p.MoeCtxTarget
+	}
+	if p.MaxParallelSlots != nil {
+		s.MaxParallelSlots = *p.MaxParallelSlots
 	}
 	if p.DenseMinCtx != nil {
 		s.DenseMinCtx = *p.DenseMinCtx
@@ -773,7 +780,7 @@ type Override struct {
 	//              see buildCmdLines. "on"/"off" force it either way)
 	//   Mlock:     false => no --mlock; true => --mlock (lock weights in RAM)
 	//   Threads:   0 => settings.Threads             (-t)
-	//   Parallel:  0 => 1, capped at MaxParallelSlots (--parallel, concurrent
+	//   Parallel:  0 => 1, capped at settings.maxParallelSlots (--parallel, concurrent
 	//              slots). Sizing treats the computed ctx as PER SLOT and charges
 	//              N x the KV cost; emit multiplies it back into -c, which
 	//              llama.cpp splits evenly per slot. So raising this shrinks the
@@ -1372,6 +1379,9 @@ func (s *Settings) applyDefaults() {
 	if s.MoeCtxTarget == 0 {
 		s.MoeCtxTarget = 65536
 	}
+	if s.MaxParallelSlots <= 0 {
+		s.MaxParallelSlots = DefaultMaxParallelSlots
+	}
 	s.dropLegacyCtxLadder()
 	if len(s.DenseCtxLadder) == 0 {
 		s.DenseCtxLadder = defaultDenseCtxLadder()
@@ -1479,6 +1489,7 @@ func LoadGenerateFile(path, modelsDirOverride string) (GenerateFile, error) {
 		return GenerateFile{}, err
 	}
 	patch.apply(&gf.Settings)
+	setMaxParallelSlots(gf.Settings.MaxParallelSlots)
 	// The sidecar overlay lands after applyDefaults, so a legacy ladder persisted
 	// by the dashboard has to be migrated again here or it wins.
 	gf.Settings.dropLegacyCtxLadder()

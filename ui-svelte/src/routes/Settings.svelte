@@ -416,6 +416,7 @@
   let aPoolIntegrated = $state(false);
   let aVisionCtx = $state(8192);
   let aMoeCtx = $state(65536);
+  let aMaxSlots = $state(16);
   let aDenseMin = $state(32768);
   let aLadder = $state(""); // comma-separated; parsed on save
   let aThreads = $state(0);
@@ -449,6 +450,7 @@
     aVisionOverhead = s.advanced.visionOverheadGB;
     aVisionCtx = s.advanced.visionCtx;
     aMoeCtx = s.advanced.moeCtxTarget;
+    aMaxSlots = s.advanced.maxParallelSlots;
     aDenseMin = s.advanced.denseMinCtx;
     aLadder = (s.advanced.denseCtxLadder ?? []).join(", ");
     aThreads = s.advanced.threads;
@@ -479,6 +481,7 @@
         visionOverheadGB: Number(aVisionOverhead) || 0,
         visionCtx: Number(aVisionCtx) || 0,
         moeCtxTarget: Number(aMoeCtx) || 0,
+        maxParallelSlots: Number(aMaxSlots) || 0,
         denseMinCtx: Number(aDenseMin) || 0,
         denseCtxLadder: parsedLadder,
         threads: Number(aThreads) || 0,
@@ -1234,6 +1237,14 @@
             </span>
             <input type="number" min="0" step="4096" bind:value={aMoeCtx} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.moeCtxTarget}</span>
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+              Max parallel slots
+              {@render hint("Upper bound on a model's Parallel slots (--parallel). A guard against typos, not a memory limit: the estimate charges every slot's KV, so the card decides how many fit. Raise it for a fleet of many short-context agents.")}
+            </span>
+            <input type="number" min="0" step="1" bind:value={aMaxSlots} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.maxParallelSlots}</span>
           </label>
           <label class="flex flex-col gap-1">
             <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">

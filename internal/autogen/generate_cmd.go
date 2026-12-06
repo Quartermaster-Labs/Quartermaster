@@ -8,6 +8,7 @@ package autogen
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 )
 
 // isVLModel reports whether a model is a dedicated vision-language model (its
@@ -175,11 +176,35 @@ func samplerLines(meta Metadata, ov *Override) []string {
 // ub=512 costs ~52% prefill vs 1024).
 const smallCardVramGB = 12.0
 
-// MaxParallelSlots caps --parallel. Slots are cheap in code but not in VRAM:
-// every extra slot multiplies the KV pool sizing (see buildCmdLines), and the
-// slot cache keeps per-slot bookkeeping. 8 is far past any local multi-agent
-// setup; a typo of 400 would otherwise size a pool nothing can hold.
-const MaxParallelSlots = 8
+// DefaultMaxParallelSlots is the --parallel cap when settings.maxParallelSlots
+// is unset. Slots are cheap in code but not in VRAM: every extra slot
+// multiplies the KV pool sizing (see buildCmdLines) and its per-slot constant
+// (recurrent state, SWA window), and the slot cache keeps per-slot bookkeeping.
+// The cap is a guard against a typo of 400 sizing a pool nothing can hold, not
+// the real limit: the estimate charges every slot, so VRAM decides. A fleet of
+// small agents legitimately runs a dozen or more short windows on one MoE
+// (13 x 10k on a 24 GB card), which the old hard cap of 8 refused.
+const DefaultMaxParallelSlots = 16
+
+// maxParallelSlots is the live cap, published by LoadGenerateFile from the
+// merged settings. It is process-wide rather than threaded through Settings
+// because the clamp has to agree everywhere a slot count is resolved (sizing,
+// emit, pins, live offload, the estimate API), and several of those never see
+// a Settings value. One generate file per process makes that safe.
+var maxParallelSlots atomic.Int64
+
+func init() { maxParallelSlots.Store(DefaultMaxParallelSlots) }
+
+// MaxParallelSlots is the current --parallel cap (settings.maxParallelSlots).
+func MaxParallelSlots() int { return int(maxParallelSlots.Load()) }
+
+// setMaxParallelSlots publishes the cap; n <= 0 restores the default.
+func setMaxParallelSlots(n int) {
+	if n <= 0 {
+		n = DefaultMaxParallelSlots
+	}
+	maxParallelSlots.Store(int64(n))
+}
 
 // profileParallel resolves the slot count for one profile the same way emit
 // does: the variant's own parallel wins over the model-wide override. It exists
@@ -192,14 +217,14 @@ func profileParallel(prof profile, ov Override) int {
 }
 
 // EffectiveParallel resolves llama-server's --parallel (server slot count) for a
-// model: the per-model/variant override, else 1, clamped to MaxParallelSlots.
+// model: the per-model/variant override, else 1, clamped to MaxParallelSlots().
 // Sizing (generate.go) and command emission (buildCmdLines) MUST agree on this
 // number — one charges N x KV per token, the other multiplies -c by it.
 func EffectiveParallel(ov *Override) int {
 	if ov == nil || ov.Parallel <= 0 {
 		return 1
 	}
-	return min(ov.Parallel, MaxParallelSlots)
+	return min(ov.Parallel, MaxParallelSlots())
 }
 
 // effectiveUb picks the physical batch. 512 for dense models, 1024 for MoE.

@@ -590,6 +590,7 @@ export interface ModelConfig {
   gguf: string;
   cmd: string;
   maxCtx: number;
+  maxParallel: number; // settings.maxParallelSlots: the --parallel cap
   blockCount: number;
   isMTP: boolean;
   isDflash: boolean; // paired *-dflash-*.gguf sidecar => draft-dflash usable
@@ -1225,6 +1226,7 @@ export interface AdvancedSettings {
   visionOverheadGB: number;
   visionCtx: number;
   moeCtxTarget: number;
+  maxParallelSlots: number;
   denseMinCtx: number;
   denseCtxLadder: number[];
   threads: number;

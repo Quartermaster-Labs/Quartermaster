@@ -915,3 +915,25 @@ func TestFIFO_ConcurrencyLimit_SwapWaiters(t *testing.T) {
 		t.Fatalf("served(a)=%d want 3 after a slot frees", got)
 	}
 }
+
+// TestFIFO_ConcurrencyLimit_FollowsSlots verifies that an unset limit rises to
+// the upstream's slot count when that is above the default, and that an
+// explicit limit still wins. 13 llama slots behind the default 10 queued three
+// requests the server had idle slots for.
+func TestFIFO_ConcurrencyLimit_FollowsSlots(t *testing.T) {
+	models := map[string]config.ModelConfig{
+		"np13":     {Cmd: "llama-server -m a.gguf -c 131040 --parallel 13"},
+		"np13flag": {Cmd: "llama-server -m a.gguf --parallel=13"},
+		"np4":      {Cmd: "llama-server -m a.gguf -np 4"},
+		"pinned":   {Cmd: "llama-server -m a.gguf --parallel 13", ConcurrencyLimit: 2},
+		"strata":   {Cmd: "strata serve", Strata: config.StrataConfig{Parallel: 16}},
+		"plain":    {Cmd: "llama-server -m a.gguf"},
+	}
+	limits, _ := deriveModelParams(models)
+	want := map[string]int{"np13": 13, "np13flag": 13, "np4": defaultConcurrencyLimit, "pinned": 2, "strata": 16, "plain": defaultConcurrencyLimit}
+	for id, w := range want {
+		if got := limits[id]; got != w {
+			t.Errorf("limit(%s) = %d, want %d", id, got, w)
+		}
+	}
+}

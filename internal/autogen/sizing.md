@@ -405,6 +405,9 @@ actually runs. Two conventions matter:
 - A pinned window is used EXACTLY (`profile.CtxExact`, `EstimateInput.CtxExact`): no `RoundedCtx`
   floor to a 4096 multiple, the way an auto pick is rounded, and no shrink to the RAM budget in the
   KV-in-RAM branch (the plan reports the overflow instead).
+- An explicit unpinned window (override / variant / tier `ctx`) is exact too when it fits (v148):
+  only the sizer's OWN picks and a window it had to cut for VRAM land on a 4096 multiple. The old
+  floor turned a fleet of 13 slots x 10080 (a 128k pool) into 13 x 8192.
 
 Unmodeled flags (samplers, `-cram`, ...) still win at spawn and do not move the plan.
 

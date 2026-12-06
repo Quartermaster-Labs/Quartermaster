@@ -126,11 +126,10 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 				// and let GetLoadPlan below trade expert layers (--n-cpu-moe) for the
 				// larger KV reserve, instead of shrinking ctx to whatever VRAM is
 				// free. "64k variant" means 64k context, capped only by modelMax.
-				if prof.CtxExact {
-					ctx = min(modelMax, prof.Ctx)
-				} else {
-					ctx = RoundedCtx(float64(min(modelMax, prof.Ctx)))
-				}
+				// Not RoundedCtx: an explicit window is a decision, not a pick, and
+				// flooring it to 4096 turned 13 slots x 10080 (a 128k pool) into
+				// 13 x 8192. Tier and variant windows are 4096 multiples already.
+				ctx = min(modelMax, prof.Ctx)
 			} else {
 				share := effectiveShare(meta, genMoeShareFor)
 				nonExpert := meta.FileSizeGB * (1.0 - share)
@@ -171,6 +170,12 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 			})
 			ctx = d.Ctx
 			if prof.Ctx != 0 {
+				// GetDenseCtx floors to a 4096 multiple, so a window that fit in
+				// full comes back as RoundedCtx(prof.Ctx); honor the exact value
+				// then (see the MoE branch). A window cut for VRAM keeps the cut.
+				if ctx >= RoundedCtx(float64(min(modelMax, prof.Ctx))) {
+					ctx = min(modelMax, prof.Ctx)
+				}
 				ctx = min(ctx, prof.Ctx)
 			}
 			placementCkpt = ckpt

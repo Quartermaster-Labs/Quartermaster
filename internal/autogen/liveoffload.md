@@ -19,7 +19,7 @@ emitted argv (`-m`/`-c`/`-ctk`/`-ctv`/`--spec-type`/`--ctx-checkpoints`/`-cms`/`
   the argv through unchanged.
 - **It sizes per slot.** `-c` is the TOTAL window, split evenly across `--parallel` slots, so
   the guard estimates `Ctx = -c / slots` with `Parallel = slots` (capped at
-  `MaxParallelSlots` like `EffectiveParallel`), the way generate and the editor do, and
+  `MaxParallelSlots()` like `EffectiveParallel`), the way generate and the editor do, and
   multiplies a trimmed window back out into `-c`. Until 2026-12-06 it estimated the total as
   ONE window: the sizer clamps a window to the trained length, so 2 x 128k on a 128k model
   was charged one window of KV (8.5 GB short on the test fixture), and `PinnedHostGB` priced

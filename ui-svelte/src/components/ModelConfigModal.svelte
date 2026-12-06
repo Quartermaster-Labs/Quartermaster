@@ -816,10 +816,13 @@
   // to Default. null = Default tab.
   let selectedV = $state<ModelVariant | null>(null);
   const selectedVariant = $derived(selectedV?.name ?? "");
-  // Slot count the estimate is charging (server clamps at MaxParallelSlots = 8).
-  // Used only for the CTX readout: the sizer works in per-slot windows, while -c
-  // is the pool, so a multi-slot launch reads "<per-slot>×<slots>".
-  const estSlots = $derived(Math.min(Math.max(Number(selectedV?.parallel || parallel) || 1, 1), 8));
+  // settings.maxParallelSlots (from the config response): --parallel past this
+  // is clamped by autogen. 16 is its default, for a response from an older server.
+  const MAX_SLOTS = $derived(config?.maxParallel || 16);
+  // Slot count the estimate is charging (clamped like the server). Used for the
+  // CTX readout and the ctx slider step: the sizer works in per-slot windows,
+  // while -c is the pool, so a multi-slot launch reads "<per-slot>×<slots>".
+  const estSlots = $derived(Math.min(Math.max(Number(selectedV?.parallel || parallel) || 1, 1), MAX_SLOTS));
   // The selected tab is a fleet-wide default variant (game) => edits save globally.
   const selectedIsDefault = $derived(
     !!selectedV && defaultVariants.includes(selectedV),
@@ -927,6 +930,11 @@
 
   // Slider ceiling = trained context length (fallback 32k). Floor 4k.
   const CTX_MIN = 4096;
+  // Ctx slider step. A window you set is emitted as set (autogen only floors the
+  // windows it picks), so a finer step is reachable; it is offered only with
+  // slots, where a fleet of short windows has to land on its pool (13 x 10k in
+  // 128k), and a single window keeps the 4k stride so the slider stays quick.
+  const ctxStep = $derived(estSlots > 1 ? 1024 : 4096);
   const nativeCtx = $derived(config?.maxCtx && config.maxCtx > CTX_MIN ? config.maxCtx : 32768);
   // RoPE scaling is what makes a ctx past the trained length meaningful rather
   // than garbage, so it's the one knob that lifts the slider's ceiling (the Go
@@ -2742,7 +2750,7 @@
               <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
                 <Toggle size="sm" bind:checked={ctxAuto} /> Auto
               </label>
-              <input type="range" min={CTX_MIN} max={nativeCtx} step="4096" bind:value={ctx} disabled={ctxAuto} use:wheelAdjust class="flex-1 disabled:opacity-40" />
+              <input type="range" min={CTX_MIN} max={nativeCtx} step={ctxStep} bind:value={ctx} disabled={ctxAuto} use:wheelAdjust class="flex-1 disabled:opacity-40" />
               <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {fmtCtx(nativeCtx)}</span>
             </div>
           </label>
@@ -2971,14 +2979,12 @@
                     style="left: {nativePct}%"
                   ></div>
                 {/if}
-                <!-- 4096, not 1024: the sizer floors ctx to a 4096 multiple
-                     (autogen RoundedCtx), so three of every four 1024 stops were
-                     unreachable — picking 63k silently baked -c 61440. -->
+                <!-- ctxStep: 1024 with slots, else 4096 (see its declaration). -->
                 <input
                   type="range"
                   min={CTX_MIN}
                   max={maxCtx}
-                  step="4096"
+                  step={ctxStep}
                   bind:value={ctx}
                   disabled={ctxAuto || knobOwned("ctx")}
                   use:wheelAdjust
@@ -3249,10 +3255,10 @@
           <label class="flex flex-col gap-1 text-sm">
             <span class="text-txtsecondary flex items-center gap-1">
               Parallel slots
-              {@render hint("--parallel. Concurrent conversation slots, each holding its own chat. Empty = 1, max 8. The context above is the window ONE conversation gets: N slots reserve N x that KV. On an auto-sized context, raising this shrinks the window. A pinned context stays as set, so N x it plus a pinned placement can run past the card (the estimate warns).")}
+              {@render hint("--parallel. Concurrent conversation slots, each holding its own chat. Empty = 1, max set by Settings > Max parallel slots. The context above is the window ONE conversation gets: N slots reserve N x that KV. On an auto-sized context, raising this shrinks the window. A pinned context stays as set, so N x it plus a pinned placement can run past the card (the estimate warns).")}
               {@render knobBadge("parallel")}
             </span>
-            <input type="number" min="0" max="8" step="1" bind:value={parallel} disabled={knobOwned("parallel")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="1" />
+            <input type="number" min="0" max={MAX_SLOTS} step="1" bind:value={parallel} disabled={knobOwned("parallel")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="1" />
           </label>
 
           <label class="flex flex-col gap-1 text-sm">

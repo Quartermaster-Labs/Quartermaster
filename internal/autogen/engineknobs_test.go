@@ -346,8 +346,8 @@ func TestEmitProfile_ParallelScalesCtx(t *testing.T) {
 		t.Errorf("multi-slot entries must not share one KV buffer:\n%s", out)
 	}
 	// A typo must not size a pool nothing can hold.
-	if got := EffectiveParallel(&Override{Parallel: 400}); got != MaxParallelSlots {
-		t.Errorf("EffectiveParallel(400) = %d, want the %d cap", got, MaxParallelSlots)
+	if got := EffectiveParallel(&Override{Parallel: 400}); got != MaxParallelSlots() {
+		t.Errorf("EffectiveParallel(400) = %d, want the %d cap", got, MaxParallelSlots())
 	}
 	if got := EffectiveParallel(nil); got != 1 {
 		t.Errorf("EffectiveParallel(nil) = %d, want 1", got)

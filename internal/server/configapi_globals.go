@@ -51,6 +51,7 @@ type advancedDTO struct {
 	VisionOverheadGB   *float64 `json:"visionOverheadGB"`
 	VisionCtx          *int     `json:"visionCtx"`
 	MoeCtxTarget       *int     `json:"moeCtxTarget"`
+	MaxParallelSlots   *int     `json:"maxParallelSlots"`
 	DenseMinCtx        *int     `json:"denseMinCtx"`
 	DenseCtxLadder     *[]int   `json:"denseCtxLadder"`
 	Threads            *int     `json:"threads"`
@@ -119,6 +120,7 @@ func advancedFromSettings(s autogen.Settings) advancedDTO {
 		VisionOverheadGB:   &s.VisionOverheadGB,
 		VisionCtx:          &s.VisionCtx,
 		MoeCtxTarget:       &s.MoeCtxTarget,
+		MaxParallelSlots:   &s.MaxParallelSlots,
 		DenseMinCtx:        &s.DenseMinCtx,
 		DenseCtxLadder:     &ladder,
 		Threads:            &s.Threads,
@@ -139,7 +141,7 @@ func advancedOverridden(p *autogen.SettingsPatch) bool {
 		return false
 	}
 	return p.ComputeBufFactor != nil || p.VisionOverheadGB != nil || p.VisionCtx != nil ||
-		p.MoeCtxTarget != nil || p.DenseMinCtx != nil || p.DenseCtxLadder != nil ||
+		p.MoeCtxTarget != nil || p.MaxParallelSlots != nil || p.DenseMinCtx != nil || p.DenseCtxLadder != nil ||
 		p.Threads != nil || p.HealthCheckTimeout != nil || p.KvQuant != nil || p.LoraDir != nil ||
 		p.LoraDirs != nil ||
 		p.MinGpuVramGB != nil || p.SharedMemory != nil || p.PoolIntegrated != nil
@@ -230,6 +232,7 @@ func (s *Server) handleAPIAdvancedPut(w http.ResponseWriter, r *http.Request) {
 	}{
 		{"visionCtx", body.VisionCtx},
 		{"moeCtxTarget", body.MoeCtxTarget},
+		{"maxParallelSlots", body.MaxParallelSlots},
 		{"denseMinCtx", body.DenseMinCtx},
 		{"threads", body.Threads},
 		{"healthCheckTimeout", body.HealthCheckTimeout},
@@ -260,6 +263,7 @@ func (s *Server) handleAPIAdvancedPut(w http.ResponseWriter, r *http.Request) {
 		VisionOverheadGB:   nilIfZeroF(body.VisionOverheadGB),
 		VisionCtx:          nilIfZeroI(body.VisionCtx),
 		MoeCtxTarget:       nilIfZeroI(body.MoeCtxTarget),
+		MaxParallelSlots:   nilIfZeroI(body.MaxParallelSlots),
 		DenseMinCtx:        nilIfZeroI(body.DenseMinCtx),
 		Threads:            nilIfZeroI(body.Threads),
 		HealthCheckTimeout: nilIfZeroI(body.HealthCheckTimeout),
@@ -354,6 +358,7 @@ func (s *Server) clearAdvancedPatch() error {
 	next.VisionOverheadGB = nil
 	next.VisionCtx = nil
 	next.MoeCtxTarget = nil
+	next.MaxParallelSlots = nil
 	next.DenseMinCtx = nil
 	next.DenseCtxLadder = nil
 	next.Threads = nil
@@ -402,6 +407,9 @@ func describeAdvanced(p autogen.SettingsPatch) string {
 	}
 	if p.MoeCtxTarget != nil {
 		parts = append(parts, "moeCtxTarget="+strconv.Itoa(*p.MoeCtxTarget))
+	}
+	if p.MaxParallelSlots != nil {
+		parts = append(parts, "maxParallelSlots="+strconv.Itoa(*p.MaxParallelSlots))
 	}
 	if p.DenseMinCtx != nil {
 		parts = append(parts, "denseMinCtx="+strconv.Itoa(*p.DenseMinCtx))
