@@ -24,6 +24,9 @@ Non-participating models are left alone; a disabled cache is a branchless no-op 
 **Strata participates too** (`mc.Strata.SlotSavePath`, written into its derived run config as
 `slot_save_path`): its server speaks the same `/slots` API, single slot, and every Strata model is
 treated as recurrent (exact restores only). See `internal/autogen/strata.md`, Saved conversations.
+A batched Strata model (`strata.parallel` > 1) does NOT participate (`StrataConfig.SavesSlots`): the
+engine 501s save/restore there, and since its cmd carries no `--parallel`, `slotSlots` would give it a
+single gate and serialize every concurrent request.
 
 **Per-model is OPT-IN.** autogen emits `--slot-save-path` only for `override.slotCache: true`
 (`generate_cmd.go`), so the global switch arms the feature and each model is enrolled from its

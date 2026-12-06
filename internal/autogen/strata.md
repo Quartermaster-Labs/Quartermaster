@@ -581,7 +581,30 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
 - **Refusals map onto the existing handling.** The engine checks a file against the model files and engine
   build and refuses a mismatch as `invalid` (HTTP 400), which `restore` already treats as "delete it". `memory`
   (503), `storage` (507) and `io` (500) keep the file. A missing file is 404. Strata refuses save/restore
-  outright (501) with `parallel`/`--batch`, which QM never sets.
+  outright (501) with `parallel`/`--batch`, which QM never sets but the owner's run config may.
+- **A batched model never enrols** (`StrataConfig.SavesSlots`). `strataParallel` reads the run config's
+  `parallel` (number or string) or `--batch`/`--slots` in its args; above 1 the emitter writes
+  `strata.parallel` and no `slotSavePath`, whatever the toggle says, and `deriveStrataConfig` leaves the
+  run config's own `slot_save_path` alone. Why it matters beyond the 501: the slot-cache middleware holds a
+  per-slot gate for the whole response, and `slotSlots` counts slots from `-np`/`--parallel` in the cmd,
+  which a Strata cmd never has. So an enrolled `parallel: 2` model got ONE gate and QM queued every
+  second request behind the first (measured 2026-12-06: walls 11 s / 22 s, the engine never saw two at
+  once). Cost of the trade: a batched model gets no eviction-time save, so a GPU handoff re-prefills.
+- **What batching buys** (Qwen4-35B, 2x128k vs solo 256k, measured 2026-12-06 straight at the engine). Compare
+  like with like: a wall-clock aggregate includes both prefills, an engine `predicted_per_second` does not.
+  Two distinct cap61 requests (1000 tokens each) end to end: 95 t/s batched vs 74 queued one after the other
+  (+28%). Decode alone: the two slots' rates sum to ~145 (67 + 78) vs 106 for one solo MTP stream (+36%,
+  in line with upstream's +31-39%), although batch slots drop MTP drafts. `--batch-mtp` decodes the same
+  (65 + 79) and ends lower end to end (87), as BATCHING.md predicts when most experts are resident.
+  Prefills are admitted one at a time: two 24k prompts finish at 13 s and 24 s (each ~2100 pp), and a 24k
+  prompt joining a decode stream slows that stream to ~48 t/s over its wall (it decodes for half of each chunk's
+  time, `STRATA_BATCH_DECODE_SHARE`). Each slot session takes ~1.55 GiB from the expert cache at 128k
+  (6759-6792 slots vs 7721); the batched run still read 14.8% of routed experts from the CPU.
+  4x16k (same day) reserves less KV than one 256k context, so its expert cache is LARGER (8990 slots / 14.27
+  GiB vs 7724): a lone request keeps 106.5 t/s, 2 at once 111.5 end to end vs 75.2 queued (+48%), 4 at once
+  152.1 vs 86.0 queued (+77%, decode sum ~201, each user 44-57 t/s, all done at 26 s vs 13-46 s queued).
+  Prompt reading stays one at a time (four 8k prompts done at 5/8/11/14 s, ~2600 pp each). The price is
+  the context: every slot, the solo path included, is capped at 16k.
 - Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
   the first and never the second.
 

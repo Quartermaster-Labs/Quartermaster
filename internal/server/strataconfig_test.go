@@ -591,3 +591,17 @@ func TestDeriveStrataConfig_SlotSavePath(t *testing.T) {
 		t.Errorf("run config's own slot_save_path replaced: %q (%v)", got, err)
 	}
 }
+
+// A batched model never gets QM's slot_save_path: the engine refuses every
+// save there, so the run config's own value is left alone.
+func TestDeriveStrataConfig_ParallelKeepsSlotSavePath(t *testing.T) {
+	raw := []byte(`{"model_name":"m","exe":"component:c","slot_save_path":"sessions"}`)
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", SlotSavePath: "D:/qm/slotkv", Parallel: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != "sessions" {
+		t.Errorf("slot_save_path = %q (%v), want the run config's own", got, err)
+	}
+}

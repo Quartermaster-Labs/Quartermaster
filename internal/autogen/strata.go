@@ -118,6 +118,9 @@ type StrataModel struct {
 	// read by the same scanner as a gguf's baked template. Nil when the pack has
 	// no template or it declares no ladder: the playground then offers on/off.
 	EffortLevels []string
+	// Parallel is the run config's batch slot count (strataParallel), 0 when it
+	// asks for none.
+	Parallel int
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -141,6 +144,9 @@ type strataRunConfig struct {
 	Vision map[string]any `json:"vision"`
 	// Tokenizer is the pack's tokenizer folder, which holds the chat template.
 	Tokenizer string `json:"tokenizer"`
+	// Parallel is the batch slot count (serve passes it as --batch N). Untyped so
+	// a string or float there cannot fail the whole run config's decode.
+	Parallel any `json:"parallel"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -396,8 +402,11 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	}
 	// The slot cache, enrolled the way a llama model is (generate_cmd.go): the
 	// cache on fleet-wide and slotCache: true on the model. The folder is the one
-	// the server's slot cache reads, as llama's --slot-save-path is.
-	if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
+	// the server's slot cache reads, as llama's --slot-save-path is. Not with
+	// batch slots: the engine refuses save/restore there (StrataConfig.SavesSlots).
+	if sc.Parallel > 1 {
+		fmt.Fprintf(b, "      parallel: %d\n", sc.Parallel)
+	} else if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
 		fmt.Fprintf(b, "      slotSavePath: %q\n", slotKvPath(s.SlotCache))
 	}
 	vision := m.HasVision || mmproj != ""

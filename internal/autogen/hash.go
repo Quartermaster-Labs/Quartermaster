@@ -412,7 +412,9 @@ const hashCacheSuffix = ".modelhash"
 // v145: a Strata model enrolled in the slot cache carries strata.slotSavePath.
 // v146: v143 merged with v144/v145: one capabilities block carries both in/out
 // and reasoningEffort.
-const genVersion = "v146"
+// v147: a Strata run config with batch slots ("parallel" > 1) emits
+// strata.parallel and no strata.slotSavePath.
+const genVersion = "v147"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
