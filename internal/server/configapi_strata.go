@@ -109,6 +109,14 @@ func (s *Server) strataCmdPreview(w http.ResponseWriter, r *http.Request, mc con
 	}
 	sc := autogen.StrataBlock(strataRunModel(mc), &ov)
 	sc.HipOrdinal = mc.Strata.HipOrdinal
+	sc.Mmproj = mc.Strata.Mmproj
+	// The unsaved toggle, shown the way the emitter will write it.
+	if c := s.config().SlotCache; c.Enable && ov.SlotCache != nil && *ov.SlotCache {
+		sc.SlotSavePath = c.Path
+		if sc.SlotSavePath == "" {
+			sc.SlotSavePath = config.DefaultSlotCachePath()
+		}
+	}
 	raw, err := os.ReadFile(sc.Source)
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "reading the run config: "+err.Error())

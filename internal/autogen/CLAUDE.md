@@ -54,6 +54,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `drafterdrop.go` | On an MoE, the AUTO drafter must never cost expert layers: `drafterDroppable`, `withoutDraft`, `keepsDrafterlessPlan`, used by the generate profile loop and the `EstimatePlan` wrapper. → `sizing.md` |
 | `pinnedhost.go` | `PinnedHostGB`: host memory a healthy llama-server pins beyond `EstRamGB` (token_embd on a whole-model placement, f16 attention masks at ctx x ub x 8 B, a 128 MB remainder), carried as `PlacedEstimate.PinnedGB` so the post-load demotion check (`internal/server/vramdemotion.go`) does not read it as a spill. The measurements and why 8 B is the high end are in the file. |
 | `strataknobs.go` | Strata's editor knobs and VRAM model: `ReadStrataModel` (the run config's own kv/spec/window/prefill, for the Auto labels), `StrataKnobErr`, `StrataBlock` (override -> `strata:` block, shared by the emitter, the preview and the estimate), `strataProfiles` (built-in seeds per family/quant) and `StrataEstimate` (budget -> fixed/KV/MTP/scratch/elastic expert cache/prompt chunk). -> `strata.md` |
+| `stratavision.go` | Pictures for a Strata model on the CPU reader: `strataProjector` (borrow a same-model gguf row's projector when the run config has no `vision` section) and `strataVisionRamGB`. The section itself is written at spawn by `internal/server/strataconfig.go`. -> `strata.md` Pictures |
 | `strataload.go` | Learned Strata VRAM profiles: `ParseStrataLoadLog` (one load's figures from the engine log), the `strata-loads.json` store beside the generate file (`RecordStrataLoad`, `StrataLoadsFor`), `fitStrataProfile` (loads + gguf -> profile, seed as fallback) and `StrataFitInfo` (provenance + self-check for the editor). -> `strata.md` Learned profiles |
 | `vllm.go` | Backend selection (`resolveBackend`, `resolveBackendPreferring`, `kindClass`) + the vllm emitter. → `backends.md` |
 | `hf.go` | Hugging Face model folders (`config.json` + safetensors): the three-rule detector (`hfModelDir`), the `IsHF` row, `ReadHFMetadata` (config.json → `Metadata` for vllm sizing), `emitHFModel` (vllm-preferred, `# SKIPPED` without one), and `ReadModelMetadata`/`HFRowFor` for server callers holding a path. → `backends.md` |
@@ -443,6 +444,13 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   a donation** — the donor's model and the recipient must also agree on arch, embedding length,
   block count and vocab size (`sidecarCompatible`). That gate is not cosmetic: a drafter whose
   vocab differs doesn't degrade, it aborts the launch (`tensor 'output.weight' has wrong shape`).
+  Before inheritance, `pairRepoRootProjectors` (`discover.go`) covers the Hugging Face layout
+  with a subfolder per quant (`unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/*.gguf`, `mmproj-F16.gguf`
+  at the repo root, which the hub downloads as is): a row with no projector takes the one in
+  the folder directly above it, gated on the projector's `clip.vision.projection_dim`
+  (`Metadata.VisionProjectionDim`) equalling the row's `embedding_length`. Without it no quant
+  of the repo had a dir-local projector, so inheritance had no donor either. The models root
+  never donates (a stray projector there would pair with every publisher folder).
 - **`Override.MmprojFile` names a projector outright, and CREATES the twin.** Discovery only
   ever sees a projector in the model's own folder or in a family sibling's, so one shared
   mmproj kept in a folder of its own is invisible: no twin, no explanation, and hand-typing

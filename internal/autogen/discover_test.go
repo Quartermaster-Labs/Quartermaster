@@ -202,3 +202,51 @@ func TestDiscoverGgufModels_TrailingQuantStillAppended(t *testing.T) {
 		t.Fatalf("BaseID/ID = %q/%q", rows[0].BaseID, rows[0].ID)
 	}
 }
+
+// A per-quant subfolder model takes the projector at its repo root when the
+// projector's output width matches the model's embedding width; a mismatched
+// width, a projector at the models root, or a row that already has one is left
+// alone.
+func TestPairRepoRootProjectors(t *testing.T) {
+	root := filepath.Join("m")
+	repo := filepath.Join(root, "unsloth", "Qwen4-35B-A3B-GGUF")
+	other := filepath.Join(root, "acme", "Big-GGUF")
+	proj := filepath.Join(repo, "mmproj-F16.gguf")
+	otherProj := filepath.Join(other, "mmproj-F16.gguf")
+	rootProj := filepath.Join(root, "mmproj-stray.gguf")
+	byDir := map[string]mmprojSidecar{
+		repo:  {path: proj, sizeGB: 0.9},
+		other: {path: otherProj, sizeGB: 1.2},
+		root:  {path: rootProj, sizeGB: 0.5},
+	}
+	meta := map[string]Metadata{
+		proj:      {VisionProjectionDim: 2048},
+		otherProj: {VisionProjectionDim: 5120},
+		rootProj:  {VisionProjectionDim: 2048},
+	}
+	rows := []GgufRow{
+		{FullPath: filepath.Join(repo, "UD-IQ4_XS", "Qwen4-UD-IQ4_XS.gguf")},
+		{FullPath: filepath.Join(other, "Q4_K_M", "Big-Q4_K_M.gguf")},
+		{FullPath: filepath.Join(root, "loose", "Loose.gguf")},
+		{FullPath: filepath.Join(repo, "UD-Q4_K_M", "Qwen4-UD-Q4_K_M.gguf"), MmprojPath: "own.gguf"},
+	}
+	meta[rows[0].FullPath] = Metadata{EmbeddingLength: 2048}
+	meta[rows[1].FullPath] = Metadata{EmbeddingLength: 4096}
+	meta[rows[2].FullPath] = Metadata{EmbeddingLength: 2048}
+	read := func(p string) (Metadata, error) { return meta[p], nil }
+
+	pairRepoRootProjectors(rows, byDir, root, read)
+
+	if rows[0].MmprojPath != proj || rows[0].MmprojSizeGB != 0.9 {
+		t.Errorf("repo-root projector not paired: %+v", rows[0])
+	}
+	if rows[1].MmprojPath != "" {
+		t.Errorf("width mismatch paired anyway: %q", rows[1].MmprojPath)
+	}
+	if rows[2].MmprojPath != "" {
+		t.Errorf("models-root projector donated: %q", rows[2].MmprojPath)
+	}
+	if rows[3].MmprojPath != "own.gguf" {
+		t.Errorf("own projector overwritten: %q", rows[3].MmprojPath)
+	}
+}

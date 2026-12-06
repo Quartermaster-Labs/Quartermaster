@@ -191,7 +191,7 @@ func Generate(gf GenerateFile, nowRFC string) (string, error) {
 
 	// Strata serves its own installed models (run configs), not ggufs, so it has
 	// its own discovery pass after the gguf loop: a gguf keeps its id on a clash.
-	emitStrataModels(&b, s, gf.Overrides, seen, &emitted)
+	emitStrataModels(&b, s, gf.Overrides, rows, seen, &emitted)
 	emitExtraImageModels(&b, s, gf.Overrides, seen, &emitted)
 	emitExtraModels(&b, s, seen, &emitted)
 

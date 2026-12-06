@@ -458,3 +458,87 @@ func TestStrataLiveReserveMiB(t *testing.T) {
 		}
 	}
 }
+
+// A paired projector gives the derived copy setup's CPU reader section: the
+// reader named beside the engine, the projector, the --native gguf, no GPU.
+// A run config with its own section, or with no --native, is left alone.
+func TestDeriveStrataConfig_Vision(t *testing.T) {
+	prev := strataNumCPU
+	strataNumCPU = func() int { return 64 }
+	t.Cleanup(func() { strataNumCPU = prev })
+
+	vision := func(t *testing.T, raw string, mmproj string) map[string]any {
+		t.Helper()
+		out, err := deriveStrataConfig([]byte(raw), config.StrataConfig{Source: "x", Mmproj: mmproj})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := decodeDerived(t, out)
+		v, ok := doc["vision"]
+		if !ok {
+			return nil
+		}
+		var m map[string]any
+		if err := json.Unmarshal(v, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	const native = `"args":["--native","D:/m/trunk40.gguf","--kv","int8"]`
+
+	v := vision(t, `{"model_name":"m","exe":"component:strata-q4-lite",`+native+`}`, "D:/m/mmproj-F16.gguf")
+	if v == nil {
+		t.Fatal("no vision section written")
+	}
+	if v["exe"] != "component:strata-q4-lite/strata-vision" || v["model"] != "D:/m/trunk40.gguf" ||
+		v["gpu"] != false || v["max_tokens"] != float64(300) || v["threads"] != float64(16) ||
+		v["mmproj"] != filepath.FromSlash("D:/m/mmproj-F16.gguf") {
+		t.Errorf("vision = %v", v)
+	}
+
+	// A program suffix on the engine reference is replaced, not extended.
+	v = vision(t, `{"model_name":"m","exe":"component:strata-q4-lite/strata-q4-lite",`+native+`}`, "p.gguf")
+	if v == nil || v["exe"] != "component:strata-q4-lite/strata-vision" {
+		t.Errorf("component program reader = %v", v)
+	}
+
+	// A plain engine path: the reader beside it.
+	exe := filepath.Join("E:", "eng", "strata.exe")
+	rawExe, _ := json.Marshal(exe)
+	v = vision(t, `{"model_name":"m","exe":`+string(rawExe)+`,`+native+`}`, "p.gguf")
+	if v == nil || v["exe"] != filepath.Join(filepath.Dir(exe), "strata-vision.exe") {
+		t.Errorf("path reader = %v", v)
+	}
+
+	if v := vision(t, `{"model_name":"m","exe":"component:c",`+native+`,"vision":{"exe":"mine"}}`, "p.gguf"); v["exe"] != "mine" {
+		t.Errorf("run config's own section replaced: %v", v)
+	}
+	if v := vision(t, `{"model_name":"m","exe":"component:c","args":["--kv","int8"]}`, "p.gguf"); v != nil {
+		t.Errorf("section written with no --native: %v", v)
+	}
+	if v := vision(t, `{"model_name":"m","exe":"component:c",`+native+`}`, ""); v != nil {
+		t.Errorf("section written with no projector: %v", v)
+	}
+}
+
+// An enrolled model's derived copy points slot_save_path at QM's slot cache
+// folder, replacing the run config's own; an unenrolled one keeps whatever the
+// run config says.
+func TestDeriveStrataConfig_SlotSavePath(t *testing.T) {
+	raw := []byte(`{"model_name":"m","exe":"component:c","slot_save_path":"sessions"}`)
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", SlotSavePath: "D:/qm/slotkv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != filepath.FromSlash("D:/qm/slotkv") {
+		t.Errorf("slot_save_path = %q (%v)", got, err)
+	}
+	out, err = deriveStrataConfig(raw, config.StrataConfig{Source: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != "sessions" {
+		t.Errorf("run config's own slot_save_path replaced: %q (%v)", got, err)
+	}
+}

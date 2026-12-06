@@ -523,6 +523,51 @@ devices, none, or a failed probe emit nothing. The probe is memoised per lister 
 same probe budget as `ListBackendDevices`. QM's own telemetry is never used for this: it is DXGI order, the
 order that caused the bug.
 
+## Pictures: the CPU reader (stratavision.go, server/strataconfig.go)
+
+Strata reads an image with a separate program beside the engine (`strata-vision`), configured by the run
+config's `"vision"` section; the server appends `--vision` to the engine itself. Setup writes that section only
+when it was run with pictures on, so a model installed without them has none even with the projector in the
+models folder. QM then authors one in the DERIVED copy (never Strata's own file):
+`{"exe","mmproj","model","gpu":false,"max_tokens":300,"threads"}`, the section setup writes for a GGUF model
+with the reader on the CPU. RAM only, no VRAM: the expert cache keeps every MiB of its budget. The GPU reader
+is deliberately not offered.
+
+- **Which projector.** `strataProjector`: none when the run config has its own section (`HasVision`), when the
+  run config names no `--native` gguf, or when the override says `mmproj: none`; an override's `mmprojFile` wins
+  outright; otherwise the projector of a discovered gguf row with the same arch, embedding width and (when both
+  carry one) vocab, whose `clip.vision.projection_dim` equals that width. Block count is NOT compared: the
+  native trunk drops the MTP block (40 of Qwen4's 41).
+- **Reader exe.** Named the way the engine is: `component:<id>/strata-vision` beside a `component:<id>` engine
+  (Strata resolves it to the sibling program in the same engine folder and hash-checks it, so an engine update
+  keeps working); beside a plain exe path, `strata-vision(.exe)` next to it. `model` is the `--native` gguf.
+- **Threads** = logical CPUs / 2, capped at 16 (setup's `VISION_THREADS_CAP`). **max_tokens** 300 (setup's CPU
+  default; the GPU reader's is 1024).
+- **RAM.** `estRamGB` grows by the projector file + 0.25 GB (`strataVisionRamGB`; Strata puts the resident
+  reader at ~1.05 GB with the 0.84 GiB Qwen4 projector).
+- **Emit.** `strata.mmproj` carries the path to the materializer; a model with a section of either origin gets
+  `capabilities: in: [text, image]`, so the playground offers attachments.
+
+## Saved conversations: the slot cache (strata.slotSavePath)
+
+Strata's server answers llama-server's slot API as written: `GET /slots` (one slot, `n_prompt_tokens`,
+`is_processing`), `POST /slots/0?action=save|restore {"filename"}` into its `slot_save_path`, and
+`usage.prompt_tokens_details.cached_tokens` on the next request. So QM's slot cache drives it unchanged.
+
+- **Enrolment** is a llama model's: the cache on fleet-wide and `slotCache: true` on the model (the "Save KV
+  cache to disk" toggle in the Strata form). The emitter then writes `strata.slotSavePath` = the cache folder
+  (`slotKvPath`), the derived copy gets it as `slot_save_path` (absolute, replacing the run config's own), and
+  `server.go`'s participation check accepts it beside `--slot-save-path`.
+- **Exact restores only.** `slotRecurrent` answers true for every Strata model, so preamble mint/seed and
+  `bestSeed` are skipped. A session file is the whole conversation the engine held; partial-prefix reuse was
+  never measured there, and a miss is a ~1.2 GB read (per 63K tokens) for a full prefill.
+- **Refusals map onto the existing handling.** The engine checks a file against the model files and engine
+  build and refuses a mismatch as `invalid` (HTTP 400), which `restore` already treats as "delete it". `memory`
+  (503), `storage` (507) and `io` (500) keep the file. A missing file is 404. Strata refuses save/restore
+  outright (501) with `parallel`/`--batch`, which QM never sets.
+- Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
+  the first and never the second.
+
 ## Open questions
 
 1. **Host memory**: the arena-mode finding above stands; whether `--ram-keep-gib` (QM's default, see
