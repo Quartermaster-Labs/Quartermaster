@@ -472,3 +472,35 @@ func TestLiveOffloadPlan_LeavesStrataArgvAlone(t *testing.T) {
 		t.Errorf("argv rewritten or refused: %v est=%+v err=%v", out, est, err)
 	}
 }
+
+// A Strata model joins the slot cache the way a llama model does: the cache on
+// fleet-wide and slotCache: true on the model. Either missing emits nothing.
+func TestGenerate_StrataSlotCache(t *testing.T) {
+	withCard(t, 24, true)
+	_, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+	on := true
+	path := func(enable bool, ov []Override) string {
+		t.Helper()
+		s := strataSettings(t, launcher)
+		s.SlotCache = SlotCacheSettings{Enable: enable, Path: "D:/qm/slotkv"}
+		out, err := Generate(GenerateFile{Settings: s, Overrides: ov}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+		if err != nil {
+			t.Fatalf("generated config does not load: %v\n%s", err, out)
+		}
+		return cfg.Models["strata-demo"].Strata.SlotSavePath
+	}
+	enrolled := []Override{{Match: "*/strata-demo.json", SlotCache: &on}}
+	if got := path(true, enrolled); got != "D:/qm/slotkv" {
+		t.Errorf("enrolled: slotSavePath = %q", got)
+	}
+	if got := path(false, enrolled); got != "" {
+		t.Errorf("cache off fleet-wide, still %q", got)
+	}
+	if got := path(true, nil); got != "" {
+		t.Errorf("model not enrolled, still %q", got)
+	}
+}

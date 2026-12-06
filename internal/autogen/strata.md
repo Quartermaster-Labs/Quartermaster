@@ -541,6 +541,26 @@ is deliberately not offered.
 - **Emit.** `strata.mmproj` carries the path to the materializer; a model with a section of either origin gets
   `capabilities: in: [text, image]`, so the playground offers attachments.
 
+## Saved conversations: the slot cache (strata.slotSavePath)
+
+Strata's server answers llama-server's slot API as written: `GET /slots` (one slot, `n_prompt_tokens`,
+`is_processing`), `POST /slots/0?action=save|restore {"filename"}` into its `slot_save_path`, and
+`usage.prompt_tokens_details.cached_tokens` on the next request. So QM's slot cache drives it unchanged.
+
+- **Enrolment** is a llama model's: the cache on fleet-wide and `slotCache: true` on the model (the "Save KV
+  cache to disk" toggle in the Strata form). The emitter then writes `strata.slotSavePath` = the cache folder
+  (`slotKvPath`), the derived copy gets it as `slot_save_path` (absolute, replacing the run config's own), and
+  `server.go`'s participation check accepts it beside `--slot-save-path`.
+- **Exact restores only.** `slotRecurrent` answers true for every Strata model, so preamble mint/seed and
+  `bestSeed` are skipped. A session file is the whole conversation the engine held; partial-prefix reuse was
+  never measured there, and a miss is a ~1.2 GB read (per 63K tokens) for a full prefill.
+- **Refusals map onto the existing handling.** The engine checks a file against the model files and engine
+  build and refuses a mismatch as `invalid` (HTTP 400), which `restore` already treats as "delete it". `memory`
+  (503), `storage` (507) and `io` (500) keep the file. A missing file is 404. Strata refuses save/restore
+  outright (501) with `parallel`/`--batch`, which QM never sets.
+- Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
+  the first and never the second.
+
 ## Open questions
 
 1. **Host memory**: the arena-mode finding above stands; whether `--ram-keep-gib` (QM's default, see

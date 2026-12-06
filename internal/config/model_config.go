@@ -324,6 +324,12 @@ type StrataConfig struct {
 	// (strata-vision) with this projector and the run config's --native gguf.
 	// Empty leaves the run config's vision alone.
 	Mmproj string `yaml:"mmproj"`
+	// SlotSavePath is QM's slot cache folder, set when the model is enrolled in
+	// the slot cache (slotCache: true with the cache on). The derived copy gets
+	// it as slot_save_path, which turns on Strata's llama-server-shaped
+	// POST /slots/0?action=save|restore, and the server's slot cache treats the
+	// model as a participant. Empty leaves the run config's own value alone.
+	SlotSavePath string `yaml:"slotSavePath"`
 }
 
 // Empty reports whether this model carries no Strata block.
