@@ -416,7 +416,9 @@ const hashCacheSuffix = ".modelhash"
 // strata.parallel and no strata.slotSavePath.
 // v148: --parallel caps at settings.maxParallelSlots (default 16, was a hard 8),
 // and an explicit ctx is emitted as given instead of floored to a 4096 multiple.
-const genVersion = "v148"
+// v149: an MoE whose auto -ub 1024 cost it expert layers is emitted at -ub 512
+// (moeub.go).
+const genVersion = "v149"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

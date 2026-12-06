@@ -111,6 +111,11 @@ type EstimateResult struct {
 	// DraftDropped reports that the auto spec's drafter was dropped because it
 	// was what pushed expert layers to the CPU (dropDrafterForExperts).
 	DraftDropped bool `json:"draftDropped,omitempty"`
+	// Ub is the physical batch the plan was sized for (the input's pin or the
+	// auto pick); UbShrunk that the auto pick was dropped to moeFallbackUb
+	// because the default pushed expert layers to the CPU (moeub.go).
+	Ub       int  `json:"ub,omitempty"`
+	UbShrunk bool `json:"ubShrunk,omitempty"`
 	// CreditGB is the VramCreditGB the plan was sized with.
 	CreditGB float64 `json:"creditGB,omitempty"`
 	// Strata marks a Strata plan (StrataEstimate). Its VRAM is split differently:
@@ -132,21 +137,35 @@ type EstimateResult struct {
 // actually emit for the solo profile.
 func EstimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, error) {
 	res, err := estimatePlan(s, meta, in)
-	if err != nil || res.NCpuMoe == 0 || !drafterDroppable(meta, in.Spec, in.CpuOffload > 0 || in.CpuOffloadSet, in.KvInRam || in.CpuDevice) || !specHasDraft(res.Spec) {
+	if err != nil {
 		return res, err
 	}
-	// The same rule generate applies (dropDrafterForExperts): on an MoE the
-	// auto drafter must not be what costs expert layers. Re-size without it
-	// and take that plan when it puts every expert on the GPU.
-	alt := in
-	alt.Spec = withoutDraft(res.Spec)
-	alt.DraftGB, alt.DraftKind, alt.DraftPath = 0, "", ""
-	ares, aerr := estimatePlan(s, meta, alt)
-	if aerr == nil && keepsDrafterlessPlan(s, res.Ctx, res.Ngl, ares.Ctx, ares.Ngl, ares.NCpuMoe) {
-		ares.DraftDropped = true
-		return ares, nil
+	placementPinned := in.CpuOffload > 0 || in.CpuOffloadSet
+	kvOffGpu := in.KvInRam || in.CpuDevice
+	// The same rule generate applies (drafterdrop.go): on an MoE the auto
+	// drafter must not be what costs expert layers. Re-size without it and take
+	// that plan when it puts every expert on the GPU.
+	if res.NCpuMoe > 0 && drafterDroppable(meta, in.Spec, placementPinned, kvOffGpu) && specHasDraft(res.Spec) {
+		alt := in
+		alt.Spec = withoutDraft(res.Spec)
+		alt.DraftGB, alt.DraftKind, alt.DraftPath = 0, "", ""
+		if ares, aerr := estimatePlan(s, meta, alt); aerr == nil && keepsExpertsHomePlan(s, res.Ctx, res.Ngl, ares.Ctx, ares.Ngl, ares.NCpuMoe) {
+			ares.DraftDropped = true
+			in, res = alt, ares
+		}
 	}
-	return res, err
+	// ...and then the same for the auto -ub (moeub.go), on whatever spec the
+	// drafter rule left. res.Ub is what effectiveUb picked for this input.
+	if res.NCpuMoe > 0 && ubShrinkable(meta, in.Ub > 0, res.Ub, placementPinned, kvOffGpu) {
+		alt := in
+		alt.Ub = moeFallbackUb
+		if ares, aerr := estimatePlan(s, meta, alt); aerr == nil && keepsExpertsHomePlan(s, res.Ctx, res.Ngl, ares.Ctx, ares.Ngl, ares.NCpuMoe) {
+			ares.DraftDropped = res.DraftDropped
+			ares.UbShrunk = true
+			res = ares
+		}
+	}
+	return res, nil
 }
 
 func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, error) {
@@ -323,6 +342,7 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 		Ctx:          ctx,
 		Ngl:          ngl,
 		NCpuMoe:      ncpuMoe,
+		Ub:           computeUb,
 		EstVramGB:    plan.EstVramGB,
 		EstRamGB:     plan.EstRamGB,
 		TargetVramGB: target,

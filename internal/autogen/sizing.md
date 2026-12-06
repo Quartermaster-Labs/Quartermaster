@@ -173,6 +173,15 @@ Bench-validated, not folklore (Qwen3.5-35B-A3B IQ4_XS, 8 GB/32 GB rig):
   2026-12-05, every expert on the GPU): **ub 2048 is +3-4% prefill over 1024, decode flat**,
   for a bigger compute buffer. Recorded only; the default did not move, because on a card
   where the MoE only just fits that buffer is what spills an expert layer.
+- **But 1024 never costs an expert layer** (`moeub.go`). When the auto-ub plan puts
+  experts on the CPU, the sizer re-prices compute buffer, MTP graph and DFlash draft context
+  at **ub 512** and keeps that plan if every expert comes home (`keepsExpertsHomePlan`, the
+  drafter rule's test, which runs first). Same model, 10 slots x 10k, q8 KV, `-b 2048`, all
+  experts on the GPU (2026-12-06): ub 1024 = 88.5 solo / 177.4 x4 / 182.6 x10 t/s decode,
+  3841 t/s for 10x8k prompts; ub 512 = 86.1 / 170.7 / 175.2, 3087. So 512 costs ~4% decode
+  and ~20% batched prefill, against ~32% decode and ~65% prefill for spilled experts. A
+  pinned ub (model, variant, custom args) or pinned placement is left alone. The emitted
+  entry carries `# ub 512: the auto ub pushed expert layers to the CPU`.
 - **`-b` is decoupled from `-ub`, fixed at 2048** (clamped `>=ub`, `<=ctx`). A logical
   batch above the physical one pipelines more micro-batches per `decode()`, overlapping
   CPU expert-fetch with GPU compute: **+20–38% prefill, plateau at 2048, zero extra VRAM**

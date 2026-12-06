@@ -48,12 +48,13 @@ func withoutDraft(spec string) string {
 	return strings.Join(keep, "+")
 }
 
-// keepsDrafterlessPlan decides whether the drafter-less re-size is the better
+// keepsExpertsHomePlan decides whether a re-size that frees VRAM for the
+// experts (the drafter-less one here, the smaller -ub in moeub.go) is the better
 // plan: every expert on the GPU, no fewer layers there than before, and a
 // window no smaller than the sizer's own floor. Dropping the drafter can move
 // an MoE into sizeProfile's "weights fit" branch, which fills only what is
 // left and can land on a tiny window; trading the window away for the experts
 // is not what this rule is for.
-func keepsDrafterlessPlan(s Settings, baseCtx, baseNgl, altCtx, altNgl, altNcpuMoe int) bool {
+func keepsExpertsHomePlan(s Settings, baseCtx, baseNgl, altCtx, altNgl, altNcpuMoe int) bool {
 	return altNcpuMoe == 0 && altNgl >= baseNgl && altCtx >= min(baseCtx, s.DenseMinCtx)
 }
