@@ -277,21 +277,24 @@ export function nextSort(cur: SortKey, dir: SortDir, clicked: SortKey): { key: S
 
 export interface SortOpts {
   favorites?: Set<string>;
-  selected?: (row: ModelRow) => QuantEntry;
 }
 
 // sortRows orders by the requested column, floating favorites to the very top
 // and loaded models just under them: both are what the operator came to the page
 // for, and burying either under an alphabetical sort is the thing the card grid
 // got right. "none" keeps the catalog's own order under the same two pins.
+//
+// A row sorts on its DEFAULT quant (pickQuant), never on the pill the user has
+// clicked. Sorting on the clicked pill made a row jump past its neighbour mid-click
+// whenever its quants straddled that neighbour's value (Qwen4 IQ3_XXS vs UD-IQ4_XS
+// either side of Qwen3.8-27B by size), so the pill moved out from under the cursor.
 export function sortRows(rows: ModelRow[], key: SortKey, dir: SortDir, opts: SortOpts = {}): ModelRow[] {
-  const pick = opts.selected ?? pickQuant;
   const fav = (r: ModelRow): boolean => opts.favorites?.has(r.key) ?? false;
-  const num = (r: ModelRow, f: (m: Model) => number | undefined): number => f(pick(r).base) ?? -1;
+  const num = (r: ModelRow, f: (m: Model) => number | undefined): number => f(pickQuant(r).base) ?? -1;
   const cmp = (a: ModelRow, b: ModelRow): number => {
     switch (key) {
       case "quant":
-        return pick(a).quant.localeCompare(pick(b).quant);
+        return pickQuant(a).quant.localeCompare(pickQuant(b).quant);
       case "size":
         return num(a, (m) => m.sizeGB) - num(b, (m) => m.sizeGB);
       case "vram":

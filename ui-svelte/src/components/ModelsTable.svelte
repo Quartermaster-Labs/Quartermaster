@@ -97,7 +97,6 @@
   let rows = $derived(
     sortRows(filterRows(buildRows(models), { search, state: stateFilter, showUnlisted }), sortKey, sortDir, {
       favorites: favSet,
-      selected: selectedQuant,
     }),
   );
   // Finetunes of one base model are clustered under a heading, but stay their own
