@@ -334,9 +334,10 @@ type StrataConfig struct {
 	// POST /slots/0?action=save|restore, and the server's slot cache treats the
 	// model as a participant. Empty leaves the run config's own value alone.
 	SlotSavePath string `yaml:"slotSavePath"`
-	// Parallel is the run config's own batch slot count ("parallel", or --batch /
-	// --slots in its args), echoed so the server knows the engine serves several
-	// requests at once. 0 or 1 is one at a time. Informational: QM never sets it.
+	// Parallel is the engine's batch slot count: the editor's (Override.Parallel)
+	// or else the run config's own ("parallel", or --batch / --slots in its args).
+	// The spawn writes it as the derived run config's "parallel" and strips the
+	// args' own, so this is the one source. 0 or 1 is one at a time.
 	Parallel int `yaml:"parallel"`
 }
 

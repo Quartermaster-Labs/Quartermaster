@@ -113,6 +113,12 @@ type variantDTO struct {
 	DefaultSampler  string  `json:"defaultSampler"`
 	DefaultWidth    int     `json:"defaultWidth"`
 	DefaultHeight   int     `json:"defaultHeight"`
+	// Strata knobs (a Strata model's variant); empty/0 => inherit the model's.
+	StrataKv         string  `json:"strataKv,omitempty"`
+	StrataMtp        string  `json:"strataMtp,omitempty"`
+	StrataSpec       int     `json:"strataSpec,omitempty"`
+	StrataPrefill    string  `json:"strataPrefill,omitempty"`
+	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
 }
 
 // overrideDTO is the curated JSON shape of a per-model override (the cogwheel
@@ -374,6 +380,12 @@ type strataInfoDTO struct {
 	// choice of reader, which QM leaves alone).
 	Mmproj    string `json:"mmproj"`
 	OwnVision bool   `json:"ownVision"`
+	// Parallel is the run config's own batch slot count (what Auto launches
+	// with, 0 = one at a time), MaxParallel the most the engine takes. Backend is
+	// the registry row whose install serves the run config.
+	Parallel    int    `json:"parallel"`
+	MaxParallel int    `json:"maxParallel"`
+	Backend     string `json:"backend"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {
@@ -401,6 +413,8 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		OffloadToCpu: v.OffloadToCpu, TeOnCpu: v.TeOnCpu, VaeOnCpu: v.VaeOnCpu, VaeTiling: v.VaeTiling, TemporalTiling: v.TemporalTiling, StreamLayers: v.StreamLayers, DiffusionFa: v.DiffusionFa, RefEdit: v.RefEdit,
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
 		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
+		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
+		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB,
 	}
 }
 
@@ -521,6 +535,8 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		OffloadToCpu: v.OffloadToCpu, TeOnCpu: v.TeOnCpu, VaeOnCpu: v.VaeOnCpu, VaeTiling: v.VaeTiling, TemporalTiling: v.TemporalTiling, StreamLayers: v.StreamLayers, DiffusionFa: v.DiffusionFa, RefEdit: v.RefEdit,
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
 		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
+		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
+		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB,
 	}
 }
 

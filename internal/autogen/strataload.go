@@ -74,6 +74,10 @@ type StrataLoad struct {
 	MTP        bool   `json:"mtp,omitempty"`
 	Prefill    int    `json:"prefill,omitempty"`
 	ReserveMiB int    `json:"reserveMiB"`
+	// Batch is the engine's --batch slot count, 0 for one at a time. A batched
+	// load's slot sessions sit between the budget and the cache, so it is kept
+	// out of the fit (strataFitLoads).
+	Batch int `json:"batch,omitempty"`
 	// FreeAtSpawnMiB is QM's free-VRAM reading when it spawned the engine, 0
 	// when it had none (then the load fits only the scratch and the slot size).
 	FreeAtSpawnMiB float64 `json:"freeAtSpawnMiB,omitempty"`
@@ -137,6 +141,11 @@ func ParseStrataLoadLog(text string) (StrataLoad, bool) {
 	l.MTP = strataMtpFlagRe.MatchString(argv)
 	l.Prefill = strataPrefillTokens(strataLineFlag(argv, "--prefill"))
 	l.ReserveMiB, _ = strconv.Atoi(strataLineFlag(argv, "--vram-reserve-mib"))
+	for _, f := range []string{"--batch", "--slots"} {
+		if n, err := strconv.Atoi(strataLineFlag(argv, f)); err == nil && n > 1 {
+			l.Batch = n
+		}
+	}
 	// The exe sits in a folder named for its version; the session line, when it
 	// has come, says so outright.
 	if exe, _, _ := strings.Cut(argv, " --"); exe != "" {
@@ -215,7 +224,7 @@ func StrataLoadsFor(generatePath string, m StrataModel) []StrataLoad {
 
 // strataLoadBlock is the block a load launched with, as StrataEstimate takes it.
 func strataLoadBlock(l StrataLoad) config.StrataConfig {
-	sc := config.StrataConfig{MaxContext: l.Ctx, Kv: l.Kv}
+	sc := config.StrataConfig{MaxContext: l.Ctx, Kv: l.Kv, Parallel: l.Batch}
 	if l.Prefill > 0 {
 		sc.Prefill = strconv.Itoa(l.Prefill)
 	}
@@ -257,7 +266,7 @@ func strataLoadBudgetGB(l StrataLoad) float64 {
 // replaces the older in the store rather than weighting the fit twice.
 func strataSameShape(a, b StrataLoad) bool {
 	return a.Engine == b.Engine && a.SizeBytes == b.SizeBytes && a.Ctx == b.Ctx &&
-		a.Kv == b.Kv && a.MTP == b.MTP && a.Prefill == b.Prefill
+		a.Kv == b.Kv && a.MTP == b.MTP && a.Prefill == b.Prefill && a.Batch == b.Batch
 }
 
 // RecordStrataLoad files a load for m (whose Loads are ignored: the store is
@@ -300,7 +309,9 @@ func RecordStrataLoad(generatePath string, m StrataModel, l StrataLoad) (StrataL
 }
 
 // strataFitLoads is the loads a fit may use: those of the engine version the
-// newest load ran (an engine update re-prices its buffers), from this pack.
+// newest load ran (an engine update re-prices its buffers), from this pack, run
+// one request at a time. A batched load's slot sessions would read as scratch;
+// the estimate charges them from the solo KV model instead.
 func strataFitLoads(m StrataModel) []StrataLoad {
 	if len(m.Loads) == 0 {
 		return nil
@@ -313,7 +324,7 @@ func strataFitLoads(m StrataModel) []StrataLoad {
 	}
 	var out []StrataLoad
 	for _, l := range m.Loads {
-		if l.Engine != newest.Engine || l.Slots <= 0 || l.CacheMiB <= 0 || l.Ctx <= 0 {
+		if l.Engine != newest.Engine || l.Slots <= 0 || l.CacheMiB <= 0 || l.Ctx <= 0 || l.Batch > 1 {
 			continue
 		}
 		if m.SizeBytes > 0 && l.SizeBytes > 0 && l.SizeBytes != m.SizeBytes {
@@ -384,7 +395,10 @@ func fitStrataProfile(m StrataModel, base strataProfile, seeded bool, loads []St
 					p.mtpShare = 1 / float64(km.GlobalLayers)
 				}
 			}
-			if !seeded && meta.ContextLength > 0 {
+			// The gguf's window wins over a seed's: a seed records what was
+			// measured, which is not the model's limit (Qwen4 was seeded at the
+			// 256K it was benched at; its gguf says 1M).
+			if meta.ContextLength > 0 {
 				p.trainedCtx = int(meta.ContextLength)
 			}
 			if meta.ExpertCount > 0 && meta.BlockCount > 0 {

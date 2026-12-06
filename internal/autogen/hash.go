@@ -414,7 +414,10 @@ const hashCacheSuffix = ".modelhash"
 // and reasoningEffort.
 // v147: a Strata run config with batch slots ("parallel" > 1) emits
 // strata.parallel and no strata.slotSavePath.
-const genVersion = "v147"
+// v150: a Strata override's parallel sets the batch slots, and a Strata model
+// emits its named variants as "<id>-<variant>" (numbered past v149 so the merge
+// with the parallel-slots / vramguard / moe-ub line keeps a fresh number).
+const genVersion = "v150"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
