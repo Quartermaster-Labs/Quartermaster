@@ -73,6 +73,35 @@ func TestBuildCmdLines_samplerBaseline(t *testing.T) {
 	}
 }
 
+// Qwen4 gets the full thinking-mode set from its card (thinking is its default
+// mode): temp 1.0, top-p 0.95, top-k 20, min-p 0, and no presence penalty
+// (0 in thinking mode, llama's default). An override still wins per field.
+func TestBuildCmdLines_samplerQwen4(t *testing.T) {
+	s := Settings{}
+
+	for _, arch := range []string{"qwen4", "qwen4exp"} {
+		got := joinCmdMeta(s, Metadata{Architecture: arch}, &Override{})
+		for _, want := range []string{"--temp 1 ", "--top-k 20", "--top-p 0.95", "--min-p 0"} {
+			if !strings.Contains(got+" ", want) {
+				t.Fatalf("%s should get %q from the card: %s", arch, want, got)
+			}
+		}
+		if strings.Contains(got, "--presence-penalty") {
+			t.Fatalf("%s thinking mode has no presence penalty: %s", arch, got)
+		}
+	}
+
+	got := joinCmdMeta(s, Metadata{Architecture: "qwen4exp"}, &Override{Temp: f64ptr(0.7), TopP: f64ptr(0.8), PresencePenalty: f64ptr(1.5)})
+	for _, want := range []string{"--temp 0.7", "--top-p 0.8", "--presence-penalty 1.5", "--top-k 20", "--min-p 0"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("override should win per field over the Qwen4 baseline, missing %q: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "--temp 1 ") || strings.Contains(got, "--top-p 0.95") {
+		t.Fatalf("the baseline must not double-emit beside an override: %s", got)
+	}
+}
+
 // Muse Glimmer pins top-k 64 (wider than llama's 40) but documents no min-p, so
 // the baseline must emit the one and leave the other to llama rather than
 // inventing a pairing. Prefix-matched, like the Qwen family.

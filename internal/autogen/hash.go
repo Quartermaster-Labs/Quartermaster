@@ -428,7 +428,9 @@ const hashCacheSuffix = ".modelhash"
 // streaming), and a streamed model's estRamGB carries its pinned K/V.
 // v154: ngramIo "ram" charges the whole table to estRamGB (llama and Strata), and
 // on a Strata model it sets --ple-io ram / direct (strata.pleIo).
-const genVersion = "v154"
+// v155: Qwen4 (arch "qwen4*") gets its card's thinking-mode sampler defaults
+// as the arch baseline: --temp 1 --top-k 20 --top-p 0.95 --min-p 0.
+const genVersion = "v155"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

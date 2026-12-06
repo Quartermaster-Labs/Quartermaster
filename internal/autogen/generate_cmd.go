@@ -111,8 +111,20 @@ func loadMode(mmap, mlock, dio bool) string {
 // Muse Glimmer is the only other family found to pin a top-k. It asks for 64 —
 // wider than llama's 40, and constant across all four reasoning-strength levels —
 // but says nothing about min-p, so min-p stays nil rather than being invented.
-// That asymmetry is exactly why this returns two independent pointers instead of
-// a struct that would tempt a caller to fill both.
+// That asymmetry is why every field of samplerBaseline is its own pointer: a
+// family fills only what its card states.
+//
+// Qwen4 (arch "qwen4*", e.g. qwen4exp for Qwen4-35B-A3B) is the one family that
+// also gets temperature and top-p. Its card and generation_config.json give
+// do_sample with temperature 1.0 / top_p 0.95 / top_k 20 / min_p 0 for thinking
+// mode, and thinking (reasoning_effort "high") is the model's default mode, so a
+// request that names no temperature IS a thinking request unless it turns
+// thinking off. llama's own 0.8 matches neither of Qwen4's modes, and many
+// agent clients do omit temperature. The non-thinking set (0.7 / 0.8 / 20 with
+// presence_penalty 1.5) cannot be a launch default because one process serves
+// both modes; a client that turns thinking off should send those itself.
+// presence_penalty is 0 in thinking mode, which is llama's default, so it is
+// not emitted.
 //
 // A survey of ~19 current local models (Llama 3.x/4, Mistral, Magistral, Gemma 3,
 // Phi-4, DeepSeek R1/V3.1, GLM-4.6, gpt-oss, Kimi-K2, Nemotron Nano) turned up no
@@ -120,28 +132,39 @@ func loadMode(mmap, mlock, dio bool) string {
 // temperature and top-p, which clients send anyway. Absence here is a finding,
 // not a gap — for those models llama's own defaults are the documented state of
 // the art, so do not add speculative entries.
-func defaultSamplerFor(meta Metadata) (topK *int, minP *float64) {
+func defaultSamplerFor(meta Metadata) samplerBaseline {
 	arch := strings.ToLower(meta.Architecture)
 	switch {
+	case strings.HasPrefix(arch, "qwen4"):
+		k, temp, topP, minP := 20, 1.0, 0.95, 0.0
+		return samplerBaseline{TopK: &k, Temp: &temp, TopP: &topP, MinP: &minP}
 	case strings.HasPrefix(arch, "qwen3"):
 		k, p := 20, 0.0
-		return &k, &p
+		return samplerBaseline{TopK: &k, MinP: &p}
 	// Prefix, not equality, to match the convention llama.cpp uses for family
 	// members (qwen3 -> qwen3moe / qwen35moe): a future muse-glimmer MoE or minor
 	// would land on "muse-glimmer*" and should inherit the same top-k.
 	case strings.HasPrefix(arch, "muse-glimmer"):
 		k := 64
-		return &k, nil
+		return samplerBaseline{TopK: &k}
 	}
-	return nil, nil
+	return samplerBaseline{}
+}
+
+// samplerBaseline is an arch's server-side sampler default. A nil field emits
+// nothing and leaves llama-server's own default.
+type samplerBaseline struct {
+	TopK             *int
+	Temp, TopP, MinP *float64
 }
 
 // samplerLines renders the sampler-default flags for a resolved override, layered
 // over the arch baseline. An override value always wins, including an explicit 0
 // (hence the pointers — 0 is a real, non-default value for each of these).
 func samplerLines(meta Metadata, ov *Override) []string {
-	topK, minP := defaultSamplerFor(meta)
-	var temp, topP, presence *float64
+	base := defaultSamplerFor(meta)
+	topK, minP, temp, topP := base.TopK, base.MinP, base.Temp, base.TopP
+	var presence *float64
 	if ov != nil {
 		if ov.TopK != nil {
 			topK = ov.TopK
@@ -149,7 +172,13 @@ func samplerLines(meta Metadata, ov *Override) []string {
 		if ov.MinP != nil {
 			minP = ov.MinP
 		}
-		temp, topP, presence = ov.Temp, ov.TopP, ov.PresencePenalty
+		if ov.Temp != nil {
+			temp = ov.Temp
+		}
+		if ov.TopP != nil {
+			topP = ov.TopP
+		}
+		presence = ov.PresencePenalty
 	}
 	var out []string
 	if temp != nil {

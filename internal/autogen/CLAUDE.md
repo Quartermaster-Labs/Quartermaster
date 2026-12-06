@@ -590,10 +590,14 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
 
 ### Sampler defaults
 
-- **Only `--top-k` and `--min-p` get an arch baseline** (`defaultSamplerFor`,
+- **Mostly only `--top-k` and `--min-p` get an arch baseline** (`defaultSamplerFor`,
   `generate_cmd.go`): Qwen3-family models (`qwen3*`, all 3.x minors) emit `--top-k 20 --min-p 0`,
   `muse-glimmer*` emits `--top-k 64` and NO min-p (its card pins one and not the other),
-  everything else emits nothing. The asymmetry is the point — neither knob has an OpenAI-API field, so a client
+  everything else emits nothing. **Qwen4 (`qwen4*`) is the exception**: it gets the card's whole
+  thinking-mode set, `--temp 1 --top-k 20 --top-p 0.95 --min-p 0` (also its
+  generation_config.json), because thinking is Qwen4's default mode, so a request naming no
+  temperature is a thinking request, and llama's 0.8 matches neither mode. Its non-thinking set
+  (0.7 / 0.8 / 20, presence 1.5) stays the client's job. An override wins per field. The asymmetry is the point — neither knob has an OpenAI-API field, so a client
   physically cannot set them and llama-server's defaults (top-k 40, min-p 0.05) are what every
   request got, for every model, regardless of what the model card says. Temperature/top-p/
   presence-penalty are sent by nearly every client, so a launch flag would be overwritten on
