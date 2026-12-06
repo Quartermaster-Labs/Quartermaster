@@ -1915,6 +1915,11 @@
           {#if estimate.ramExceeded}
             <p class="mt-1 font-mono text-[0.65rem] text-error">⚠ Estimated RAM exceeds the configured ceiling.</p>
           {/if}
+          {#if estimate.overCardGB}
+            <p class="mt-1 font-mono text-[0.65rem] text-warning">
+              ⚠ About {estimate.overCardGB.toFixed(1)} GB more than the card has room for ({(estimate.cardRoomGB ?? 0).toFixed(1)} GB with the desktop's share taken off). Nothing in this plan can give way, so Windows pages the rest into system memory at load and decode slows. Lower the context{estSlots > 1 ? " or the parallel slots" : ""}, or leave the placement to QM.
+            </p>
+          {/if}
           {#if estimate.heldBackGB}
             <p class="mt-1 font-mono text-[0.65rem] text-warning">
               ⚠ Next launch holds back {estimate.heldBackGB.toFixed(1)} GB: this model's last load spilled into system RAM, so it is placed against {estimate.targetVramGB.toFixed(1)} GB{estimate.plannedVramGB ? ` instead of ${estimate.plannedVramGB.toFixed(1)} GB` : ""}{estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx ? ` and gets ${fmtCtx(estimate.ctx)} instead of ${fmtCtx(estimate.plannedCtx)}` : ""}. Clears once that much more VRAM is free, or on a restart.
@@ -3244,7 +3249,7 @@
           <label class="flex flex-col gap-1 text-sm">
             <span class="text-txtsecondary flex items-center gap-1">
               Parallel slots
-              {@render hint("--parallel. Concurrent conversation slots, each holding its own chat. Empty = 1, max 8. The context above is the window ONE conversation gets: N slots reserve N x that KV, so raising this shrinks the auto-sized context rather than over-committing VRAM.")}
+              {@render hint("--parallel. Concurrent conversation slots, each holding its own chat. Empty = 1, max 8. The context above is the window ONE conversation gets: N slots reserve N x that KV. On an auto-sized context, raising this shrinks the window. A pinned context stays as set, so N x it plus a pinned placement can run past the card (the estimate warns).")}
               {@render knobBadge("parallel")}
             </span>
             <input type="number" min="0" max="8" step="1" bind:value={parallel} disabled={knobOwned("parallel")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="1" />

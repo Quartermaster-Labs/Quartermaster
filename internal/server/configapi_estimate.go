@@ -470,7 +470,63 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		shared.SendResponse(w, r, http.StatusInternalServerError, "estimate failed: "+err.Error())
 		return
 	}
+	out.OverCardGB, out.CardRoomGB = s.overCard(realID, out.EstimateResult)
 	writeJSON(w, out)
+}
+
+// overCardSlackGB is how far a plan may run past the card before the editor
+// says so: the credited estimate lands within a few hundred MB of a measured
+// load, and a warning that fires on a config that runs fine is ignored.
+const overCardSlackGB = 0.25
+
+// overCard reports how far est runs past the card itself: its total VRAM less
+// the idle desktop floor (systemVramMB), against the estimate with its safety
+// headroom and the model's measured credit taken off, i.e. what the load is
+// expected to really hold. A plan the sizer placed never gets there (it sizes
+// to a budget below the card); one whose window AND placement are pinned does,
+// because nothing in it can give, and Windows pages the rest into system memory
+// at load. That is how --parallel 2 at a pinned 128k on a pinned --n-cpu-moe 0
+// spilled 3 GB and cost 22% of decode with no word from the editor. The
+// targetVramGB budget is the wrong bar: the healthy 1 x 128k of the same model
+// is over it by 1.6 GB.
+//
+// The credit is the model's stored one whatever its key, since a preview is by
+// definition not the config it was measured under; the error it corrects is a
+// property of the model's estimate more than of one tuning. Zero, zero when
+// there is no idle floor yet or the plan is Strata (its cache fills the budget).
+func (s *Server) overCard(model string, est autogen.EstimateResult) (overGB, roomGB float64) {
+	if s.perf == nil || est.Strata || est.EstVramGB <= 0 {
+		return 0, 0
+	}
+	floorMB := s.systemVramMB.Load()
+	if floorMB <= 0 {
+		return 0, 0
+	}
+	_, gpus := s.perf.Current()
+	st, ok := pooledGPUStat(gpus, s.offloadSettingsVal().MultiGpuEnabled(), s.offloadSettingsVal().DevicePolicy())
+	if !ok {
+		return 0, 0
+	}
+	credit := est.CreditGB
+	if credit <= 0 && s.autogen != nil {
+		if m, _ := autogen.LoadVramCredits(s.autogen.GeneratePath); m != nil {
+			credit = m[model].GB
+		}
+	}
+	return overCardGB(est.EstVramGB, est.OverheadGB, credit, int64(st.MemTotalMB), floorMB)
+}
+
+// overCardGB is overCard's arithmetic: the expected footprint (estimate less
+// headroom and credit) against the card's total less its idle floor.
+func overCardGB(estGB, headroomGB, creditGB float64, totalMB, floorMB int64) (overGB, roomGB float64) {
+	if totalMB <= floorMB || floorMB <= 0 {
+		return 0, 0
+	}
+	roomGB = float64(totalMB-floorMB) / 1024
+	if over := estGB - headroomGB - creditGB - roomGB; over >= overCardSlackGB {
+		return over, roomGB
+	}
+	return 0, roomGB
 }
 
 // modelEstimateResponse is the estimate plus, when the demotion penalty caps
@@ -484,6 +540,10 @@ type modelEstimateResponse struct {
 	// baked with, before the cap.
 	PlannedCtx    int     `json:"plannedCtx,omitempty"`
 	PlannedVramGB float64 `json:"plannedVramGB,omitempty"`
+	// OverCardGB is how far the plan runs past the card itself (overCard), 0
+	// when it fits; CardRoomGB is that room: total VRAM less the idle floor.
+	OverCardGB float64 `json:"overCardGB,omitempty"`
+	CardRoomGB float64 `json:"cardRoomGB,omitempty"`
 }
 
 // --- Global settings editor (dashboard GPU-memory card) ---

@@ -51,6 +51,10 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 	inkling := autogen.Metadata{BlockCount: 24, TokenEmbdGB: 469 / gib}
 	gsq := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 388 / gib}
 	swift := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 644 / gib}
+	// Qwen4-35B-A3B, -ub 2048, 2026-12-06. ctx is the PER-SLOT window: the 2 x
+	// 128k load spilled 3 GB (decode -22%), and charging its masks at the 256k
+	// total excused 4.5 GB as pinned, so it read as resident as planned.
+	qwen4 := autogen.Metadata{BlockCount: 40, TokenEmbdGB: 384 / gib}
 	cases := []struct {
 		name     string
 		meta     autogen.Metadata
@@ -69,6 +73,9 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 		{"gsq 108k", gsq, 110592, 512, 18.1, 18024, 992, false},
 		{"gsq 104k", gsq, 106496, 512, 18.0, 17392, 980, false},
 		{"gsq 92k", gsq, 94208, 512, 17.5, 17246, 810, false},
+		{"qwen4 2x128k: real spill", qwen4, 131072, 2048, 23.9, 20625, 3090, true},
+		{"qwen4 1x128k", qwen4, 131072, 2048, 22.6, 21445, 368, false},
+		{"qwen4 1x128k est 22.1", qwen4, 131072, 2048, 22.1, 21741, 399, false},
 	}
 	for _, c := range cases {
 		host := autogen.PinnedHostGB(c.meta, c.ctx, c.ub, 99)
@@ -210,4 +217,20 @@ func TestDemotion_CalibrateAttachesToThePlan(t *testing.T) {
 	}
 	var nilD *demotionTracker
 	nilD.calibrate("m", "k", 1, 0.5)
+}
+
+// The editor warns when a plan runs past the card itself, measured on the
+// Qwen4-35B-A3B that spilled 3 GB at a pinned 2 x 128k: 24516 MB card, 2307 MB
+// idle floor, 0.5 GB headroom, 0.75 GB credit. The healthy 1 x 128k stays quiet
+// although it is 1.6 GB over its 21 GB targetVramGB.
+func TestOverCardGB(t *testing.T) {
+	if over, room := overCardGB(22.6, 0.5, 0.75, 24516, 2307); over != 0 || room < 21.6 || room > 21.7 {
+		t.Errorf("1 x 128k: over %.2f room %.2f, want 0 over ~21.7", over, room)
+	}
+	if over, _ := overCardGB(24.12, 0.5, 0.75, 24516, 2307); over < 1 || over > 1.3 {
+		t.Errorf("2 x 128k: over %.2f, want ~1.2", over)
+	}
+	if over, room := overCardGB(30, 0.5, 0, 24516, 0); over != 0 || room != 0 {
+		t.Errorf("no idle floor yet: over %.2f room %.2f, want 0 0", over, room)
+	}
 }

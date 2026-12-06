@@ -158,11 +158,21 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 		logf(fmt.Sprintf("dynoffload: budget %.1fGB (targetVramGB, free=%.1fGB)", budgetGB, freeGB))
 	}
 
+	// -c is the TOTAL window, split evenly across --parallel slots, each its own
+	// KV stream. Size it per slot as generate and the editor do (in.Parallel
+	// multiplies the KV, checkpoint and draft slopes back out). Estimating the
+	// total as one window clamped it to the trained length, so 2 x 256k on a
+	// 256k model was charged half its KV, and it priced the attention masks
+	// (PinnedHostGB) at the total, which hid a 2 x 128k spill from the demotion
+	// check. Capped like EffectiveParallel, so the slope multiplier and the
+	// split agree and the KV total stays the whole -c.
+	slots := min(argSlots(args), MaxParallelSlots)
 	in := EstimateInput{
-		Ctx:     atoiFlag(args, "-c", "--ctx-size"),
-		KvK:     flagStr(args, "-ctk", "--cache-type-k"),
-		KvV:     flagStr(args, "-ctv", "--cache-type-v"),
-		KvInRam: hasFlag(args, "--no-kv-offload"),
+		Ctx:      atoiFlag(args, "-c", "--ctx-size") / slots,
+		Parallel: slots,
+		KvK:      flagStr(args, "-ctk", "--cache-type-k"),
+		KvV:      flagStr(args, "-ctv", "--cache-type-v"),
+		KvInRam:  hasFlag(args, "--no-kv-offload"),
 		// Draft cache type. An argv without -ctkd really does run the draft
 		// context on f16 (llama's own default is independent of -ctk), so pin f16
 		// rather than letting the sizer assume the emitter's matched default.
@@ -261,20 +271,20 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 	// for the next spawn, when the desktop may have handed the VRAM back.
 	if res.Ngl < bakedNgl || res.NCpuMoe > bakedNcpu {
 		if _, ctxIdx := argVal(args, "-c", "--ctx-size"); ctxIdx >= 0 {
-			if ctx, trimmed, ok := trimCtxForPlacement(s, meta, in, argSlots(args), bakedNgl, bakedNcpu); ok {
+			if ctx, trimmed, ok := trimCtxForPlacement(s, meta, in, bakedNgl, bakedNcpu); ok {
 				if logf != nil {
 					if trimmed.Ngl >= bakedNgl && trimmed.NCpuMoe <= bakedNcpu {
 						logf(fmt.Sprintf("dynoffload: free=%.1fGB -> -c %d->%d instead of -ngl %d->%d (est %.1fGB)",
-							freeGB, in.Ctx, ctx, bakedNgl, res.Ngl, trimmed.EstVramGB))
+							freeGB, in.Ctx*slots, ctx*slots, bakedNgl, res.Ngl, trimmed.EstVramGB))
 					} else {
 						// Auto window at the sizer's minimum and STILL short: the
 						// placement rewrite below spills from this window, not the
 						// baked one.
 						logf(fmt.Sprintf("dynoffload: free=%.1fGB -> auto -c %d->%d (sizer minimum), still short of the baked placement",
-							freeGB, in.Ctx, ctx))
+							freeGB, in.Ctx*slots, ctx*slots))
 					}
 				}
-				args = rewriteCtx(args, ctxIdx, ctx)
+				args = rewriteCtx(args, ctxIdx, ctx*slots)
 				in.Ctx, res = ctx, trimmed
 			}
 		}
@@ -335,15 +345,16 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 // that number, and context is the cheaper currency. A chosen window is not.
 func pinnedPlan(s Settings, meta Metadata, in EstimateInput, res EstimateResult, args []string, freeGB float64, bakedNgl, bakedNcpu int, logf func(string)) ([]string, PlacedEstimate, error) {
 	short := res.Ngl < bakedNgl || res.NCpuMoe > bakedNcpu
+	slots := max(in.Parallel, 1)
 	if short && s.CtxAuto {
 		if _, ctxIdx := argVal(args, "-c", "--ctx-size"); ctxIdx >= 0 {
-			if ctx, trimmed, ok := trimCtxForPlacement(s, meta, in, argSlots(args), bakedNgl, bakedNcpu); ok &&
+			if ctx, trimmed, ok := trimCtxForPlacement(s, meta, in, bakedNgl, bakedNcpu); ok &&
 				trimmed.Ngl >= bakedNgl && trimmed.NCpuMoe <= bakedNcpu {
 				if logf != nil {
 					logf(fmt.Sprintf("dynoffload: free=%.1fGB -> auto -c %d->%d to keep the pinned placement (est %.1fGB)",
-						freeGB, in.Ctx, ctx, trimmed.EstVramGB))
+						freeGB, in.Ctx*slots, ctx*slots, trimmed.EstVramGB))
 				}
-				args = rewriteCtx(args, ctxIdx, ctx)
+				args = rewriteCtx(args, ctxIdx, ctx*slots)
 				in.Ctx, res, short = ctx, trimmed, false
 			}
 		}
@@ -538,12 +549,12 @@ const ctxTrimFloorFrac = 0.6
 
 // trimCtxForPlacement looks for the largest context <= the baked one that keeps
 // the BAKED placement under the live budget, stepping down one 4096-token block
-// per slot at a time. Returns the trimmed TOTAL -c value and its estimate.
+// at a time. Returns the trimmed window and its estimate.
 //
-// -c is total context (per-slot x --parallel, split evenly across the slots), so
-// the step is scaled by the slot count: anything else would leave slots
-// holding a non-multiple of the 4096 block the sizer rounds to, and the next
-// probe would re-round to the same place and loop without progress.
+// in.Ctx is the PER-SLOT window (in.Parallel multiplies it): the caller turns a
+// trimmed window back into -c with x slots, so every slot keeps a whole number
+// of the 4096 blocks the sizer rounds to, and the next probe cannot re-round to
+// the same place and loop without progress.
 //
 // s.CtxAuto (the sizer picked this window, nobody asked for it) lowers the floor
 // to the sizer's own minimum, and when even that cannot keep the baked placement
@@ -552,21 +563,18 @@ const ctxTrimFloorFrac = 0.6
 // the generate-time budget, and when that budget was wrong (a pinned
 // targetVramGB above what the desktop leaves free) the 60% floor turned a 262k
 // guess into 20 dense layers spilled to CPU while keeping the whole 262k.
-func trimCtxForPlacement(s Settings, meta Metadata, in EstimateInput, slots, bakedNgl, bakedNcpu int) (int, EstimateResult, bool) {
+func trimCtxForPlacement(s Settings, meta Metadata, in EstimateInput, bakedNgl, bakedNcpu int) (int, EstimateResult, bool) {
 	if in.Ctx <= 0 {
 		return 0, EstimateResult{}, false
 	}
-	if slots < 1 {
-		slots = 1
-	}
-	step := 4096 * slots
+	const step = 4096
 	floor := int(float64(in.Ctx) * ctxTrimFloorFrac)
 	if s.CtxAuto {
 		minCtx := s.DenseMinCtx
 		if minCtx <= 0 {
 			minCtx = 32768
 		}
-		floor = min(floor, minCtx*slots)
+		floor = min(floor, minCtx)
 	}
 	probe := in
 	lastCtx, last := 0, EstimateResult{}
@@ -615,7 +623,7 @@ func EstimateUnderLiveCap(s Settings, meta Metadata, in EstimateInput, capGB flo
 		return baked, baked, false, err
 	}
 	if res.Ngl < baked.Ngl || res.NCpuMoe > baked.NCpuMoe {
-		if _, trimmed, ok := trimCtxForPlacement(s, meta, live, 1, baked.Ngl, baked.NCpuMoe); ok {
+		if _, trimmed, ok := trimCtxForPlacement(s, meta, live, baked.Ngl, baked.NCpuMoe); ok {
 			res = trimmed
 		}
 	}

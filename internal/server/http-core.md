@@ -252,7 +252,7 @@ Five pieces, the first four surfaced through `/api/performance`:
   `min(estimate - dedicated, shared - estRam - pinned)`: the shortfall alone over-reports when the
   estimate is high (mmproj priced at max image size), shared alone over-reports the host memory
   llama.cpp pins on every placement (`autogen.PinnedHostGB`: token_embd, the host-side attention
-  masks at ctx x ub, a ~128 MB remainder; 1 to 2 GB, computed per load from the gguf and the argv,
+  masks at the per-slot ctx x ub, a ~128 MB remainder; 1 to 2 GB, computed per load from the gguf and the argv,
   not a per-machine constant), and a PARTIAL placement's CPU layers are pinned host buffers too, so
   the plan's own `EstRamGB` is netted out of shared. Before the pinned share was netted out, five of
   six flags between 2026-11-23 and 11-28 were healthy whole-model loads. Without that every partial load read as demoted and

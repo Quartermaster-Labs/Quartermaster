@@ -985,6 +985,12 @@ export interface PlanEstimate {
   heldBackGB?: number;
   plannedCtx?: number;
   plannedVramGB?: number;
+  /** How far the plan runs past the card itself (total VRAM less the idle
+   * desktop floor, cardRoomGB), counting the estimate less its headroom and
+   * the model's measured credit. Only a pinned window on a pinned placement
+   * gets there; Windows pages the excess into system memory at load. */
+  overCardGB?: number;
+  cardRoomGB?: number;
   /** A Strata plan. The expert cache takes whatever the budget leaves after
    * the fixed weights, KV, MTP head and buffers (expertSlots experts), and a
    * prompt chunk borrows promptChunkGB of it while a prompt is read. With
