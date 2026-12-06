@@ -556,7 +556,8 @@
   // backend pick, the cache budget (emitted by autogen) and extraArgs.
   const threeDMode = $derived(config?.is3d ?? false);
   // Strata (MoE experts streamed from host RAM): no gguf, a run config instead.
-  // Its own form (no variants, no llama knobs) and its own estimate split:
+  // Its own form (no llama knobs, but its own variants: each is served as
+  // <id>-<name> and inherits what it leaves blank) and its own estimate split:
   // fixed weights, KV, MTP head, scratch, and an elastic expert cache that
   // takes the rest of the budget. See internal/autogen/strata.md.
   const strataMode = $derived(!!config?.strata);
@@ -564,6 +565,11 @@
   // head on, else the run config's own --spec.
   const strataAutoSpec = $derived(
     config?.strata ? (config.strata.hasMtp && !strataMtpOff ? config.strata.mtpSpec : config.strata.spec) : 0,
+  );
+  // What the slot knob means on Auto: the run config's own count, one at a time
+  // when it sets none.
+  const strataAutoParallel = $derived(
+    config?.strata && config.strata.parallel > 1 ? String(config.strata.parallel) : "1",
   );
   // Which speech engine this model runs on. The two are not interchangeable
   // (TTS.cpp reads Kokoro/Parler/Orpheus ggufs, qwentts.cpp reads a talker +
@@ -601,6 +607,13 @@
     ),
   );
   const selectedKind = $derived(classBackends.find((b) => b.id === backend)?.kind ?? "");
+  // The one registry row that serves a Strata model: the install its run config
+  // belongs to (the server names it), else the first Strata row for an older
+  // server that does not.
+  const strataBackendRow = $derived(
+    (config?.backends ?? []).find((b) => !!config?.strata?.backend && b.id === config.strata.backend) ??
+      (config?.backends ?? []).find((b) => isStrataBackend(b.kind)),
+  );
 
   // Why the picker is missing the OTHER speech engine. The filter above is a
   // hard partition by weight format, so on a box that has the same voice in
@@ -715,6 +728,34 @@
         variants: [],
       };
     }
+    // A Strata variant is served as its own model (<id>-<name>) and inherits
+    // every Strata knob it leaves blank/0 (strataMtp: "" inherits, "off" turns
+    // the head off). The llama fields never reach its engine, so they stay at
+    // the base's.
+    if (strataMode) {
+      const base = buildOverride();
+      return {
+        ...base,
+        ctx: v.ctx || base.ctx || 0,
+        vramTargetGB: v.vramTargetGB || base.vramTargetGB || 0,
+        parallel: v.parallel || base.parallel || 0,
+        strataKv: v.strataKv || base.strataKv || "",
+        strataMtp: v.strataMtp || base.strataMtp || "",
+        strataSpec: v.strataSpec || base.strataSpec || 0,
+        strataPrefill: (v.strataPrefill ?? "").trim() || base.strataPrefill || "",
+        strataRamKeepGiB: v.strataRamKeepGiB || base.strataRamKeepGiB || 0,
+        // Blank inherits the model's text (unless it is switched off), "none"
+        // drops it.
+        customArgs: inheritStr(v.customArgs, base.customArgsOff ? "" : base.customArgs),
+        customArgsOff: false,
+        slotCache: v.slotCache ?? base.slotCache ?? false,
+        // variant-local: never inherited from the base.
+        unlisted: v.unlisted ?? false,
+        skip: false,
+        variants: [],
+        ctxVariants: [],
+      };
+    }
     const base = buildOverride();
     return {
       ...base,
@@ -819,10 +860,20 @@
   // settings.maxParallelSlots (from the config response): --parallel past this
   // is clamped by autogen. 16 is its default, for a response from an older server.
   const MAX_SLOTS = $derived(config?.maxParallel || 16);
+  // The same for the selected Strata variant: its own MTP switch, else the
+  // model-wide one.
+  const vStrataMtpOff = $derived(selectedV?.strataMtp ? selectedV.strataMtp === "off" : strataMtpOff);
+  const vStrataAutoSpec = $derived(
+    config?.strata ? (config.strata.hasMtp && !vStrataMtpOff ? config.strata.mtpSpec : config.strata.spec) : 0,
+  );
   // Slot count the estimate is charging (clamped like the server). Used for the
   // CTX readout and the ctx slider step: the sizer works in per-slot windows,
   // while -c is the pool, so a multi-slot launch reads "<per-slot>×<slots>".
-  const estSlots = $derived(Math.min(Math.max(Number(selectedV?.parallel || parallel) || 1, 1), MAX_SLOTS));
+  // Strata has no shared -c pool: its slots are separate sessions, each the full
+  // window, and the readout already shows that window, so it never multiplies.
+  const estSlots = $derived(
+    strataMode ? 1 : Math.min(Math.max(Number(selectedV?.parallel || parallel) || 1, 1), MAX_SLOTS),
+  );
   // The selected tab is a fleet-wide default variant (game) => edits save globally.
   const selectedIsDefault = $derived(
     !!selectedV && defaultVariants.includes(selectedV),
@@ -844,6 +895,10 @@
           ? ` Projector: ${config.mmprojPath} (borrowed from a family member).`
           : ""),
   );
+
+  // Hint on the Strata "Parallel slots" knob (Default tab and variants).
+  const STRATA_PARALLEL_HINT =
+    "Batch slots (Strata --batch): serve N requests at once. Each slot is an extra session sized to the context window, so the context here becomes the per-slot window and each slot's KV comes out of the expert cache. Batched slots do not draft with the MTP head, and a batched model leaves the slot KV cache. Blank keeps the run config's own count.";
 
   // llama.cpp's kv_cache_types, minus iq4_nl (no flash-attention KV kernel).
   const KV_OPTS = ["", "f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0"];
@@ -1172,6 +1227,18 @@
     focusVariantName();
   }
 
+  // Add a fresh Strata variant (v1, v2, ...: every knob blank, so it inherits
+  // the Default tab until one is set) and select it.
+  function addStrataVariantEntry() {
+    let n = 1;
+    const taken = (nm: string) => variants.some((v) => v.name.toLowerCase() === nm.toLowerCase());
+    while (taken(`v${n}`)) n++;
+    variants = [...variants, blankVariant(`v${n}`, 0)];
+    // The array's proxied element, not the literal (see addImageVariantEntry).
+    selectedV = variants[variants.length - 1];
+    focusVariantName();
+  }
+
   // True when a ctx tier carries nothing but its ctx value, so it round-trips as
   // a compact ctxVariants int instead of a full named variant.
   function ctxTierIsPure(v: ModelVariant): boolean {
@@ -1307,6 +1374,7 @@
       // Strata: KV type, the MTP head and the draft window come out of the
       // expert cache; the prompt chunk borrows from it. So does a GPU picture reader.
       strataKv, strataMtpOff, strataSpec, strataPrefill, mmprojMode,
+      selectedV?.strataKv, selectedV?.strataMtp, selectedV?.strataSpec, selectedV?.strataPrefill,
     ];
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
@@ -1364,14 +1432,18 @@
           : modelId;
       // Strata takes only its own knobs: the llama fields below mean nothing to
       // its engine, and the server would ignore them anyway.
+      // A selected variant inherits the Default tab's value for every knob it
+      // leaves blank, so send the RESOLVED value (the Default tab is the same
+      // rule with no variant on top).
       const params = strataMode
         ? {
-            ctx: ctxAuto ? undefined : Number(ctx),
-            vram: vramAuto ? undefined : Number(vramTarget),
-            strataKv: strataKv || undefined,
-            strataMtp: strataMtpOff ? "off" : undefined,
-            strataSpec: Number(strataSpec) || undefined,
-            strataPrefill: strataPrefill.trim() || undefined,
+            ctx: selV?.ctx ? Number(selV.ctx) : ctxAuto ? undefined : Number(ctx),
+            vram: selV?.vramTargetGB ? Number(selV.vramTargetGB) : vramAuto ? undefined : Number(vramTarget),
+            strataKv: selV?.strataKv || strataKv || undefined,
+            strataMtp: selV?.strataMtp || (strataMtpOff ? "off" : undefined),
+            strataSpec: Number(selV?.strataSpec || strataSpec) || undefined,
+            strataPrefill: (selV?.strataPrefill ?? "").trim() || strataPrefill.trim() || undefined,
+            parallel: Number(selV?.parallel || parallel) || undefined,
             mmproj: mmprojMode || "ram",
           }
         : selectedV
@@ -1633,6 +1705,13 @@
   // Variant ctx auto = 0 (sizer picks). Toggling seeds a sane starting value.
   function setVCtxAuto(auto: boolean) {
     if (selectedV) selectedV.ctx = auto ? 0 : Math.min(8192, maxCtx);
+  }
+  // Strata variant window: Auto = inherit the Default tab's. Pinning starts from
+  // the window the variant would have had (the Default tab's value, else the run
+  // config's own) rather than dropping it to 8k.
+  function setVStrataCtxAuto(auto: boolean) {
+    if (!selectedV) return;
+    selectedV.ctx = auto ? 0 : Math.min(Math.max(ctxAuto ? autoCtx || 8192 : Number(ctx) || 8192, CTX_MIN), nativeCtx);
   }
   // Variant target-VRAM auto = 0 (inherit global). Seed to the global budget.
   function setVVramAuto(auto: boolean) {
@@ -2050,8 +2129,23 @@
       {/snippet}
 
       {#if config}
-        <!-- Not for Strata: its engine is the model (a run config, no gguf), and a
-             llama pin would be refused by autogen. -->
+        <!-- Strata: the same row, read-only. A run config belongs to exactly one
+             Strata install (no gguf), and a llama pin would be refused by
+             autogen, so the picker lists only that install's row. -->
+        {#if strataMode && config.strata}
+          {@const st = config.strata}
+          <div class="flex items-center gap-2">
+            <span class="text-txtsecondary text-sm">Backend</span>
+            {@render hint(`Strata engine. This model is a Strata run config${st.family ? ` (${st.family}${st.baseModel ? `, ${st.baseModel}` : ""})` : ""}, which belongs to this install, so there is no other backend to pick.`)}
+            <Select
+              value={strataBackendRow?.id ?? ""}
+              options={strataBackendRow ? backendPickOptions([strataBackendRow]) : [{ value: "", label: "Strata" }]}
+              disabled
+              ariaLabel="Backend"
+              class="ml-auto w-56"
+            />
+          </div>
+        {/if}
         {#if classBackends.length > 0 && !strataMode}
           <div class="flex items-center gap-2">
             <span class="text-txtsecondary text-sm">Backend</span>
@@ -2724,15 +2818,45 @@
         {:else if strataMode && config.strata}
         <!-- Strata form. The engine streams MoE experts from host RAM through a
              GPU cache that takes whatever the budget leaves, so every knob here
-             trades against cache slots (the bar above shows the split). No
-             variants: a Strata model is one run config. Blank / Auto = the value
-             in each label, which is what QM launches with today. answer_room and
-             the routing tail skip are not knobs: QM forces them off because they
-             change the output (internal/autogen/strata.md). -->
+             trades against cache slots (the bar above shows the split). A
+             variant (default pill + one per variant, as on an image model) is
+             served as <id>-<name> and inherits every knob it leaves blank. Blank
+             / Auto = the value in each label, which is what QM launches with
+             today. answer_room and the routing tail skip are not knobs: QM forces
+             them off because they change the output (internal/autogen/strata.md). -->
         {@const st = config.strata}
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded text-xs font-mono border transition-colors {selectedV === null
+              ? 'bg-primary text-white border-primary'
+              : 'border-card-border text-txtsecondary hover:text-txtmain'}"
+            onclick={() => (selectedV = null)}
+          >default</button>
+          {#each variants as v (v.name)}
+            <span class="inline-flex items-center rounded border overflow-hidden {selectedV === v ? 'border-primary' : 'border-card-border'}">
+              <button
+                type="button"
+                class="px-2.5 py-1 text-xs font-mono transition-colors {selectedV === v ? 'bg-primary text-white' : 'text-txtsecondary hover:text-txtmain'}"
+                onclick={() => (selectedV = v)}>{v.name || "(unnamed)"}</button>
+              <button
+                type="button"
+                use:tip={"Remove variant"}
+                aria-label="Remove variant {v.name}"
+                class="px-1.5 py-1 text-xs {selectedV === v ? 'bg-primary text-white hover:bg-black/25' : 'text-txtsecondary hover:text-error'}"
+                onclick={() => removeVariantEntry(v.name)}>×</button>
+            </span>
+          {/each}
+          <button
+            type="button"
+            use:tip={"Add a variant: its own context, VRAM budget, slots or KV type, served as <id>-<name>, inheriting the rest from Default"}
+            class="px-2.5 py-1 rounded text-xs font-semibold border border-dashed border-info text-info hover:bg-info hover:text-btn-primary-text transition-colors"
+            onclick={addStrataVariantEntry}>+ variant</button>
+        </div>
+
+        {#if selectedV === null}
         <div class="grid grid-cols-2 gap-3">
           <p class="col-span-2 text-xs text-txtsecondary">
-            Served by <code>Strata</code>{st.family ? ` (${st.family}${st.baseModel ? `, ${st.baseModel}` : ""})` : ""}.
             The experts stream from host RAM through a GPU cache sized to whatever the VRAM budget
             leaves after the weights, KV, draft head and scratch, so a bigger window or KV type
             costs cache slots rather than VRAM.
@@ -2753,6 +2877,14 @@
               <input type="range" min={CTX_MIN} max={nativeCtx} step={ctxStep} bind:value={ctx} disabled={ctxAuto} use:wheelAdjust class="flex-1 disabled:opacity-40" />
               <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {fmtCtx(nativeCtx)}</span>
             </div>
+          </label>
+
+          <label class="flex items-center gap-2 text-sm col-span-2">
+            <span class="text-txtsecondary flex items-center gap-1">
+              Parallel slots
+              {@render hint(STRATA_PARALLEL_HINT)}
+            </span>
+            <input type="number" min="1" max={st.maxParallel} step="1" bind:value={parallel} use:wheelAdjust class="cfg-input w-24 ml-auto" placeholder={strataAutoParallel} />
           </label>
 
           <label class="flex flex-col gap-1 text-sm col-span-2">
@@ -2860,6 +2992,164 @@
 
         <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} strata />
         <p class="text-xs text-txtsecondary font-mono break-all">{config.gguf}</p>
+        {:else if selectedV}
+          {@const sv = selectedV}
+          <p class="text-xs text-txtsecondary -mt-1">
+            Editing variant <span class="font-mono text-txtmain">{config.id}{config.id.endsWith(`-${sv.name}`) ? "" : `-${sv.name || "(unnamed)"}`}</span>.
+            Anything left unset inherits from <button type="button" class="underline hover:text-txtmain" onclick={() => (selectedV = null)}>Default</button>.
+          </p>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex flex-col gap-1 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Name (suffix)
+                {@render hint("The variant's id suffix. The model loads as <base-id>-<name>.")}
+              </span>
+              <input type="text" bind:this={nameInput} value={sv.name} oninput={renameSelectedVariant} class="cfg-input" placeholder="e.g. fast, long, wide" />
+            </label>
+
+            <label class="flex flex-col gap-1 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Context window
+                {@render hint("--max-context for this variant. Auto = inherit the Default tab's window. The KV for the whole window is reserved up front, out of the expert cache.")}
+                <span class="ml-auto font-mono text-txtmain">
+                  {sv.ctx ? fmtCtx(sv.ctx) : `inherit · ${ctxAuto ? (autoCtx ? fmtCtx(autoCtx) : "auto") : fmtCtx(Number(ctx))}`}
+                </span>
+              </span>
+              <div class="flex items-center gap-3">
+                <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
+                  <Toggle size="sm" checked={!sv.ctx} onchange={(on) => setVStrataCtxAuto(on)} /> Auto
+                </label>
+                <input type="range" min={CTX_MIN} max={nativeCtx} step="4096" value={sv.ctx || CTX_MIN} oninput={(e) => (sv.ctx = Number((e.currentTarget as HTMLInputElement).value))} disabled={!sv.ctx} use:wheelAdjust class="flex-1 disabled:opacity-40" />
+                <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {fmtCtx(nativeCtx)}</span>
+              </div>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Parallel slots
+                {@render hint(STRATA_PARALLEL_HINT)}
+              </span>
+              <input
+                type="number" min="1" max={st.maxParallel} step="1"
+                value={vnum(sv.parallel)}
+                oninput={(e) => (sv.parallel = Number((e.currentTarget as HTMLInputElement).value) || 0)}
+                use:wheelAdjust class="cfg-input w-24 ml-auto"
+                placeholder={`inherit (${Number(parallel) ? parallel : strataAutoParallel})`}
+              />
+            </label>
+
+            <label class="flex flex-col gap-1 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Target VRAM
+                {@render hint("The budget this variant's Strata fills. Auto = inherit the Default tab's budget.")}
+                <span class="ml-auto font-mono text-txtmain">
+                  {sv.vramTargetGB ? `${Number(sv.vramTargetGB).toFixed(1)} GB` : `inherit · ${vramAuto ? (globalTargetGB ? `${globalTargetGB.toFixed(1)} GB` : "auto") : `${Number(vramTarget).toFixed(1)} GB`}`}
+                </span>
+              </span>
+              <div class="flex items-center gap-3">
+                <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
+                  <Toggle size="sm" checked={!sv.vramTargetGB} onchange={(on) => setVVramAuto(on)} /> Auto
+                </label>
+                <input type="range" min="0" max={maxVram} step="0.5" value={sv.vramTargetGB || 0} oninput={(e) => (sv.vramTargetGB = Number((e.currentTarget as HTMLInputElement).value))} disabled={!sv.vramTargetGB} use:wheelAdjust class="flex-1 disabled:opacity-40" />
+                <span class="text-xs text-txtsecondary font-mono whitespace-nowrap">max {maxVram.toFixed(0)}G</span>
+              </div>
+            </label>
+
+            <div class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                KV cache type
+                {@render hint("--kv for this variant. Inherit = the Default tab's type. Smaller types leave more expert slots.")}
+              </span>
+              <Select
+                bind:value={sv.strataKv}
+                options={[{ value: "", label: `Inherit (${strataKv || st.kv || "engine default"})` }, ...st.kvTypes.map((k) => ({ value: k, label: k }))]}
+                ariaLabel="Strata KV cache type"
+              />
+            </div>
+
+            <div class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Draft tokens
+                {@render hint("--spec for this variant: tokens proposed per step. Inherit = the Default tab's count, else Auto (3 with the MTP head, else the run config's own).")}
+              </span>
+              <Select
+                value={sv.strataSpec ? String(sv.strataSpec) : ""}
+                onchange={(v) => (sv.strataSpec = Number(v) || 0)}
+                options={[{ value: "", label: `Inherit (${Number(strataSpec) || vStrataAutoSpec || "engine default"})` }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))]}
+                ariaLabel="Strata draft tokens"
+              />
+            </div>
+
+            {#if st.hasMtp}
+              <div class="flex flex-col gap-1 text-sm col-span-2">
+                <span class="text-txtsecondary flex items-center gap-1">
+                  MTP draft head
+                  {@render hint("--mtp for this variant. Off frees the head's weights and KV for expert slots, at the cost of decode speed. A variant can only turn the head off: with it off on the Default tab, every variant runs without it too.")}
+                </span>
+                <Select
+                  value={sv.strataMtp ?? ""}
+                  onchange={(v) => (sv.strataMtp = v)}
+                  options={[{ value: "", label: `Inherit (${strataMtpOff ? "off" : "on"})` }, { value: "off", label: "Off" }]}
+                  ariaLabel="Strata MTP draft head"
+                />
+              </div>
+            {/if}
+
+            <label class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                Prompt chunk
+                {@render hint("--prefill for this variant. auto:N lets the engine pick up to N tokens. Blank = inherit.")}
+              </span>
+              <input
+                type="text" value={sv.strataPrefill ?? ""}
+                oninput={(e) => (sv.strataPrefill = (e.currentTarget as HTMLInputElement).value)}
+                class="cfg-input font-mono" spellcheck="false"
+                placeholder={`inherit (${strataPrefill.trim() || st.prefill || "engine default"})`}
+              />
+            </label>
+
+            <label class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                RAM to keep free (GiB)
+                {@render hint("--ram-keep-gib for this variant. Blank = inherit.")}
+              </span>
+              <input
+                type="number" min="0" step="1"
+                value={vnum(sv.strataRamKeepGiB)}
+                oninput={(e) => (sv.strataRamKeepGiB = Number((e.currentTarget as HTMLInputElement).value) || 0)}
+                use:wheelAdjust class="cfg-input"
+                placeholder={`inherit (${Number(strataRamKeepGiB) || st.ramKeepGiB || 0})`}
+              />
+            </label>
+
+            <label class="flex items-center gap-2 text-sm">
+              <Toggle size="sm" bind:checked={sv.unlisted} />
+              <span class="text-txtsecondary flex items-center gap-1">
+                Unlisted
+                {@render hint("Hide this variant from /v1/models, but keep it loadable by exact id.")}
+              </span>
+            </label>
+            <label class="flex items-center gap-2 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1 shrink-0">
+                Save KV cache to disk
+                {@render hint("Persist this variant's Strata session files so a conversation is restored instead of reprocessed. inherit = use the Default tab's setting. Needs the global slot-cache toggle on. A batched variant (more than one parallel slot) leaves the slot KV cache.")}
+              </span>
+              <Select value={vSlotCacheValue()} onchange={setVSlotCache} options={ONOFF_INHERIT_PLAIN} ariaLabel="Slot cache" class="ml-auto w-32" />
+            </label>
+          </div>
+
+          <!-- Launch arguments for this variant: the text overrides the model's,
+               the composed command is read-only. -->
+          <LaunchArgsPanes
+            bind:customArgs={() => sv.customArgs ?? "", (v) => (sv.customArgs = v)}
+            customArgsOff={false}
+            layers={cmdLayers}
+            inherited={customArgs}
+            variant
+            strata
+          />
+          <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
+        {/if}
         {:else}
         <!-- Entry selector: Default is a pinned, non-deletable entry; variants
              follow. Editing one shows its fields below - everything a variant

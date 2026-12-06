@@ -52,10 +52,12 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 	if resp.MaxCtx == 0 {
 		resp.MaxCtx = max(m.MaxContext, mc.Strata.MaxContext)
 	}
+	backendID := ""
 	if gf, err := autogen.LoadGenerateFile(s.autogen.GeneratePath, s.autogen.ModelsDir); err == nil {
 		for _, e := range gf.Settings.Backends {
 			resp.Backends = append(resp.Backends, backendEntryToDTO(e))
 		}
+		backendID = autogen.StrataBackendID(gf.Settings, mc.Strata.Source)
 	}
 	mtpSpec, _ := strconv.Atoi(strataMTPSpec)
 	// What each knob left on Auto launches with: the block an empty override
@@ -70,6 +72,7 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 		Profiled: autogen.StrataProfiled(m),
 		Fit:      autogen.StrataFitInfo(m),
 		Mmproj:   mc.Strata.Mmproj, OwnVision: m.HasVision,
+		Parallel: m.Parallel, MaxParallel: autogen.StrataMaxParallel, Backend: backendID,
 	}
 	return resp
 }
@@ -212,8 +215,8 @@ func engineArgLines(args []string) []string {
 
 // strataEstimate answers the estimate route for a Strata model. actual=true
 // describes the loaded block (the dashboard's VRAM band); otherwise the query
-// carries the editor's form (ctx, vram, strataKv, strataMtp, strataSpec,
-// strataPrefill) on top of QM's defaults. The budget is the form's vram, else
+// carries the editor's form (ctx, vram, parallel, strataKv, strataMtp,
+// strataSpec, strataPrefill) on top of QM's defaults. The budget is the form's vram, else
 // the model's estVramGB: the spawn's reserve leaves the engine exactly that.
 func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc config.ModelConfig) {
 	m := s.strataModelOf(mc)
@@ -235,6 +238,7 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 	}
 	var ov autogen.Override
 	ov.Ctx, _ = strconv.Atoi(q.Get("ctx"))
+	ov.Parallel, _ = strconv.Atoi(q.Get("parallel"))
 	ov.StrataKv = q.Get("strataKv")
 	ov.StrataMtp = q.Get("strataMtp")
 	ov.StrataSpec, _ = strconv.Atoi(q.Get("strataSpec"))

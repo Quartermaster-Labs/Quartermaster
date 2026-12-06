@@ -396,10 +396,19 @@ of letting the server silently clamp it. Its pure launch-command↔form helpers 
 in the `.svelte`.
 
 **A Strata model gets its own form** (`strataMode`, set when the config GET carries `strata`). It has
-no variants and no llama knobs, and the backend picker is hidden: the engine IS the model's run
-config, and autogen refuses a llama pin on it. The knobs are window, target VRAM, KV type, draft
-tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to keep
-free, plus env, unlisted and skip, and the same two launch-args panes llama gets
+no llama knobs. The backend row is shown but DISABLED, holding the one Strata install whose data
+dir owns the run config (`config.strata.backend`, else the first Strata row): a run config belongs
+to exactly one install, and autogen refuses a llama pin on it, so there is nothing to pick. The
+knobs are window (max = `StrataTrainedCtx`, 1M for Qwen4), parallel slots (`--batch`, 1 to
+`config.strata.maxParallel`, placeholder = the run config's own count), target VRAM, KV type,
+draft tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to
+keep free, plus env, unlisted and skip. **Variants** use the image form's pill strip (default + one
+pill per variant + "+ variant"); a variant tab edits a `ModelVariant` whose blank fields inherit
+the default tab, served as `<id>-<name>`, and both the estimate and `variantToOverride`'s Strata
+branch send the RESOLVED values (variant, else default). A variant's MTP select can only say
+inherit or off. The CTX readout never multiplies by slots (`estSlots` is 1): Strata's slots are
+separate full-window sessions, not a shared `-c` pool, and the KV segment's detail names them
+("solo + N batch slots"). The form also has the same two launch-args panes llama gets
 (`LaunchArgsPanes` with `strata`). Each Auto label reads `config.strata`, the
 value QM launches with today. The draft-token Auto follows the MTP toggle, because the MTP default
 (3) replaces the run config's own `--spec`. The estimate sends only the Strata params. The preview

@@ -30,6 +30,9 @@ const StrataDefaultPrefill = strataPrefill
 // sets none.
 const StrataDefaultRamKeepGiB = strataRamKeepGiB
 
+// StrataMaxParallel is the most batch slots the engine takes (--batch 1-64).
+const StrataMaxParallel = 64
+
 var strataPrefillRe = regexp.MustCompile(`^(auto(:[0-9]+)?|[0-9]+)$`)
 
 // StrataKnobErr validates the Strata fields of an override before it is saved.
@@ -49,6 +52,15 @@ func StrataKnobErr(ov Override) error {
 	}
 	if ov.StrataRamKeepGiB < 0 || ov.StrataRamKeepGiB > 1024 {
 		return fmt.Errorf("strata RAM to keep free %g GiB: out of range", ov.StrataRamKeepGiB)
+	}
+	if ov.Parallel < 0 || ov.Parallel > StrataMaxParallel {
+		return fmt.Errorf("strata batch slots %d: want 1-%d, or 0 for the run config's own", ov.Parallel, StrataMaxParallel)
+	}
+	for _, v := range ov.Variants {
+		vov := mergeStrataVariant(Override{}, v)
+		if err := StrataKnobErr(vov); err != nil {
+			return fmt.Errorf("variant %q: %w", v.Name, err)
+		}
 	}
 	return nil
 }
@@ -172,6 +184,15 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 		Spec:       ov.StrataSpec,
 		Parallel:   m.Parallel,
 	}
+	// The slot count: the override's, else the run config's own. 1 is how an
+	// override turns a batched run config back into one request at a time, and
+	// is stored as 0 (the block's "solo").
+	if ov.Parallel > 0 {
+		sc.Parallel = ov.Parallel
+	}
+	if sc.Parallel <= 1 {
+		sc.Parallel = 0
+	}
 	if ov.StrataRamKeepGiB > 0 {
 		sc.RamKeepGiB = ov.StrataRamKeepGiB
 	}
@@ -201,7 +222,8 @@ type strataProfile struct {
 	// loads a measured profile was fitted from.
 	source string
 	loads  int
-	// trainedCtx is the model's longest window.
+	// trainedCtx is the model's longest window: the gguf's context_length when
+	// the model has one (fitStrataProfile reads it), else the seed's.
 	trainedCtx int
 	// fixedMiB is every non-expert weight resident on the GPU.
 	fixedMiB float64
@@ -236,9 +258,12 @@ type strataPoint struct{ ctx, mib float64 }
 // and dense sizes depend on the quant as well as the architecture.
 var strataProfiles = map[string]strataProfile{
 	// Qwen4-35B-A3B UD-IQ4_XS on a 7900 XTX (HIP), Strata 0.1.74, from load
-	// logs at 32K/128K/256K windows with fp16 and int8 KV (2026-12-05).
+	// logs at 32K/128K/256K windows with fp16 and int8 KV (2026-12-05). The
+	// window is the gguf's (qwen4exp.context_length 1048576), which Strata's own
+	// fitter allows a gguf quant (qwen4_fit.py MAX_CONTEXT); the measurements
+	// stop at 256K, so the scratch past it is held flat (strataScratchAt).
 	"qwen4-35b-a3b/ud-iq4_xs": {
-		trainedCtx:       262144,
+		trainedCtx:       1048576,
 		fixedMiB:         2734,
 		kvBytes:          map[string]float64{"fp16": 20480, "int8": 10560, "fp8": 10560, "k8v4": 8160, "q4_0": 5760},
 		kvExtraBytes:     1280,
@@ -331,7 +356,16 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 	res.StrataKv = kv
 	const mib = 1024 * 1024
 	c := float64(ctx)
-	kvMiB := c*(kvB+p.kvExtraBytes)/mib + p.stateMiB
+	// Batch slots: each is a session of its own beside the solo one, sized to
+	// the same window (the engine logs "--batch: N slot sessions on CUDA0 (X GiB
+	// each)"), and comes out of the expert cache. Measured on Qwen4 int8:
+	// 0.18/0.25/1.55 GiB at 10K/16K/128K, within 3% of one solo session's KV.
+	sessions := 1.0
+	if sc.Parallel > 1 {
+		sessions += float64(sc.Parallel)
+		res.StrataBatch = sc.Parallel
+	}
+	kvMiB := (c*(kvB+p.kvExtraBytes)/mib + p.stateMiB) * sessions
 	mtpMiB := 0.0
 	if sc.MTP != "" {
 		mtpMiB = p.mtpBaseMiB + c*(kvB*p.mtpShare+p.mtpExtraBytes)/mib

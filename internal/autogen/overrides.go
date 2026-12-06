@@ -1267,6 +1267,14 @@ type VariantSpec struct {
 	DefaultHeight   int     `yaml:"defaultHeight"`
 	DefaultFrames   int     `yaml:"defaultFrames"`
 	DefaultFps      int     `yaml:"defaultFps"`
+	// Strata knobs mirroring Override. A Strata variant inherits the model-wide
+	// Override the way an image variant does (mergeStrataVariant): empty/0
+	// inherits, the variant's own value wins.
+	StrataKv         string  `yaml:"strataKv,omitempty"`
+	StrataMtp        string  `yaml:"strataMtp,omitempty"`
+	StrataSpec       int     `yaml:"strataSpec,omitempty"`
+	StrataPrefill    string  `yaml:"strataPrefill,omitempty"`
+	StrataRamKeepGiB float64 `yaml:"strataRamKeepGiB,omitempty"`
 }
 
 // applyDefaults fills zero-valued settings with the PowerShell defaults.

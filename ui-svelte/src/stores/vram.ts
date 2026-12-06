@@ -74,7 +74,15 @@ export function estimateSegments(est: PlanEstimate, kvInRam = false): VramSegmen
   if (computeMb > 0)
     segs.push({ label: "Compute buffer", mb: computeMb, class: "bg-success", detail: strata ? STRATA_SCRATCH_DETAIL : "logits + activations" + (est.computeBufGB > 0 ? " (+CUDA context if NVIDIA)" : "") });
   if (kvMb > 0)
-    segs.push({ label: "KV cache", mb: kvMb, class: "bg-warning", detail: `attention cache (ctx ${est.ctx})` });
+    segs.push({
+      label: "KV cache",
+      mb: kvMb,
+      class: "bg-warning",
+      detail:
+        strata && (est.strataBatch ?? 0) > 1
+          ? `attention cache (ctx ${est.ctx}, solo + ${est.strataBatch} batch slots)`
+          : `attention cache (ctx ${est.ctx})`,
+    });
   if (ckptMb > 0)
     segs.push({ label: "Checkpoints", mb: ckptMb, class: "bg-error", detail: "context-checkpoint KV snapshots" });
   if (overheadMb > 0)

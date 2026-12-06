@@ -267,6 +267,29 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			return nil, err
 		}
 	}
+	// Batch slots: the block's count, always. It is the run config's own unless
+	// the editor set one (StrataBlock), so it goes in as "parallel" (serve turns
+	// that into --batch N) and any --batch / --slots the args carried comes out:
+	// left in, an arg would outvote an override that asks for fewer, or for one
+	// at a time.
+	if sc.Parallel > 1 {
+		if err := set("parallel", sc.Parallel); err != nil {
+			return nil, err
+		}
+	} else {
+		delete(doc, "parallel")
+	}
+	if rawArgs, ok := doc["args"]; ok {
+		var args []string
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, fmt.Errorf("args is not a list of strings: %w", err)
+		}
+		if kept := dropEngineFlag(dropEngineFlag(args, "--batch"), "--slots"); len(kept) != len(args) {
+			if err := set("args", kept); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
@@ -448,6 +471,24 @@ func engineFlagValue(args []string, flag string) string {
 // setEngineFlag sets a `--flag value` pair in an engine argv: it replaces the
 // value when the flag is there (either `--flag v` or `--flag=v`) and appends the
 // pair when it is not.
+// dropEngineFlag removes every `flag value` / `flag=value` from engine args.
+func dropEngineFlag(args []string, flag string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == flag:
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+				i++
+			}
+		case strings.HasPrefix(a, flag+"="):
+		default:
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func setEngineFlag(args []string, flag, value string) []string {
 	out := append([]string{}, args...)
 	for i, a := range out {

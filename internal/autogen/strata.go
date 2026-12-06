@@ -170,6 +170,21 @@ func strataBackends(s Settings) (rows []BackendEntry, dirs []string) {
 	return rows, dirs
 }
 
+// StrataBackendID is the id of the backend row whose install holds runConfig
+// (the emitter serves it with that row), "" when none does.
+func StrataBackendID(s Settings, runConfig string) string {
+	rows, dirs := strataBackends(s)
+	want := strings.ToLower(filepath.Clean(filepath.FromSlash(runConfig)))
+	for i, d := range dirs {
+		for _, f := range strataRunConfigs(d) {
+			if strings.ToLower(filepath.Clean(f)) == want {
+				return rows[i].ID
+			}
+		}
+	}
+	return ""
+}
+
 // strataDataDirOf finds the Strata data dir for a backend row: the explicit
 // setting, else the nearest ancestor of the launcher that holds a terminal\
 // folder (the launcher sits at <data>\terminal\<ver|current>\bin\strata.cmd).
@@ -335,9 +350,82 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	if ov != nil && ov.Skip {
 		return
 	}
-	name := strataModelID(m.Name, func(n string) bool { return seen[n] || slices.Contains(*emitted, n) })
+	taken := func(n string) bool { return seen[n] || slices.Contains(*emitted, n) }
+	name := strataModelID(m.Name, taken)
 	seen[name] = true
+	emitStrataEntry(b, s, rows, be, dataDir, m, ov, name, emitted)
+	// Named variants are served as "<id>-<variant>", each its own launch shape
+	// over the same run config (as image variants are over the same gguf). They
+	// share the run config, so they share its recorded loads and VRAM model.
+	if ov == nil {
+		return
+	}
+	for _, v := range ov.Variants {
+		vn := strings.TrimSpace(v.Name)
+		if vn == "" || taken(name+"-"+vn) {
+			continue
+		}
+		seen[name+"-"+vn] = true
+		vov := mergeStrataVariant(*ov, v)
+		emitStrataEntry(b, s, rows, be, dataDir, m, &vov, name+"-"+vn, emitted)
+	}
+}
 
+// mergeStrataVariant overlays a Strata variant onto its model's override: the
+// variant inherits every field it leaves empty and overrides what it sets.
+// Unlisted is the variant's own (it is a distinct served id); Variants is
+// cleared so the variant is not re-expanded.
+func mergeStrataVariant(base Override, v VariantSpec) Override {
+	o := base
+	o.Variants = nil
+	o.CtxVariants = nil
+	o.Unlisted = v.Unlisted
+	if v.Ctx > 0 {
+		o.Ctx = v.Ctx
+	}
+	if v.VramTargetGB > 0 {
+		o.VramTargetGB = v.VramTargetGB
+	}
+	if v.Parallel > 0 {
+		o.Parallel = v.Parallel
+	}
+	if v.StrataKv != "" {
+		o.StrataKv = v.StrataKv
+	}
+	if v.StrataMtp != "" {
+		o.StrataMtp = v.StrataMtp
+	}
+	if v.StrataSpec > 0 {
+		o.StrataSpec = v.StrataSpec
+	}
+	if v.StrataPrefill != "" {
+		o.StrataPrefill = v.StrataPrefill
+	}
+	if v.StrataRamKeepGiB > 0 {
+		o.StrataRamKeepGiB = v.StrataRamKeepGiB
+	}
+	if v.Mmproj != "" {
+		o.Mmproj = v.Mmproj
+	}
+	if v.SlotCache != nil {
+		o.SlotCache = v.SlotCache
+	}
+	// The variant inherits the model's EFFECTIVE text (none while the model's is
+	// switched off), and its own text always applies ("none" drops it): the
+	// pins.go rule for llama variants.
+	inherited := base.CustomArgsText()
+	if strings.TrimSpace(v.CustomArgs) == "" {
+		inherited = inheritStr(v.ExtraArgs, inherited)
+	}
+	o.CustomArgs = inheritStr(v.CustomArgs, inherited)
+	o.ExtraArgs, o.CustomArgsOff = "", false
+	o.Env = inheritEnv(v.Env, o.Env)
+	return o
+}
+
+// emitStrataEntry writes one served id for a Strata model: the model itself, or
+// one of its variants (ov already merged).
+func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendEntry, dataDir string, m StrataModel, ov *Override, name string, emitted *[]string) {
 	budget := vllmBudgetGB(s, ov)
 
 	fmt.Fprintf(b, "\n  # strata=%s arch=%s family=%s (Strata, %s)\n", m.Name, orDash(m.Arch), orDash(m.Family), filepath.ToSlash(m.File))

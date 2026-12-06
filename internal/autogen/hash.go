@@ -418,7 +418,9 @@ const hashCacheSuffix = ".modelhash"
 // and an explicit ctx is emitted as given instead of floored to a 4096 multiple.
 // v149: an MoE whose auto -ub 1024 cost it expert layers is emitted at -ub 512
 // (moeub.go).
-const genVersion = "v149"
+// v150: a Strata override's parallel sets the batch slots, and a Strata model
+// emits its named variants as "<id>-<variant>".
+const genVersion = "v150"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

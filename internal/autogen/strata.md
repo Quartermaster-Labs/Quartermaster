@@ -158,10 +158,28 @@ strata:                     # typed block, see config.StrataConfig
   ramKeepGiB: <run config's own --ram-keep-gib, else 8>
   prefill: "auto:32768"       # only when the run config's args already set --prefill
   mtp: <custom_source>/mtp-rt # only when that folder holds dense.bin
+  parallel: <Override.Parallel, else the run config's own count; only above 1>
 ```
 
-Per-model overrides match on the run config path (`*/strata-X.json`); `skip`, `ctx`, `customArgs` and
-`unlisted` apply, every llama/vllm knob is ignored. `strata.go` is the whole emitter; the tests are
+Per-model overrides match on the run config path (`*/strata-X.json`); `skip`, `ctx`, `parallel`,
+`customArgs` and `unlisted` apply, every llama/vllm knob is ignored.
+
+**Variants** work as on a llama or image model: each `variants:` entry is served as `<id>-<name>` over
+the SAME run config (`emitStrataModel` loops them through `emitStrataEntry`), with
+`mergeStrataVariant` folding it onto the base: a non-zero variant value wins (ctx, VRAM budget,
+parallel, every `Strata*` knob, mmproj, a set slotCache), blank inherits, `unlisted` is the
+variant's own, and custom args follow the `pins.go` rule (the base's EFFECTIVE text, so a model whose
+args are switched off passes none down; `none` drops them). The derived run config is named after
+the served id (`strataConfigName`), so variants never overwrite each other's file, and they share
+the run config's recorded loads and fitted profile. `StrataKnobErr` validates each variant as its
+merged override. A variant can only switch the MTP head off (`""` inherits, `off` drops it).
+
+**The window is the model's** (`StrataTrainedCtx`, the editor's context max): the gguf's
+`context_length` whenever the native gguf is readable, then the seed's `trainedCtx`. Qwen4's seed
+said 262144 (the largest window MEASURED) and outranked the gguf's 1048576, which capped the editor at
+256K; it now says 1048576 too. A 1M window is allowed but expensive on a 24 GB card: int8 KV at 1M is
+~11.6 GiB plus ~1.2 GiB of MTP head KV, which leaves the expert cache ~1-2 GB and decode far slower
+than at 256K; the scratch above 256K is not measured (the outermost seed point is held flat). `strata.go` is the whole emitter; the tests are
 `strata_test.go` (autogen) and `strataconfig_test.go` (server), with a real run config as
 `testdata/strata-run-config.json`.
 
@@ -239,6 +257,9 @@ instead of the llama one (`ui-svelte/dashboard.md`).
   - `StrataPrefill` (`auto`, `auto:N` or `N`)
   - `StrataRamKeepGiB`
   - `Ctx` as `--max-context`
+  - `Parallel` as the run config's `parallel` (serve's `--batch N`): 1 forces one at a time, blank keeps
+    the run config's own count, up to `StrataMaxParallel` (64, Strata's own limit, independent of the
+    llama `maxParallelSlots` setting)
 
   `StrataKnobErr` validates them on save, on preview and on the estimate route. `StrataBlock`
   is the ONE place an override becomes the `strata:` block, used by the emitter, the preview and the
@@ -258,6 +279,11 @@ instead of the llama one (`ui-svelte/dashboard.md`).
   - **Prompt chunk**: while a prompt is read, `--prefill N` borrows 273 MiB + 0.265 MiB/token out
     of the cache and gives it back for generation. The estimate shows it as a slice of the cache,
     not an extra.
+  - **Batch slots**: each is a session BESIDE the solo one, sized to the full window, with its own
+    KV and state, so the KV term is charged `1 + parallel` times and comes out of the cache
+    (`EstimateResult.StrataBatch`). Checked against the engine's own line "--batch: N slot sessions
+    ... (X GiB each)" on 0.1.75.1 int8: 1.55 GiB at 128K, 0.25 at 16K, 0.18 at 10K (unit test,
+    within 5%).
   - **An unprofiled model** (`StrataProfiled` false) is estimated as its whole budget in one
     block. Splitting it with another model's figures would be a guess presented as a measurement.
     It stays that way only until its first load: see Learned profiles below.
@@ -287,7 +313,11 @@ profile is refitted from the model's own loads, so a new model gets the split ba
   mtp, prefill); 24 per model; atomic write; a corrupt file starts over. `PredictedSlots` is what
   the profile said BEFORE the load was added, which is the self-check the editor shows.
 - **What the fit uses.** Only loads from the newest load's engine version and the current pack size
-  (a new engine or a re-packed model invalidates the old figures). From the gguf (`--native`):
+  (a new engine or a re-packed model invalidates the old figures), and never a batched one
+  (`StrataLoad.Batch`, parsed from `--batch`/`--slots` in the logged argv): its slot sessions sit
+  between the free reading and the cache, so a fit taking it as solo reads them as scratch (three
+  batched 2026-12-06 loads filed before `Batch` existed had to be marked by hand). A batched load is
+  also a different shape for the replace-same-shape rule. From the gguf (`--native`):
   fp16 KV bytes per token (scaled by the engine's storage ratio per `--kv` type: int8/fp8 33/64,
   k8v4 51/128, q4_0 9/32), recurrent state, `1/attention layers` as the MTP head's KV share,
   experts x layers as `maxSlots`, and the trained window when there is no seed.
@@ -581,11 +611,14 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
 - **Refusals map onto the existing handling.** The engine checks a file against the model files and engine
   build and refuses a mismatch as `invalid` (HTTP 400), which `restore` already treats as "delete it". `memory`
   (503), `storage` (507) and `io` (500) keep the file. A missing file is 404. Strata refuses save/restore
-  outright (501) with `parallel`/`--batch`, which QM never sets but the owner's run config may.
+  outright (501) with `parallel`/`--batch`, which the editor's slot knob or the run config can set.
 - **A batched model never enrols** (`StrataConfig.SavesSlots`). `strataParallel` reads the run config's
-  `parallel` (number or string) or `--batch`/`--slots` in its args; above 1 the emitter writes
-  `strata.parallel` and no `slotSavePath`, whatever the toggle says, and `deriveStrataConfig` leaves the
-  run config's own `slot_save_path` alone. Why it matters beyond the 501: the slot-cache middleware holds a
+  `parallel` (number or string) or `--batch`/`--slots` in its args, and the override's `parallel` wins over
+  it; above 1 the emitter writes `strata.parallel` and no `slotSavePath`, whatever the toggle says, and
+  `deriveStrataConfig` leaves the run config's own `slot_save_path` alone. The block's count is the ONE
+  source at spawn: `deriveStrataConfig` writes it as `parallel` (deleting the key at 1) and strips the
+  args' own `--batch`/`--slots` (`dropEngineFlag`, which leaves `--batch-mtp`), so a run config's
+  `--batch 10` cannot outvote an override asking for one at a time. Why it matters beyond the 501: the slot-cache middleware holds a
   per-slot gate for the whole response, and `slotSlots` counts slots from `-np`/`--parallel` in the cmd,
   which a Strata cmd never has. So an enrolled `parallel: 2` model got ONE gate and QM queued every
   second request behind the first (measured 2026-12-06: walls 11 s / 22 s, the engine never saw two at

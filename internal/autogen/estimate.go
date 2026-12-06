@@ -129,6 +129,9 @@ type EstimateResult struct {
 	ExpertCacheGB  float64 `json:"expertCacheGB,omitempty"`
 	PromptChunkGB  float64 `json:"promptChunkGB,omitempty"`
 	ExpertSlots    int     `json:"expertSlots,omitempty"`
+	// StrataBatch is the batch slot count charged: KvReserveGB holds the solo
+	// session plus one per slot. 0 for one request at a time.
+	StrataBatch int `json:"strataBatch,omitempty"`
 }
 
 // EstimatePlan sizes one candidate tuning against the given settings + gguf

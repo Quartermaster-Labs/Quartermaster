@@ -314,6 +314,13 @@ export interface ModelVariant {
   unlisted?: boolean;
   preserveThinking?: boolean | null; // null/undefined => on (Qwen3.6 default)
   slotCache?: boolean | null; // null/undefined => inherit model-wide; true/false explicit
+  // Strata knobs (a Strata variant only; same meaning as on ModelOverride).
+  // Blank/0 => inherit the model-wide value; strataMtp "off" turns the head off.
+  strataKv?: string;
+  strataMtp?: string;
+  strataSpec?: number;
+  strataPrefill?: string;
+  strataRamKeepGiB?: number;
   // Engine knobs (variant carries the full launch shape; zero/empty => generator default).
   kvInRam?: boolean;
   cpuOffload?: number;
@@ -658,6 +665,14 @@ export interface StrataInfo {
   mmproj?: string;
   /** The run config has its own vision section (setup picked the reader). */
   ownVision?: boolean;
+  /** The highest batch slot count Strata accepts. */
+  maxParallel: number;
+  /** The run config's own slot count (0 = one at a time): what Auto means for
+   *  the slot knob. */
+  parallel: number;
+  /** Id of the backend registry row (an entry of `backends`) whose install
+   *  serves this model. "" from an older server. */
+  backend: string;
 }
 
 /** "measured": fitted from this model's own recorded loads; "builtin": QM's
@@ -1002,6 +1017,9 @@ export interface PlanEstimate {
   expertCacheGB?: number;
   promptChunkGB?: number;
   expertSlots?: number;
+  /** Strata batch slots the plan charges (0/absent = solo). Each is an extra
+   * session sized to the context window, paid out of the expert cache. */
+  strataBatch?: number;
 }
 
 export interface EstimateParams {

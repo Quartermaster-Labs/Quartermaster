@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -603,5 +604,41 @@ func TestDeriveStrataConfig_ParallelKeepsSlotSavePath(t *testing.T) {
 	var got string
 	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != "sessions" {
 		t.Errorf("slot_save_path = %q (%v), want the run config's own", got, err)
+	}
+}
+
+// The block's slot count is the one source: it goes in as "parallel" and the
+// args' own --batch / --slots come out, so an override asking for fewer (or for
+// one at a time) is not outvoted by the run config's args.
+func TestDeriveStrataConfig_Parallel(t *testing.T) {
+	raw := []byte(`{"model_name":"m","exe":"component:c","parallel":10,"args":["--kv","int8","--batch","10","--slots=8","--batch-mtp"]}`)
+	for _, c := range []struct {
+		par     int
+		wantKey string
+	}{{0, ""}, {4, "4"}} {
+		out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", Parallel: c.par})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := decodeDerived(t, out)
+		if got := string(doc["parallel"]); got != c.wantKey {
+			t.Errorf("parallel %d: key = %q, want %q", c.par, got, c.wantKey)
+		}
+		args := engineArgs(t, doc)
+		for _, f := range []string{"--batch", "--slots"} {
+			if _, ok := flagValue(args, f); ok {
+				t.Errorf("parallel %d: %s left in %v", c.par, f, args)
+			}
+		}
+		if v, _ := flagValue(args, "--kv"); v != "int8" || !slices.Contains(args, "--batch-mtp") {
+			t.Errorf("parallel %d: other args lost: %v", c.par, args)
+		}
+	}
+}
+
+func TestDropEngineFlag(t *testing.T) {
+	got := dropEngineFlag([]string{"--batch", "2", "--kv", "int8", "--batch=3", "--batch-mtp", "--batch"}, "--batch")
+	if strings.Join(got, " ") != "--kv int8 --batch-mtp" {
+		t.Errorf("got %v", got)
 	}
 }
