@@ -132,6 +132,11 @@ type EstimateResult struct {
 	// StrataBatch is the batch slot count charged: KvReserveGB holds the solo
 	// session plus one per slot. 0 for one request at a time.
 	StrataBatch int `json:"strataBatch,omitempty"`
+	// StrataKvResident is the KV streaming window (cells of each attention
+	// layer kept in VRAM), 0 when the K/V is not streamed. KvPinnedRamGB is the
+	// whole K/V it keeps in pinned RAM instead, already counted in EstRamGB.
+	StrataKvResident int     `json:"strataKvResident,omitempty"`
+	KvPinnedRamGB    float64 `json:"kvPinnedRamGB,omitempty"`
 }
 
 // EstimatePlan sizes one candidate tuning against the given settings + gguf

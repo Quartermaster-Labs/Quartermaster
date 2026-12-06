@@ -354,6 +354,20 @@
   let strataSpec = $state("");
   let strataPrefill = $state("");
   let strataRamKeepGiB = $state<number | "">("");
+  // KV streaming window (--kv-resident): "" = the run config's own, "-1" = off,
+  // else the cells of each attention layer kept in VRAM.
+  let strataKvResident = $state("");
+  const STRATA_KV_WINDOWS = [20480, 32768, 65536];
+  function strataKvStreamLabel(n: number): string {
+    return n > 0 ? `on, ${fmtCtx(n)} in VRAM` : "off";
+  }
+  function strataKvStreamOpts(first: string): { value: string; label: string }[] {
+    return [
+      { value: "", label: first },
+      { value: "-1", label: "Off: the whole K/V in VRAM" },
+      ...STRATA_KV_WINDOWS.map((n) => ({ value: String(n), label: `On: ${fmtCtx(n)} window in VRAM` })),
+    ];
+  }
   // vLLM's built-in --tool-call-parser names (`vllm serve --help=tool-call-parser`).
   // Suggestions only: a --tool-parser-plugin registers names no list can know.
   const VLLM_TOOL_PARSERS: ComboOption[] = [
@@ -650,7 +664,7 @@
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
       defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
-      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env, slotCacheOn, mmprojMode,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, strataKvResident, env, slotCacheOn, mmprojMode,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
       selectedV?.threads, selectedV?.parallel, selectedV?.ub, selectedV?.vramTargetGB,
@@ -744,6 +758,7 @@
         strataSpec: v.strataSpec || base.strataSpec || 0,
         strataPrefill: (v.strataPrefill ?? "").trim() || base.strataPrefill || "",
         strataRamKeepGiB: v.strataRamKeepGiB || base.strataRamKeepGiB || 0,
+        strataKvResident: v.strataKvResident || base.strataKvResident || 0,
         // Blank inherits the model's text (unless it is switched off), "none"
         // drops it.
         customArgs: inheritStr(v.customArgs, base.customArgsOff ? "" : base.customArgs),
@@ -1090,6 +1105,7 @@
     strataSpec = o?.strataSpec ? String(o.strataSpec) : "";
     strataPrefill = o?.strataPrefill ?? "";
     strataRamKeepGiB = o?.strataRamKeepGiB ? o.strataRamKeepGiB : "";
+    strataKvResident = o?.strataKvResident ? String(o.strataKvResident) : "";
     reasoningOn = (o?.reasoningFmt ?? "") !== "off";
     reasoningBudget = o?.reasoningBudget ? o.reasoningBudget : "";
     preserveThinking = o?.preserveThinking ?? true;
@@ -1373,8 +1389,8 @@
       selectedV?.parallel, selectedV?.customArgs,
       // Strata: KV type, the MTP head and the draft window come out of the
       // expert cache; the prompt chunk borrows from it. So does a GPU picture reader.
-      strataKv, strataMtpOff, strataSpec, strataPrefill, mmprojMode,
-      selectedV?.strataKv, selectedV?.strataMtp, selectedV?.strataSpec, selectedV?.strataPrefill,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataKvResident, mmprojMode,
+      selectedV?.strataKv, selectedV?.strataMtp, selectedV?.strataSpec, selectedV?.strataPrefill, selectedV?.strataKvResident,
     ];
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
@@ -1443,6 +1459,7 @@
             strataMtp: selV?.strataMtp || (strataMtpOff ? "off" : undefined),
             strataSpec: Number(selV?.strataSpec || strataSpec) || undefined,
             strataPrefill: (selV?.strataPrefill ?? "").trim() || strataPrefill.trim() || undefined,
+            strataKvResident: selV?.strataKvResident || Number(strataKvResident) || undefined,
             parallel: Number(selV?.parallel || parallel) || undefined,
             mmproj: mmprojMode || "ram",
           }
@@ -1550,6 +1567,7 @@
       strataSpec: Number(strataSpec) || 0,
       strataPrefill: strataPrefill.trim(),
       strataRamKeepGiB: strataRamKeepGiB === "" ? 0 : Number(strataRamKeepGiB),
+      strataKvResident: Number(strataKvResident) || 0,
       spec,
       mmproj: mmprojMode,
       reasoningFmt: reasoningOn ? "" : "off",
@@ -1973,6 +1991,9 @@
                 <div class="leading-tight">
                   <div use:tip={"Expert slots the GPU cache holds; the rest stream from host RAM on a miss"}><span class="text-txtsecondary">Slots</span> {estimate.strataProfiled ? (estimate.expertSlots ?? 0).toLocaleString() : "-"}</div>
                   <div use:tip={"KV cache type"}><span class="text-txtsecondary">KV</span> {estimate.strataKv || "-"}</div>
+                  {#if estimate.strataKvResident}
+                    <div use:tip={`KV streaming: ${fmtCtx(estimate.strataKvResident)} of each attention layer stays in VRAM, the whole K/V sits in ${(estimate.kvPinnedRamGB ?? 0).toFixed(1)} GB of pinned RAM (counted in RAM)`}><span class="text-txtsecondary">Stream</span> {(estimate.kvPinnedRamGB ?? 0).toFixed(1)}G</div>
+                  {/if}
                 </div>
               {:else}
                 <div class="leading-tight">
@@ -2954,6 +2975,18 @@
             <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
           </label>
 
+          <div class="flex flex-col gap-1 text-sm">
+            <span class="text-txtsecondary flex items-center gap-1">
+              KV streaming
+              {@render hint("--kv-resident: keep only a window of each attention layer's K/V in VRAM and the whole K/V in pinned RAM; the VRAM it frees goes to expert slots. Pays off at long contexts (it does nothing at or under the window), costs some decode speed, and the pinned RAM cannot be paged out. Auto = the run config's own.")}
+            </span>
+            <Select
+              bind:value={strataKvResident}
+              options={strataKvStreamOpts(`Auto (${strataKvStreamLabel(st.kvResident ?? 0)})`)}
+              ariaLabel="Strata KV streaming"
+            />
+          </div>
+
           {#if st.ownVision}
             <p class="col-span-2 text-xs text-txtsecondary">Pictures: the run config has its own vision section, so Strata setup's choice of reader is used as written.</p>
           {:else if st.mmproj || mmprojMode === "none" || mmprojMode === "gpu"}
@@ -3121,6 +3154,19 @@
                 placeholder={`inherit (${Number(strataRamKeepGiB) || st.ramKeepGiB || 0})`}
               />
             </label>
+
+            <div class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                KV streaming
+                {@render hint("--kv-resident for this variant. Inherit = the Default tab's choice. Useful on a long-context variant: the window stays in VRAM, the rest of the K/V in pinned RAM.")}
+              </span>
+              <Select
+                value={sv.strataKvResident ? String(sv.strataKvResident) : ""}
+                onchange={(v) => (sv.strataKvResident = Number(v) || 0)}
+                options={strataKvStreamOpts(`Inherit (${strataKvStreamLabel(Number(strataKvResident) || st.kvResident || 0)})`)}
+                ariaLabel="Strata KV streaming"
+              />
+            </div>
 
             <label class="flex items-center gap-2 text-sm">
               <Toggle size="sm" bind:checked={sv.unlisted} />

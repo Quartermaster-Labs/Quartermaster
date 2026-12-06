@@ -537,6 +537,26 @@ otherwise copies just the hottest experts, reading the rest from the files. So:
 - `estRamGB` is unchanged: the scheduler still charges the whole model, the conservative side, since
   an engine that finds more RAM free takes it.
 
+## KV streaming: kvResident (strataknobs.go, server/strataconfig.go)
+
+Strata's `--kv-resident N` keeps N cells of each attention (QSA) layer's K/V in VRAM and the whole K/V
+in pinned host RAM; the VRAM freed goes to expert slots. The engine minimum is 20480, Strata setup's
+`--kv-streaming on` writes 32768 (the attention reads a 32K window). A context at or under N does not
+stream. llama.cpp has no equivalent: `--no-kv-offload` is all-or-nothing (all K/V and attention on the CPU).
+
+- Override `strataKvResident`: 0 = the run config's own (`StrataModel.KvResident`, read from its args),
+  -1 = off (derive strips the flag), N >= 20480 = on (derive sets it). Variants inherit it.
+- Estimate (`strataKvStreamCells`): when streamed, VRAM KV = `(N x kvB + ctx x kvExtraBytes)/MiB + state`
+  per session. The per-cell indexing term (kvExtraBytes) does NOT stream: Strata measured ~1.8 KB/cell
+  beyond 32K staying on the card. Pinned RAM = `ctx x (kvB + kvExtraBytes) x sessions`, reported as
+  `kvPinnedRamGB` and added to `estRamGB` (the emitter adds it too, `strataKvPinnedGB`), since pinned
+  pages cannot be swapped and the scheduler must see them.
+- Learned profiles: a load whose ctx exceeded its recorded `kvResident` is kept out of the fit (its KV
+  term is a different line); `strataLoadBlock` prices an unstreamed load with -1 so a run config that
+  streams does not reprice it.
+- Unverified: whether the engine's `--ram-keep-gib` arena sizing subtracts the pinned K/V. Bench it by
+  watching the lowest free RAM during a long-context load before trusting `strataRAMCheck` here.
+
 ## HIP device: hipOrdinal (stratahip.go)
 
 Strata's serve exports `HIP_VISIBLE_DEVICES` from the run config: `hip_ordinal` when setup recorded one, else

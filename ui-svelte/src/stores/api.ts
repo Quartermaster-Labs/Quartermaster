@@ -321,6 +321,7 @@ export interface ModelVariant {
   strataSpec?: number;
   strataPrefill?: string;
   strataRamKeepGiB?: number;
+  strataKvResident?: number;
   // Engine knobs (variant carries the full launch shape; zero/empty => generator default).
   kvInRam?: boolean;
   cpuOffload?: number;
@@ -450,6 +451,9 @@ export interface ModelOverride {
   strataSpec?: number; // --spec draft tokens (2-8)
   strataPrefill?: string; // --prefill: "auto", "auto:N" or N
   strataRamKeepGiB?: number; // --ram-keep-gib
+  /** --kv-resident: KV streaming window in cells (>= kvResidentMin), -1 => off
+   *  (the whole K/V in VRAM), 0/unset => the run config's own. */
+  strataKvResident?: number;
   vllmTokenizer?: string; // --tokenizer: base-model repo id or path (never guessed)
   vllmToolParser?: string; // --tool-call-parser ("" => picked from the arch, "none" => off)
   ctx?: number;
@@ -656,6 +660,11 @@ export interface StrataInfo {
   /** --spec QM launches with when the MTP head is on. */
   mtpSpec: number;
   ramKeepGiB: number;
+  /** The run config's own --kv-resident (0 = it does not stream the K/V). */
+  kvResident?: number;
+  /** The window the editor's "on" asks for, and the smallest one Strata takes. */
+  kvResidentDefault?: number;
+  kvResidentMin?: number;
   kvTypes: string[];
   /** QM has a VRAM model for it; false => the estimate is one undivided total. */
   profiled: boolean;
@@ -1020,6 +1029,10 @@ export interface PlanEstimate {
   /** Strata batch slots the plan charges (0/absent = solo). Each is an extra
    * session sized to the context window, paid out of the expert cache. */
   strataBatch?: number;
+  /** KV streaming: the cells of each attention layer kept in VRAM (absent =
+   * the whole K/V on the card) and the pinned RAM the whole K/V takes. */
+  strataKvResident?: number;
+  kvPinnedRamGB?: number;
 }
 
 export interface EstimateParams {
@@ -1060,6 +1073,7 @@ export interface EstimateParams {
   strataMtp?: string;
   strataSpec?: number;
   strataPrefill?: string;
+  strataKvResident?: number;
 }
 
 // One token of a rendered launch command, with the provenance the editor needs
@@ -1153,6 +1167,7 @@ export async function estimatePlan(
   if (p.strataMtp) q.set("strataMtp", p.strataMtp);
   if (p.strataSpec) q.set("strataSpec", String(p.strataSpec));
   if (p.strataPrefill) q.set("strataPrefill", p.strataPrefill);
+  if (p.strataKvResident) q.set("strataKvResident", String(p.strataKvResident));
   const response = await fetch(
     `/api/models/${encodeURIComponent(model)}/estimate?${q.toString()}`,
   );

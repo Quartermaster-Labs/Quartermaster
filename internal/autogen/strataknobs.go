@@ -33,6 +33,17 @@ const StrataDefaultRamKeepGiB = strataRamKeepGiB
 // StrataMaxParallel is the most batch slots the engine takes (--batch 1-64).
 const StrataMaxParallel = 64
 
+// StrataKvResidentMin is the smallest --kv-resident the engine takes;
+// StrataKvResidentDefault the window the editor's "on" asks for, the one
+// Strata's own setup writes (--kv-streaming on => --kv-resident 32768): the
+// attention reads a 32K window, so that much stays in VRAM.
+const (
+	StrataKvResidentMin     = 20480
+	StrataKvResidentDefault = 32768
+	// StrataKvStreamOff is the override value that strips the flag.
+	StrataKvStreamOff = -1
+)
+
 var strataPrefillRe = regexp.MustCompile(`^(auto(:[0-9]+)?|[0-9]+)$`)
 
 // StrataKnobErr validates the Strata fields of an override before it is saved.
@@ -52,6 +63,9 @@ func StrataKnobErr(ov Override) error {
 	}
 	if ov.StrataRamKeepGiB < 0 || ov.StrataRamKeepGiB > 1024 {
 		return fmt.Errorf("strata RAM to keep free %g GiB: out of range", ov.StrataRamKeepGiB)
+	}
+	if r := ov.StrataKvResident; r != 0 && r != StrataKvStreamOff && (r < StrataKvResidentMin || r > 1<<24) {
+		return fmt.Errorf("strata KV streaming window %d: want %d or more cells, -1 for off, or 0 for the run config's own", r, StrataKvResidentMin)
 	}
 	if ov.Parallel < 0 || ov.Parallel > StrataMaxParallel {
 		return fmt.Errorf("strata batch slots %d: want 1-%d, or 0 for the run config's own", ov.Parallel, StrataMaxParallel)
@@ -109,6 +123,7 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		HasVision:     len(rc.Vision) > 0,
 		EffortLevels:  strataEffortLevels(path, rc.Tokenizer),
 		Parallel:      strataParallel(rc),
+		KvResident:    int(math.Max(0, strataArgFloat(rc.Args, "--kv-resident"))),
 	}, true
 }
 
@@ -183,6 +198,7 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 		Kv:         ov.StrataKv,
 		Spec:       ov.StrataSpec,
 		Parallel:   m.Parallel,
+		KvResident: ov.StrataKvResident,
 	}
 	// The slot count: the override's, else the run config's own. 1 is how an
 	// override turns a batched run config back into one request at a time, and
@@ -311,6 +327,37 @@ func StrataProfiled(m StrataModel) bool {
 // config names one.
 const strataDefaultCtx = 32768
 
+// strataKvStreamCells is the --kv-resident window a launch streams with: the
+// block's, else the run config's own. 0 when the K/V is not streamed: off, or
+// a context no bigger than the window (the engine streams only past it).
+func strataKvStreamCells(m StrataModel, sc config.StrataConfig, ctx int) int {
+	n := sc.KvResident
+	if n == 0 {
+		n = m.KvResident
+	}
+	if n <= 0 || ctx <= n {
+		return 0
+	}
+	return n
+}
+
+// strataKvPinnedGB is the pinned RAM a launch's streamed K/V takes (the whole
+// K/V of every session), 0 when it does not stream or the model has no profile.
+func strataKvPinnedGB(m StrataModel, sc config.StrataConfig) float64 {
+	ctx := sc.MaxContext
+	if ctx <= 0 {
+		ctx = m.MaxContext
+	}
+	if ctx <= 0 {
+		ctx = strataDefaultCtx
+	}
+	if strataKvStreamCells(m, sc, ctx) == 0 {
+		return 0
+	}
+	// Any budget: only the RAM side is read.
+	return StrataEstimate(m, sc, 24).KvPinnedRamGB
+}
+
 // strataPrefillTokens is the prompt chunk a --prefill value asks for, 0 when it
 // does not name one ("auto" alone sizes itself inside the engine).
 func strataPrefillTokens(v string) int {
@@ -366,6 +413,15 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 		res.StrataBatch = sc.Parallel
 	}
 	kvMiB := (c*(kvB+p.kvExtraBytes)/mib + p.stateMiB) * sessions
+	// KV streaming: only the window's K/V stays on the card; the per-cell
+	// indexing (kvExtraBytes) does not stream (Strata measured ~1.8 KB per cell
+	// beyond 32K on an RTX 5090), and the whole K/V goes to pinned RAM.
+	if n := strataKvStreamCells(m, sc, ctx); n > 0 {
+		kvMiB = ((float64(n)*kvB+c*p.kvExtraBytes)/mib + p.stateMiB) * sessions
+		res.StrataKvResident = n
+		res.KvPinnedRamGB = round2(c * (kvB + p.kvExtraBytes) * sessions / gib)
+		res.EstRamGB = round2(res.EstRamGB + res.KvPinnedRamGB)
+	}
 	mtpMiB := 0.0
 	if sc.MTP != "" {
 		mtpMiB = p.mtpBaseMiB + c*(kvB*p.mtpShare+p.mtpExtraBytes)/mib

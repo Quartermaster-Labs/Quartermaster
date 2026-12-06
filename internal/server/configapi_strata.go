@@ -68,6 +68,7 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 		HasMtp: m.MTP != "",
 		Kv:     m.Kv, Spec: m.Spec, MaxContext: m.MaxContext, Prefill: auto.Prefill,
 		MtpSpec: mtpSpec, RamKeepGiB: auto.RamKeepGiB,
+		KvResident: m.KvResident, KvResidentDefault: autogen.StrataKvResidentDefault, KvResidentMin: autogen.StrataKvResidentMin,
 		KvTypes:  autogen.StrataKvTypes,
 		Profiled: autogen.StrataProfiled(m),
 		Fit:      autogen.StrataFitInfo(m),
@@ -243,6 +244,7 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 	ov.StrataMtp = q.Get("strataMtp")
 	ov.StrataSpec, _ = strconv.Atoi(q.Get("strataSpec"))
 	ov.StrataPrefill = q.Get("strataPrefill")
+	ov.StrataKvResident, _ = strconv.Atoi(q.Get("strataKvResident"))
 	ov.Mmproj = q.Get("mmproj")
 	if err := autogen.StrataKnobErr(ov); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())

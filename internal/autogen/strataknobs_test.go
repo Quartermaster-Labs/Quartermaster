@@ -194,6 +194,22 @@ func TestGenerate_StrataKnobs(t *testing.T) {
 	if sc.Kv != "fp16" || sc.Spec != 4 || sc.MTP != "" || sc.Prefill != "auto:65536" || sc.RamKeepGiB != 12 {
 		t.Errorf("knobs not emitted: %+v", sc)
 	}
+
+	// KV streaming at a 256K window: the block carries the window and estRamGB
+	// grows by the pinned K/V.
+	plain := cfg.Models["strata-demo"].EstRamGB
+	gf.Overrides[0].Ctx, gf.Overrides[0].StrataKv, gf.Overrides[0].StrataKvResident = 262144, "", StrataKvResidentDefault
+	out, err = Generate(gf, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = config.LoadConfigFromReader(strings.NewReader(out)); err != nil {
+		t.Fatal(err)
+	}
+	st := cfg.Models["strata-demo"]
+	if st.Strata.KvResident != StrataKvResidentDefault || st.EstRamGB < plain+1 {
+		t.Errorf("streaming: kvResident %d, estRam %.2f vs %.2f", st.Strata.KvResident, st.EstRamGB, plain)
+	}
 }
 
 // The pack's chat template gives a Strata model its effort ladder, so the
@@ -230,5 +246,83 @@ func TestGenerate_StrataEffortLadder(t *testing.T) {
 	qwen4 := "{%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}{{- raise_exception('x') -}}{%- endif -%}"
 	if got := ladder(qwen4); strings.Join(got, ",") != "xhigh,high,low" {
 		t.Errorf("ladder = %v, want [xhigh high low]", got)
+	}
+}
+
+// KV streaming keeps only the window's K/V on the card (plus the per-cell
+// indexing, which does not stream), hands the freed VRAM to the expert cache,
+// and moves the whole K/V into pinned RAM.
+func TestStrataEstimate_KvStreaming(t *testing.T) {
+	m := qwen4Strata()
+	p := strataProfiles["qwen4-35b-a3b/ud-iq4_xs"]
+	full := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144}), 21)
+	sc := StrataBlock(m, &Override{Ctx: 262144, StrataKvResident: StrataKvResidentDefault})
+	if sc.KvResident != StrataKvResidentDefault {
+		t.Fatalf("block kvResident = %d", sc.KvResident)
+	}
+	st := StrataEstimate(m, sc, 21)
+	strataSum(t, st)
+	if st.StrataKvResident != StrataKvResidentDefault || st.EstVramGB != full.EstVramGB {
+		t.Fatalf("streamed: window %d, total %.2f vs %.2f", st.StrataKvResident, st.EstVramGB, full.EstVramGB)
+	}
+	if st.KvReserveGB >= full.KvReserveGB || st.ExpertSlots <= full.ExpertSlots {
+		t.Errorf("streaming freed nothing: kv %.2f vs %.2f, slots %d vs %d", st.KvReserveGB, full.KvReserveGB, st.ExpertSlots, full.ExpertSlots)
+	}
+	// The pinned copy is the whole K/V: the full-VRAM reserve less the state.
+	if want := full.KvReserveGB - p.stateMiB/1024; math.Abs(st.KvPinnedRamGB-want) > 0.02 {
+		t.Errorf("pinned RAM %.2f GB for a %.2f GB K/V", st.KvPinnedRamGB, full.KvReserveGB)
+	}
+	if math.Abs(st.EstRamGB-(full.EstRamGB+st.KvPinnedRamGB)) > 0.02 {
+		t.Errorf("estRam %.2f, want %.2f + %.2f pinned", st.EstRamGB, full.EstRamGB, st.KvPinnedRamGB)
+	}
+
+	// A context inside the window does not stream.
+	small := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 32768, StrataKvResident: StrataKvResidentDefault}), 21)
+	if small.StrataKvResident != 0 || small.KvPinnedRamGB != 0 {
+		t.Errorf("32K ctx streamed: %+v", small)
+	}
+	// The run config's own window applies when the override says nothing, and
+	// -1 overrules it.
+	m.KvResident = StrataKvResidentDefault
+	if r := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144}), 21); r.StrataKvResident != StrataKvResidentDefault {
+		t.Errorf("run config's window ignored: %d", r.StrataKvResident)
+	}
+	if r := StrataEstimate(m, StrataBlock(m, &Override{Ctx: 262144, StrataKvResident: StrataKvStreamOff}), 21); r.StrataKvResident != 0 || r.KvPinnedRamGB != 0 {
+		t.Errorf("off still streams: %+v", r)
+	}
+}
+
+func TestStrataKnobErr_KvResident(t *testing.T) {
+	for _, n := range []int{0, StrataKvStreamOff, StrataKvResidentMin, StrataKvResidentDefault, 1 << 20} {
+		if err := StrataKnobErr(Override{StrataKvResident: n}); err != nil {
+			t.Errorf("%d refused: %v", n, err)
+		}
+	}
+	for _, n := range []int{-2, 1, StrataKvResidentMin - 1, 1<<24 + 1} {
+		if StrataKnobErr(Override{StrataKvResident: n}) == nil {
+			t.Errorf("%d accepted", n)
+		}
+	}
+}
+
+// A load recorded with a streamed K/V stays out of the fit; one whose context
+// fit inside its window did not stream and counts.
+func TestStrataFitLoads_SkipsStreamed(t *testing.T) {
+	l := StrataLoad{Engine: "e", Slots: 100, CacheMiB: 1000, Ctx: 262144}
+	streamed, inside := l, l
+	streamed.KvResident = 32768
+	inside.Ctx, inside.KvResident = 32768, 32768
+	m := StrataModel{Loads: []StrataLoad{l, streamed, inside}}
+	got := strataFitLoads(m)
+	if len(got) != 2 {
+		t.Fatalf("fit loads = %+v", got)
+	}
+	for _, g := range got {
+		if g.KvResident > 0 && g.Ctx > g.KvResident {
+			t.Errorf("streamed load in the fit: %+v", g)
+		}
+	}
+	if strataLoadBlock(l).KvResident != StrataKvStreamOff || strataLoadBlock(streamed).KvResident != 32768 {
+		t.Errorf("load blocks: %+v / %+v", strataLoadBlock(l), strataLoadBlock(streamed))
 	}
 }

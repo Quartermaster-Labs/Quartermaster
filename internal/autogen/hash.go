@@ -420,7 +420,9 @@ const hashCacheSuffix = ".modelhash"
 // (moeub.go).
 // v150: a Strata override's parallel sets the batch slots, and a Strata model
 // emits its named variants as "<id>-<variant>".
-const genVersion = "v150"
+// v153: a Strata override's strataKvResident emits strata.kvResident (KV
+// streaming), and a streamed model's estRamGB carries its pinned K/V.
+const genVersion = "v153"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

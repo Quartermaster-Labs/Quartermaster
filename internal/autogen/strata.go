@@ -121,6 +121,9 @@ type StrataModel struct {
 	// Parallel is the run config's batch slot count (strataParallel), 0 when it
 	// asks for none.
 	Parallel int
+	// KvResident is the run config's own --kv-resident, 0 when it sets none
+	// (the whole K/V in VRAM).
+	KvResident int
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -404,6 +407,9 @@ func mergeStrataVariant(base Override, v VariantSpec) Override {
 	if v.StrataRamKeepGiB > 0 {
 		o.StrataRamKeepGiB = v.StrataRamKeepGiB
 	}
+	if v.StrataKvResident != 0 {
+		o.StrataKvResident = v.StrataKvResident
+	}
 	if v.Mmproj != "" {
 		o.Mmproj = v.Mmproj
 	}
@@ -450,13 +456,15 @@ func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendE
 	if mmproj != "" {
 		estRam += strataVisionRamGB(mmproj, visionGpu)
 	}
+	sc := StrataBlock(m, ov)
+	// A streamed K/V sits in pinned RAM, which nothing can page out.
+	estRam += strataKvPinnedGB(m, sc)
 	writeEstRam(b, estRam)
 	if ov != nil && ov.Unlisted {
 		b.WriteString("    unlisted: true\n")
 	}
 	writeDisplayName(b, s, name)
 	b.WriteString("    strata:\n")
-	sc := StrataBlock(m, ov)
 	fmt.Fprintf(b, "      source: %q\n", sc.Source)
 	fmt.Fprintf(b, "      reserveMiB: %d\n", sc.ReserveMiB)
 	if sc.MaxContext > 0 {
@@ -479,6 +487,9 @@ func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendE
 	}
 	if sc.Spec > 0 {
 		fmt.Fprintf(b, "      spec: %d\n", sc.Spec)
+	}
+	if sc.KvResident != 0 {
+		fmt.Fprintf(b, "      kvResident: %d\n", sc.KvResident)
 	}
 	if mmproj != "" {
 		fmt.Fprintf(b, "      mmproj: %q\n", filepath.ToSlash(mmproj))

@@ -119,6 +119,7 @@ type variantDTO struct {
 	StrataSpec       int     `json:"strataSpec,omitempty"`
 	StrataPrefill    string  `json:"strataPrefill,omitempty"`
 	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
+	StrataKvResident int     `json:"strataKvResident,omitempty"`
 }
 
 // overrideDTO is the curated JSON shape of a per-model override (the cogwheel
@@ -151,6 +152,7 @@ type overrideDTO struct {
 	StrataSpec       int     `json:"strataSpec,omitempty"`
 	StrataPrefill    string  `json:"strataPrefill,omitempty"`
 	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
+	StrataKvResident int     `json:"strataKvResident,omitempty"`
 	// Mmproj places the vision twin's CLIP projector: "" auto | "gpu" | "ram"
 	// (--no-mmproj-offload) | "none" (no twin at all).
 	Mmproj          string `json:"mmproj"`
@@ -371,6 +373,12 @@ type strataInfoDTO struct {
 	// keeps free.
 	MtpSpec    int     `json:"mtpSpec"`
 	RamKeepGiB float64 `json:"ramKeepGiB"`
+	// KvResident is the run config's own --kv-resident (0: the K/V stays in
+	// VRAM); KvResidentDefault the window "on" asks for, KvResidentMin the
+	// engine's smallest.
+	KvResident        int `json:"kvResident"`
+	KvResidentDefault int `json:"kvResidentDefault"`
+	KvResidentMin     int `json:"kvResidentMin"`
 	// KvTypes are the --kv choices. Profiled is whether QM has a VRAM model for
 	// it (otherwise the estimate is one undivided total); Fit says where that
 	// model came from (built in, or fitted from N recorded loads) and how the
@@ -417,7 +425,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
 		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
 		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
-		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB,
+		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB, StrataKvResident: v.StrataKvResident,
 	}
 }
 
@@ -469,7 +477,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		VramTargetGB: o.VramTargetGB, CpuOffload: o.CpuOffload, Mmproj: o.Mmproj,
 		Device: o.Device, SwapGroup: o.SwapGroup,
 		StrataKv: o.StrataKv, StrataMtp: o.StrataMtp, StrataSpec: o.StrataSpec,
-		StrataPrefill: o.StrataPrefill, StrataRamKeepGiB: o.StrataRamKeepGiB,
+		StrataPrefill: o.StrataPrefill, StrataRamKeepGiB: o.StrataRamKeepGiB, StrataKvResident: o.StrataKvResident,
 		Spec: o.Spec, ReasoningFmt: o.ReasoningFmt, ReasoningBudget: o.ReasoningBudget,
 		FlashAttn: o.FlashAttn, Mmap: o.Mmap, Mlock: o.Mlock,
 		Threads: o.Threads, Parallel: o.Parallel, Ub: o.Ub,
@@ -539,7 +547,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
 		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
 		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
-		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB,
+		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB, StrataKvResident: v.StrataKvResident,
 	}
 }
 
@@ -589,6 +597,7 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.StrataSpec = body.StrataSpec
 	ov.StrataPrefill = strings.TrimSpace(body.StrataPrefill)
 	ov.StrataRamKeepGiB = body.StrataRamKeepGiB
+	ov.StrataKvResident = body.StrataKvResident
 	ov.Mmproj = body.Mmproj
 	ov.Spec = body.Spec
 	ov.ReasoningFmt = body.ReasoningFmt

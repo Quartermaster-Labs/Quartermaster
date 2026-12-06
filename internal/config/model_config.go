@@ -339,6 +339,11 @@ type StrataConfig struct {
 	// The spawn writes it as the derived run config's "parallel" and strips the
 	// args' own, so this is the one source. 0 or 1 is one at a time.
 	Parallel int `yaml:"parallel"`
+	// KvResident is --kv-resident (KV streaming): N > 0 keeps N cells of each
+	// attention layer in VRAM and the whole K/V in pinned RAM, so the freed
+	// VRAM goes to the expert cache. -1 strips the run config's own flag (the
+	// whole K/V in VRAM). 0 leaves the run config alone.
+	KvResident int `yaml:"kvResident"`
 }
 
 // Empty reports whether this model carries no Strata block.
