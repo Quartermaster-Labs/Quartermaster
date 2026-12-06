@@ -232,3 +232,40 @@ func TestGenerate_StrataEffortLadder(t *testing.T) {
 		t.Errorf("ladder = %v, want [xhigh high low]", got)
 	}
 }
+
+// The n-gram residency knob: only disk and ram reach the block, and only a
+// table that ends up in RAM (the knob's, else the run config's own --ple-io) is
+// charged to the RAM estimate.
+func TestStrata_PleIo(t *testing.T) {
+	m := qwen4Strata()
+	m.PleGB = 10.73
+	if sc := StrataBlock(m, nil); sc.PleIo != "" {
+		t.Errorf("Auto set --ple-io %q", sc.PleIo)
+	}
+	for in, want := range map[string]string{"disk": "disk", " RAM ": "ram", "vram": "", "": ""} {
+		if sc := StrataBlock(m, &Override{NgramIo: in}); sc.PleIo != want {
+			t.Errorf("ngramIo %q -> PleIo %q, want %q", in, sc.PleIo, want)
+		}
+	}
+	base := StrataEstimate(m, StrataBlock(m, nil), 21).EstRamGB
+	ram := StrataEstimate(m, StrataBlock(m, &Override{NgramIo: "ram"}), 21).EstRamGB
+	if math.Abs(ram-base-10.73) > 0.01 {
+		t.Errorf("ram-resident table charged %.2f, want 10.73 (base %.2f)", ram-base, base)
+	}
+	// The run config's own --ple-io ram counts on Auto, and disk overrides it.
+	m.PleIo = "ram"
+	if got := StrataEstimate(m, StrataBlock(m, nil), 21).EstRamGB; got != ram {
+		t.Errorf("run config ram: %.2f, want %.2f", got, ram)
+	}
+	if got := StrataEstimate(m, StrataBlock(m, &Override{NgramIo: "disk"}), 21).EstRamGB; got != base {
+		t.Errorf("disk over run config ram: %.2f, want %.2f", got, base)
+	}
+	// A variant's pick wins over the base's; a blank one inherits.
+	b := Override{NgramIo: "ram"}
+	if o := mergeStrataVariant(b, VariantSpec{Name: "v", NgramIo: "disk"}); o.NgramIo != "disk" {
+		t.Errorf("variant disk -> %q", o.NgramIo)
+	}
+	if o := mergeStrataVariant(b, VariantSpec{Name: "v"}); o.NgramIo != "ram" {
+		t.Errorf("blank variant -> %q, want inherited ram", o.NgramIo)
+	}
+}

@@ -239,3 +239,29 @@ func TestNgram_FlagTable(t *testing.T) {
 		}
 	}
 }
+
+// A table read into RAM is charged to estRamGB; one streamed from disk is not.
+func TestNgram_RamResidentCharged(t *testing.T) {
+	row := GgufRow{FullPath: "/m/q-00001-of-00002.gguf", NgramPath: "/m/ngram/t.gguf", NgramSizeGB: 38.1}
+	meta := Metadata{HostWeightsGB: 10.7}
+	if gb := ngramResidentGB(meta, row, &Override{NgramIo: "ram"}); gb != 38.1 {
+		t.Errorf("paired table in RAM = %g, want 38.1", gb)
+	}
+	if gb := ngramResidentGB(meta, GgufRow{FullPath: "/m/plain.gguf"}, &Override{NgramIo: "ram"}); gb != 10.7 {
+		t.Errorf("in-set table in RAM = %g, want 10.7", gb)
+	}
+	for _, ov := range []*Override{nil, {}, {NgramIo: "disk"}, {NgramIo: "ram", NgramFile: NoneSentinel}} {
+		want := 0.0
+		if ov != nil && ov.NgramIo == "ram" {
+			want = 10.7 // "none" drops the external table, the in-set one is still read in
+		}
+		if gb := ngramResidentGB(meta, row, ov); gb != want {
+			t.Errorf("%+v charged %g, want %g", ov, gb, want)
+		}
+	}
+	var b strings.Builder
+	emitProfile(&b, Settings{MaxRamGB: 30}, meta, row, profile{Name: "q"}, 4096, 99, 0, LoadPlan{EstRamGB: 2}, "f16", "f16", false, &Override{NgramIo: "ram"})
+	if !strings.Contains(b.String(), "estRamGB: 40.1") {
+		t.Errorf("estRamGB not charged:\n%s", b.String())
+	}
+}

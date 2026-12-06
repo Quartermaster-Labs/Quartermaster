@@ -339,6 +339,12 @@ type StrataConfig struct {
 	// The spawn writes it as the derived run config's "parallel" and strips the
 	// args' own, so this is the one source. 0 or 1 is one at a time.
 	Parallel int `yaml:"parallel"`
+	// PleIo is where the engine reads the n-gram (PLE) table from: "ram" sets
+	// --ple-io ram (the table locked in RAM), "disk" sets --ple-io direct
+	// (unbuffered SSD reads, which also stops the engine choosing RAM by its own
+	// residency policy). Empty leaves the run config's own value, and with it
+	// that policy.
+	PleIo string `yaml:"pleIo"`
 }
 
 // Empty reports whether this model carries no Strata block.

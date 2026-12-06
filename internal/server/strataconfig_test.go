@@ -642,3 +642,26 @@ func TestDropEngineFlag(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// ram and disk both pin --ple-io (disk as direct, which also keeps the
+// engine's own residency policy from choosing RAM); blank leaves setup's value.
+func TestDeriveStrataConfig_PleIo(t *testing.T) {
+	raw, err := os.ReadFile(recordedStrataRunConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := flagValue(engineArgs(t, decodeDerived(t, raw)), "--ple-io")
+	for pio, want := range map[string]string{"ram": "ram", "disk": "direct", "": before} {
+		out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", PleIo: pio})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := engineArgs(t, decodeDerived(t, out))
+		if v, _ := flagValue(args, "--ple-io"); v != want {
+			t.Errorf("PleIo %q: --ple-io = %q, want %q in %v", pio, v, want, args)
+		}
+		if n := strings.Count(strings.Join(args, " "), "--ple-io "); want != "" && n != 1 {
+			t.Errorf("PleIo %q: --ple-io appears %d times", pio, n)
+		}
+	}
+}

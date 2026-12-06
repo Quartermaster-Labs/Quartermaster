@@ -73,6 +73,7 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 		Fit:      autogen.StrataFitInfo(m),
 		Mmproj:   mc.Strata.Mmproj, OwnVision: m.HasVision,
 		Parallel: m.Parallel, MaxParallel: autogen.StrataMaxParallel, Backend: backendID,
+		PleGB: m.PleGB, PleIo: m.PleIo,
 	}
 	return resp
 }
@@ -216,7 +217,7 @@ func engineArgLines(args []string) []string {
 // strataEstimate answers the estimate route for a Strata model. actual=true
 // describes the loaded block (the dashboard's VRAM band); otherwise the query
 // carries the editor's form (ctx, vram, parallel, strataKv, strataMtp,
-// strataSpec, strataPrefill) on top of QM's defaults. The budget is the form's vram, else
+// strataSpec, strataPrefill, ngramIo) on top of QM's defaults. The budget is the form's vram, else
 // the model's estVramGB: the spawn's reserve leaves the engine exactly that.
 func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc config.ModelConfig) {
 	m := s.strataModelOf(mc)
@@ -244,6 +245,11 @@ func (s *Server) strataEstimate(w http.ResponseWriter, r *http.Request, mc confi
 	ov.StrataSpec, _ = strconv.Atoi(q.Get("strataSpec"))
 	ov.StrataPrefill = q.Get("strataPrefill")
 	ov.Mmproj = q.Get("mmproj")
+	if msg := ngramIoErr(q.Get("ngramIo")); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	ov.NgramIo = strings.ToLower(strings.TrimSpace(q.Get("ngramIo")))
 	if err := autogen.StrataKnobErr(ov); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return

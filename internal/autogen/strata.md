@@ -511,7 +511,7 @@ Generated from a control file naming the Strata row, `strataDataDir` and `custom
 | `--mmap-experts` | `strata.exe` | opt out of the arena: experts are `MapViewOfFile`d and read through the OS file cache (`serve/server_parts/engines.py` `experts_loading_words`, setup uses it on unified-memory GPUs) |
 | `--resident-budget-gib N` | `strata.exe` | the N GiB most-used experts in RAM, the rest read from the model files; setup's rule is `nominal RAM - 17`, at least 8 (`setup.py` `resident_budget_gib`) and it is only written for a low-RAM PC |
 | `--resident-experts` | `strata.exe` | low-RAM resident mode: copied only when it fits beside the engine's own headroom |
-| `--ple-io direct\|mmap\|ram` | `strata.exe` | PLE n-gram table reads; default `direct` (unbuffered SSD, no RAM). `ram` locks 10.7 GiB |
+| `--ple-io direct\|mmap\|ram` | `strata.exe` | PLE n-gram table reads. With no flag the engine decides (0.1.75.1): `ram` when the table plus the expert arena still to fill fit in available RAM (`STRATA_PLE_AUTO_RAM=0` turns that off), else direct, switching to `mmap` when direct reads measure slow. `ram` locks the whole table (10.7 GiB for Qwen4). **QM's ngramIo knob** (below) |
 | `--ram-keep-gib W` | `strata.exe` | RAM to leave free (`STRATA_RAM_KEEP_GIB` is the env twin, default 0). The full arena is used only if W GiB stay available after it; otherwise the hottest experts get a RAM copy that leaves max(W, 8 GiB on Windows) free and the rest are read from the model files. Strata's setup recommends 8 on 32 GB hosts. **QM sets it** (below) |
 | `--ram-budget-mib N` / `--ssd-experts` | `strata-q4-lite.exe` / NVFP4 | the `.strata` build's RAM budget (`auto` = physical RAM minus `ENGINE_RAM_RESERVE_GIB` 10), the rest stays on the drive; NOT accepted by `strata.exe` |
 
@@ -536,6 +536,22 @@ otherwise copies just the hottest experts, reading the rest from the files. So:
   old `estRamGB + 4`.
 - `estRamGB` is unchanged: the scheduler still charges the whole model, the conservative side, since
   an engine that finds more RAM free takes it.
+
+## N-gram table: ngramIo -> strata.pleIo
+
+The editor's n-gram knob reaches Strata as `strata.pleIo`, and Strata keeps three states where llama
+has two:
+
+- `""` (Auto): no flag, the run config's own `--ple-io` (if any) and the engine's residency policy
+  above. This is the default and the right one on a 32 GB box: `ram` there takes 10.7 GiB the expert
+  arena would otherwise use.
+- `disk` -> `--ple-io direct`. Not the same as Auto, because Auto may choose RAM by itself.
+- `ram` -> `--ple-io ram`, and the table's file size (`StrataModel.PleGB`, read off `--ple-gguf`) is
+  added to `estRamGB` so the RAM pool sees it. The run config's own `--ple-io ram` on Auto is charged
+  the same way. Auto's possible RAM pick is NOT charged: the engine only takes it when it fits.
+- `vram` is refused (`ngramIoErr`): the engine reads the table on the CPU.
+
+The form shows the select only when the run config has a `--ple-gguf` (`strataInfoDTO.pleGB`).
 
 ## HIP device: hipOrdinal (stratahip.go)
 

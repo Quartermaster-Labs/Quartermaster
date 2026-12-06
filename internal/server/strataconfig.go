@@ -290,7 +290,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			}
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 || sc.PleIo != "" {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -327,6 +327,15 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		}
 		if sc.Kv != "" {
 			args = setEngineFlag(args, "--kv", sc.Kv)
+		}
+		// The n-gram table. "disk" is --ple-io direct rather than a dropped flag:
+		// with no flag the engine locks the table in RAM by itself when RAM looks
+		// free, which is exactly what a user who picked disk is refusing.
+		switch sc.PleIo {
+		case "ram":
+			args = setEngineFlag(args, "--ple-io", "ram")
+		case "disk":
+			args = setEngineFlag(args, "--ple-io", "direct")
 		}
 		if err := set("args", args); err != nil {
 			return nil, err

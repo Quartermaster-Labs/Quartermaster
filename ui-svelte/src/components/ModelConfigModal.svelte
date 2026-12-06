@@ -356,6 +356,10 @@
   let strataSpec = $state("");
   let strataPrefill = $state("");
   let strataRamKeepGiB = $state<number | "">("");
+  // The n-gram table on Strata keeps "disk" distinct from "": disk forces
+  // --ple-io direct, blank leaves the engine's own residency policy (which may
+  // pick RAM). The llama form's adv.ngramIo folds the two together.
+  let strataPleIo = $state("");
   // vLLM's built-in --tool-call-parser names (`vllm serve --help=tool-call-parser`).
   // Suggestions only: a --tool-parser-plugin registers names no list can know.
   const VLLM_TOOL_PARSERS: ComboOption[] = [
@@ -652,7 +656,7 @@
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
       defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
-      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env, slotCacheOn, mmprojMode,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, strataPleIo, env, slotCacheOn, mmprojMode,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
       selectedV?.threads, selectedV?.parallel, selectedV?.ub, selectedV?.vramTargetGB,
@@ -746,6 +750,7 @@
         strataSpec: v.strataSpec || base.strataSpec || 0,
         strataPrefill: (v.strataPrefill ?? "").trim() || base.strataPrefill || "",
         strataRamKeepGiB: v.strataRamKeepGiB || base.strataRamKeepGiB || 0,
+        ngramIo: v.ngramIo || base.ngramIo || "",
         // Blank inherits the model's text (unless it is switched off), "none"
         // drops it.
         customArgs: inheritStr(v.customArgs, base.customArgsOff ? "" : base.customArgs),
@@ -920,6 +925,11 @@
   const ONOFF_INHERIT: SelectOption[] = optList(["", "on", "off"], "inherit");
   const NGRAM_IO_OPTS: SelectOption[] = [
     { value: "", label: "Stream from disk (default)" },
+    { value: "ram", label: "Keep in RAM" },
+  ];
+  const STRATA_PLE_IO_OPTS: SelectOption[] = [
+    { value: "", label: "Auto (engine decides)" },
+    { value: "disk", label: "Stream from disk" },
     { value: "ram", label: "Keep in RAM" },
   ];
   const NGRAM_IO_OPTS_VARIANT: SelectOption[] = [
@@ -1103,6 +1113,7 @@
     strataSpec = o?.strataSpec ? String(o.strataSpec) : "";
     strataPrefill = o?.strataPrefill ?? "";
     strataRamKeepGiB = o?.strataRamKeepGiB ? o.strataRamKeepGiB : "";
+    strataPleIo = o?.ngramIo ?? "";
     reasoningOn = (o?.reasoningFmt ?? "") !== "off";
     reasoningBudget = o?.reasoningBudget ? o.reasoningBudget : "";
     preserveThinking = o?.preserveThinking ?? true;
@@ -1386,8 +1397,8 @@
       selectedV?.parallel, selectedV?.customArgs,
       // Strata: KV type, the MTP head and the draft window come out of the
       // expert cache; the prompt chunk borrows from it. So does a GPU picture reader.
-      strataKv, strataMtpOff, strataSpec, strataPrefill, mmprojMode,
-      selectedV?.strataKv, selectedV?.strataMtp, selectedV?.strataSpec, selectedV?.strataPrefill,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataPleIo, mmprojMode,
+      selectedV?.strataKv, selectedV?.strataMtp, selectedV?.strataSpec, selectedV?.strataPrefill, selectedV?.ngramIo,
     ];
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
@@ -1457,6 +1468,7 @@
             strataSpec: Number(selV?.strataSpec || strataSpec) || undefined,
             strataPrefill: (selV?.strataPrefill ?? "").trim() || strataPrefill.trim() || undefined,
             parallel: Number(selV?.parallel || parallel) || undefined,
+            ngramIo: selV?.ngramIo || strataPleIo || undefined,
             mmproj: mmprojMode || "ram",
           }
         : selectedV
@@ -1593,6 +1605,8 @@
       // otherwise flash a --lora with no filename into the box.
       loras: loras.filter((l) => l.path.trim() !== "").map((l) => ({ path: l.path.trim(), scale: l.scale })),
       ...advToOverride(),
+      // Strata keeps its own n-gram residency (disk and Auto differ there).
+      ...(strataMode ? { ngramIo: strataPleIo } : {}),
       // Launch text. llama-server and sd-server both compose customArgs; vllm
       // and the audio/SAM emitters still read the legacy extraArgs bucket, so the
       // same box feeds whichever applies. Off keeps the text saved but unapplied
@@ -2967,6 +2981,16 @@
             <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
           </label>
 
+          {#if st.pleGB || strataPleIo}
+            <label class="flex flex-col gap-1 text-sm">
+              <span class="text-txtsecondary flex items-center gap-1">
+                N-gram table{st.pleGB ? ` (${st.pleGB.toFixed(1)} GiB)` : ""}
+                {@render hint("--ple-io: where Strata reads this model's n-gram (PLE) table. Auto leaves it to the engine, which keeps it in RAM when it and the expert copy fit, and otherwise streams it. Stream from disk always reads it from the file (--ple-io direct): no RAM held, a little slower per token. Keep in RAM loads it whole (--ple-io ram), which is charged to the RAM budget and competes with the RAM copy of the experts. VRAM is not an option: the engine reads the table on the CPU.")}
+              </span>
+              <Select bind:value={strataPleIo} options={STRATA_PLE_IO_OPTS} ariaLabel="N-gram table residency" />
+            </label>
+          {/if}
+
           {#if st.ownVision}
             <p class="col-span-2 text-xs text-txtsecondary">Pictures: the run config has its own vision section, so Strata setup's choice of reader is used as written.</p>
           {:else if st.mmproj || mmprojMode === "none" || mmprojMode === "gpu"}
@@ -3134,6 +3158,16 @@
                 placeholder={`inherit (${Number(strataRamKeepGiB) || st.ramKeepGiB || 0})`}
               />
             </label>
+
+            {#if st.pleGB || sv.ngramIo}
+              <label class="flex flex-col gap-1 text-sm">
+                <span class="text-txtsecondary flex items-center gap-1">
+                  N-gram table
+                  {@render hint("--ple-io for this variant. Blank = inherit.")}
+                </span>
+                <Select bind:value={sv.ngramIo} options={[{ value: "", label: `inherit (${STRATA_PLE_IO_OPTS.find((o) => o.value === strataPleIo)?.label ?? "Auto"})` }, ...STRATA_PLE_IO_OPTS.slice(1)]} ariaLabel="N-gram table residency" />
+              </label>
+            {/if}
 
             <label class="flex items-center gap-2 text-sm">
               <Toggle size="sm" bind:checked={sv.unlisted} />

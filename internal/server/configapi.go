@@ -126,7 +126,7 @@ func ngramFileErr(p string) string {
 // third choice and the engine does not offer it.
 func ngramIoErr(v string) string {
 	if strings.EqualFold(strings.TrimSpace(v), "vram") {
-		return "the n-gram table cannot go in VRAM: llama.cpp keeps per_layer_token_embd in host memory on every placement. Use disk (streamed) or ram"
+		return "the n-gram table cannot go in VRAM: llama.cpp keeps per_layer_token_embd in host memory on every placement, and Strata reads it from disk or RAM only. Use disk (streamed) or ram"
 	}
 	if !autogen.ValidNgramIo(v) {
 		return "ngramIo must be empty, disk or ram, got " + strings.TrimSpace(v)

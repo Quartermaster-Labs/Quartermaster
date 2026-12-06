@@ -688,6 +688,10 @@ export interface StrataInfo {
   /** Id of the backend registry row (an entry of `backends`) whose install
    *  serves this model. "" from an older server. */
   backend: string;
+  /** Size of the run config's n-gram (PLE) table in GiB (0 = none). */
+  pleGB?: number;
+  /** The run config's own --ple-io ("" = the engine's residency policy). */
+  pleIo?: string;
 }
 
 /** "measured": fitted from this model's own recorded loads; "builtin": QM's
@@ -1075,6 +1079,8 @@ export interface EstimateParams {
   strataMtp?: string;
   strataSpec?: number;
   strataPrefill?: string;
+  /** Where the n-gram table lives: "" engine decides, "disk" streamed, "ram". */
+  ngramIo?: string;
 }
 
 // One token of a rendered launch command, with the provenance the editor needs
@@ -1168,6 +1174,7 @@ export async function estimatePlan(
   if (p.strataMtp) q.set("strataMtp", p.strataMtp);
   if (p.strataSpec) q.set("strataSpec", String(p.strataSpec));
   if (p.strataPrefill) q.set("strataPrefill", p.strataPrefill);
+  if (p.ngramIo) q.set("ngramIo", p.ngramIo);
   const response = await fetch(
     `/api/models/${encodeURIComponent(model)}/estimate?${q.toString()}`,
   );

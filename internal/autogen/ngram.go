@@ -188,3 +188,17 @@ func NgramInfoFor(ggufPath string, meta Metadata) (relevant bool, path string, s
 	}
 	return relevant, path, sizeGB
 }
+
+// ngramResidentGB is the RAM an n-gram table holds for a load's life: the
+// paired (or named) table, else the one inside the model's own shards, but only
+// when ngramIo "ram" reads it in. 0 on "disk", where llama's lazy mode leaves it
+// in reclaimable page cache.
+func ngramResidentGB(meta Metadata, row GgufRow, ov *Override) float64 {
+	if !ngramInRam(ov) {
+		return 0
+	}
+	if p, gb := ngramFor(row, ov.NgramFile); p != "" {
+		return gb
+	}
+	return meta.HostWeightsGB
+}

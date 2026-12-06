@@ -407,6 +407,10 @@ type strataInfoDTO struct {
 	Parallel    int    `json:"parallel"`
 	MaxParallel int    `json:"maxParallel"`
 	Backend     string `json:"backend"`
+	// PleGB is the size of the run config's n-gram (PLE) table (0 = none),
+	// PleIo its own --ple-io ("" = the engine's residency policy decides).
+	PleGB float64 `json:"pleGB"`
+	PleIo string  `json:"pleIo"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {

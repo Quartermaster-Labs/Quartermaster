@@ -109,7 +109,36 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		HasVision:     len(rc.Vision) > 0,
 		EffortLevels:  strataEffortLevels(path, rc.Tokenizer),
 		Parallel:      strataParallel(rc),
+		PleGB:         strataFileGB(strataArgString(rc.Args, "--ple-gguf")),
+		PleIo:         strings.ToLower(strataArgString(rc.Args, "--ple-io")),
 	}, true
+}
+
+// strataFileGB is a file's size in GiB, 0 for "" or a file that is gone.
+func strataFileGB(path string) float64 {
+	if path == "" {
+		return 0
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return round2(float64(fi.Size()) / gib)
+}
+
+// strataPleRamGB is the n-gram table a block locks in RAM: its whole file
+// when the block (or, on Auto, the run config) says --ple-io ram, else 0. The
+// engine's own residency policy can also pick RAM on Auto, but only when the
+// RAM is free at load, so it never needs to be reserved for.
+func strataPleRamGB(m StrataModel, sc config.StrataConfig) float64 {
+	pio := sc.PleIo
+	if pio == "" {
+		pio = m.PleIo
+	}
+	if pio != NgramIoRam {
+		return 0
+	}
+	return m.PleGB
 }
 
 // strataParallel is the run config's batch slot count: the "parallel" key, else
@@ -206,6 +235,12 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 	}
 	if m.MTP != "" && ov.StrataMtp != StrataMtpOff {
 		sc.MTP = filepath.ToSlash(m.MTP)
+	}
+	// The n-gram table: the same knob as llama's (Override.NgramIo), but on
+	// Strata "" and "disk" differ. "" keeps the run config's --ple-io and the
+	// engine's residency policy; "disk" forces direct reads.
+	if pio := strings.ToLower(strings.TrimSpace(ov.NgramIo)); pio == NgramIoDisk || pio == NgramIoRam {
+		sc.PleIo = pio
 	}
 	return sc
 }
@@ -335,7 +370,7 @@ func StrataEstimate(m StrataModel, sc config.StrataConfig, budgetGB float64) Est
 	if ctx <= 0 {
 		ctx = strataDefaultCtx
 	}
-	estRam := strataEstRamGB(m)
+	estRam := strataEstRamGB(m) + strataPleRamGB(m, sc)
 	if sc.Mmproj != "" {
 		estRam += strataVisionRamGB(sc.Mmproj, sc.MmprojGpu)
 	}
