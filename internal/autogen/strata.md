@@ -590,13 +590,16 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
   which a Strata cmd never has. So an enrolled `parallel: 2` model got ONE gate and QM queued every
   second request behind the first (measured 2026-12-06: walls 11 s / 22 s, the engine never saw two at
   once). Cost of the trade: a batched model gets no eviction-time save, so a GPU handoff re-prefills.
-- **What batching buys** (Qwen4-35B, 2x128k vs solo 256k, measured 2026-12-06 straight at the engine): batch
-  slots drop MTP drafts unless `--batch-mtp`, so two distinct cap61 streams together run 95 t/s without it
-  and 87-93 with it, against 106 for ONE solo MTP stream. Prefills are admitted one at a time: two 24k
-  prompts finish at 13 s and 24 s (each ~2100 pp, ~1950 summed), and a 24k prompt joining a decode stream
-  stalls that stream for its whole prefill (the decode averages ~48 t/s over its wall).
-  Each slot session also takes ~1.55 GiB from the expert cache at 128k (6759-6792 slots vs 7721). The win
-  is that a second user starts at once instead of queueing, not throughput.
+- **What batching buys** (Qwen4-35B, 2x128k vs solo 256k, measured 2026-12-06 straight at the engine). Compare
+  like with like: a wall-clock aggregate includes both prefills, an engine `predicted_per_second` does not.
+  Two distinct cap61 requests (1000 tokens each) end to end: 95 t/s batched vs 74 queued one after the other
+  (+28%). Decode alone: the two slots' rates sum to ~145 (67 + 78) vs 106 for one solo MTP stream (+36%,
+  in line with upstream's +31-39%), although batch slots drop MTP drafts. `--batch-mtp` decodes the same
+  (65 + 79) and ends lower end to end (87), as BATCHING.md predicts when most experts are resident.
+  Prefills are admitted one at a time: two 24k prompts finish at 13 s and 24 s (each ~2100 pp), and a 24k
+  prompt joining a decode stream slows that stream to ~48 t/s over its wall (it decodes for half of each chunk's
+  time, `STRATA_BATCH_DECODE_SHARE`). Each slot session takes ~1.55 GiB from the expert cache at 128k
+  (6759-6792 slots vs 7721); the batched run still read 14.8% of routed experts from the CPU.
 - Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
   the first and never the second.
 
