@@ -278,13 +278,16 @@ type overrideDTO struct {
 }
 
 type modelConfigResp struct {
-	Id         string `json:"id"`
-	Gguf       string `json:"gguf"`
-	Cmd        string `json:"cmd"`
-	MaxCtx     int    `json:"maxCtx"`     // trained context length (slider ceiling); 0 if unknown
-	BlockCount int    `json:"blockCount"` // transformer layers (denominator for -ngl); 0 if unknown
-	IsMTP      bool   `json:"isMTP"`      // model has nextn/MTP layers, or an mtp-* sidecar => draft-mtp usable
-	IsDflash   bool   `json:"isDflash"`   // paired *-dflash-*.gguf sidecar => draft-dflash usable
+	Id     string `json:"id"`
+	Gguf   string `json:"gguf"`
+	Cmd    string `json:"cmd"`
+	MaxCtx int    `json:"maxCtx"` // trained context length (slider ceiling); 0 if unknown
+	// MaxParallel is settings.maxParallelSlots: the editor's slot input max and
+	// the clamp its estimate readout applies, so both match what emit will run.
+	MaxParallel int  `json:"maxParallel"`
+	BlockCount  int  `json:"blockCount"` // transformer layers (denominator for -ngl); 0 if unknown
+	IsMTP       bool `json:"isMTP"`      // model has nextn/MTP layers, or an mtp-* sidecar => draft-mtp usable
+	IsDflash    bool `json:"isDflash"`   // paired *-dflash-*.gguf sidecar => draft-dflash usable
 	// DraftInherited marks a drafter that is NOT in this model's folder: it was
 	// borrowed from a header-compatible family member (autogen/family.go). Without
 	// it the editor offers draft-mtp/draft-dflash for a folder that visibly holds

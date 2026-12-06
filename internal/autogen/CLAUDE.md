@@ -547,7 +547,8 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   `Generate` multiplies the per-token KV cost by `profileParallel` **before** `sizeProfile` (so the
   clamp shrinks the per-slot ctx to what VRAM holds) and `emitProfile` multiplies the result back
   out into `-c ctx*parallel`. Both read the slot count through `EffectiveParallel`/`profileParallel`
-  (variant wins over the model-wide override, capped at `MaxParallelSlots`) — if one side ever reads
+  (variant wins over the model-wide override, capped at `MaxParallelSlots()`, which is
+  `settings.maxParallelSlots`, default 16; a hard 8 until v148) — if one side ever reads
   a different number, the server either over-commits VRAM or hands slot 1 the whole card.
   `/api/models` divides `-c` back down so the UI reports the per-conversation window.
 - **No `--kv-unified` (dropped in v131).** It puts every slot in ONE shared KV buffer, and each

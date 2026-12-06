@@ -170,7 +170,7 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 	// (PinnedHostGB) at the total, which hid a 2 x 128k spill from the demotion
 	// check. Capped like EffectiveParallel, so the slope multiplier and the
 	// split agree and the KV total stays the whole -c.
-	slots := min(argSlots(args), MaxParallelSlots)
+	slots := min(argSlots(args), MaxParallelSlots())
 	in := EstimateInput{
 		Ctx:      atoiFlag(args, "-c", "--ctx-size") / slots,
 		Parallel: slots,

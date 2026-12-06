@@ -157,19 +157,19 @@ func TestPins_ApplyToEstimate(t *testing.T) {
 
 // A pinned ctx must survive the sizer exactly, in the estimate and in the
 // command the editor previews: 5000 means 5000, not RoundedCtx(5000) = 4096.
+// An explicit unpinned ctx is exact too when it fits (the 13 x 10080 fleet
+// case): the sizer only floors windows it picks itself.
 func TestPinnedCtxIsExact(t *testing.T) {
 	meta := pinsTestMeta()
 	s := Settings{TargetVramGB: 40, VramOverheadGB: 1, ComputeBufFactor: 1}
 	s.applyDefaults()
 
-	// Without the exact flag the dense ladder rounds the same input down: this
-	// is the behaviour the pin must be able to turn off.
-	rounded, err := EstimatePlan(s, meta, EstimateInput{Ctx: 5000})
+	explicit, err := EstimatePlan(s, meta, EstimateInput{Ctx: 5000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rounded.Ctx != 4096 {
-		t.Fatalf("unpinned 5000 rounded to %d, want 4096 (test assumption broken)", rounded.Ctx)
+	if explicit.Ctx != 5000 {
+		t.Fatalf("explicit 5000 sized to %d, want 5000", explicit.Ctx)
 	}
 
 	var in EstimateInput
@@ -185,10 +185,41 @@ func TestPinnedCtxIsExact(t *testing.T) {
 	if math.Abs(pinned.KvReserveGB-wantKv) > 1e-9 {
 		t.Fatalf("kv reserve = %.4f, want %.4f at the pinned window", pinned.KvReserveGB, wantKv)
 	}
-	// The whole point: the pinned preview is lighter than the sizer's own pick of
-	// the same input, because the KV it charges is 5000 tokens wide.
-	if pinned.EstVramGB >= rounded.EstVramGB {
-		t.Fatalf("pinned est %.3f not below rounded est %.3f", pinned.EstVramGB, rounded.EstVramGB)
+}
+
+// A fleet of short windows on a MoE: 13 slots x 10080 is a 131040 pool. The
+// slot cap used to clamp 13 to 8 and the MoE branch floored the explicit
+// 10080 to 8192, so the launch ran 8 x 8192 (a 64k pool) instead.
+func TestEstimatePlan_moeFleetKeepsSlotsAndWindow(t *testing.T) {
+	meta := Metadata{
+		Architecture: "qwen3moe", BlockCount: 40, HeadCountKv: 2,
+		KeyLength: 256, ValueLength: 256, IsMoE: true, ExpertWeightShare: 0.9,
+		FileSizeGB: 18, ContextLength: 262144,
+	}
+	s := Settings{TargetVramGB: 21, VramOverheadGB: 0.5, ComputeBufFactor: 1}
+	s.applyDefaults()
+
+	one, err := EstimatePlan(s, meta, EstimateInput{Ctx: 10080, KvK: "q8_0", KvV: "q8_0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Ctx != 10080 {
+		t.Fatalf("explicit MoE ctx sized to %d, want 10080", one.Ctx)
+	}
+	fleet, err := EstimatePlan(s, meta, EstimateInput{Ctx: 10080, Parallel: 13, KvK: "q8_0", KvV: "q8_0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fleet.Ctx != 10080 {
+		t.Fatalf("per-slot ctx = %d, want 10080", fleet.Ctx)
+	}
+	m := GetKvCostModel(meta, "q8_0", "q8_0")
+	want := KvReserveGB(10080, 13*m.SlopeGB, 13*m.ConstGB)
+	if math.Abs(fleet.KvReserveGB-want) > 1e-9 {
+		t.Fatalf("kv reserve = %.4f, want %.4f (13 slots charged)", fleet.KvReserveGB, want)
+	}
+	if got := EffectiveParallel(&Override{Parallel: 13}); got != 13 {
+		t.Fatalf("EffectiveParallel(13) = %d, want 13", got)
 	}
 }
 

@@ -277,7 +277,7 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	// model": autogen writes it from the gguf header (general.architecture), so it
 	// is exact, and re-sniffing the file here could only disagree with the config
 	// the model will actually launch with.
-	resp := modelConfigResp{Id: realID, Gguf: gguf, Cmd: strings.TrimSpace(cmd), IsImage: isImage, IsVideo: isVideo, IsAudio: isAudio, IsSam: isSam, Is3D: is3D, Class: class, IsAudioCpp: hasMC && !mc.AudioCpp.Empty(), HasOverride: existing != nil}
+	resp := modelConfigResp{Id: realID, Gguf: gguf, Cmd: strings.TrimSpace(cmd), IsImage: isImage, IsVideo: isVideo, IsAudio: isAudio, IsSam: isSam, Is3D: is3D, Class: class, IsAudioCpp: hasMC && !mc.AudioCpp.Empty(), HasOverride: existing != nil, MaxParallel: autogen.MaxParallelSlots()}
 	if hasMC && slices.Contains(autogen.AudioCppWeightTypeFamilies, mc.AudioCpp.Family) {
 		if gf, err := autogen.LoadGenerateFile(s.autogen.GeneratePath, s.autogen.ModelsDir); err == nil {
 			resp.AudioWeightTypeAuto = autogen.AudioCppWeightTypeAuto(gf.Settings, existing, mc.AudioCpp.Family, mc.AudioCpp.SessionOptions)

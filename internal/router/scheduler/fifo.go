@@ -13,7 +13,9 @@ import (
 )
 
 // defaultConcurrencyLimit caps simultaneous in-flight requests per model when
-// the model config leaves concurrencyLimit unset.
+// the model config leaves concurrencyLimit unset. A model launched with more
+// server slots than this (llama-server --parallel, a Strata batch) is raised to
+// its slot count instead: see slotCount.
 const defaultConcurrencyLimit = 10
 
 // The hold: an agent loop is a burst of requests separated by however long its
@@ -125,7 +127,7 @@ func deriveModelParams(models map[string]config.ModelConfig) (limits map[string]
 	limits = make(map[string]int, len(models))
 	renderModels = make(map[string]bool)
 	for id, mc := range models {
-		limit := defaultConcurrencyLimit
+		limit := max(defaultConcurrencyLimit, slotCount(mc))
 		if mc.ConcurrencyLimit > 0 {
 			limit = mc.ConcurrencyLimit
 		}
@@ -591,6 +593,21 @@ func (s *FIFO) touch(modelID string) {
 // The wait is bounded by the client: a disconnect prunes it via OnCancel.
 func (s *FIFO) atLimit(modelID string) bool {
 	return s.inFlight[modelID] >= s.limit(modelID)
+}
+
+// slotCount is how many requests the upstream itself runs at once: llama-server's
+// --parallel / -np, or a Strata model's batch slots. 1 when neither is set. The
+// unset concurrency limit must not sit below it, or the queue holds back
+// requests the engine has idle slots for: 13 slots behind the default 10 left 3
+// of them empty and the 3 waiting clients stalled for a whole generation.
+func slotCount(mc config.ModelConfig) int {
+	n := mc.Strata.Parallel
+	if v, ok := config.ParseCmd(mc.Cmd).Value("-np", "--parallel"); ok {
+		if p, err := strconv.Atoi(v); err == nil && p > n {
+			n = p
+		}
+	}
+	return max(n, 1)
 }
 
 // limit returns the per-model concurrency cap, defaulting to
