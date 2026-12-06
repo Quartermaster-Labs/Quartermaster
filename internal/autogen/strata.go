@@ -121,6 +121,12 @@ type StrataModel struct {
 	// Parallel is the run config's batch slot count (strataParallel), 0 when it
 	// asks for none.
 	Parallel int
+	// PleGB is the size of the run config's --ple-gguf (the n-gram table), 0
+	// when it names none or the file is gone. PleIo is its own --ple-io
+	// ("direct", "mmap", "ram"; "" when its args set none, which leaves the
+	// engine's residency policy to choose).
+	PleGB float64
+	PleIo string
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -404,6 +410,9 @@ func mergeStrataVariant(base Override, v VariantSpec) Override {
 	if v.StrataRamKeepGiB > 0 {
 		o.StrataRamKeepGiB = v.StrataRamKeepGiB
 	}
+	if v.NgramIo != "" {
+		o.NgramIo = v.NgramIo
+	}
 	if v.Mmproj != "" {
 		o.Mmproj = v.Mmproj
 	}
@@ -445,7 +454,7 @@ func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendE
 	// taken: nothing else may be co-resident on the card with it.
 	writeEstVram(b, budget)
 	mmproj := strataProjector(m, ov, rows)
-	estRam := strataEstRamGB(m)
+	estRam := strataEstRamGB(m) + strataPleRamGB(m, StrataBlock(m, ov))
 	visionGpu := mmproj != "" && StrataVisionOnGPU(ov)
 	if mmproj != "" {
 		estRam += strataVisionRamGB(mmproj, visionGpu)

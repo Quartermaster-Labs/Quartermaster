@@ -919,6 +919,9 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			if v.Mmap != "" {
 				effOv.Mmap = v.Mmap
 			}
+			if v.NgramIo != "" {
+				effOv.NgramIo = v.NgramIo
+			}
 			if v.Mlock {
 				effOv.Mlock = true
 			}

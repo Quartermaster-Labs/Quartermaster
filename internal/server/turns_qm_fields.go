@@ -83,6 +83,8 @@ var qmFieldDocs = map[string]string{
 	"spec":             "speculative decoding spec (e.g. draft-mtp, draft-dflash, ngram-mod)",
 	"chatTemplateFile": "path to a .jinja chat template replacing the gguf's baked-in one (--chat-template-file). Use THIS field, never extraArgs",
 	"mmprojFile":       "path to the vision projector gguf (--mmproj) when it does not sit beside the model; also creates the -vision twin. Use THIS field, never extraArgs",
+	"ngramFile":        "path to the Qwen4 n-gram table gguf (--ple) when it is not shard 2 of the model; empty auto-pairs one from the model's folder or its ngram/ subfolder, none emits no --ple. Use THIS field, never extraArgs",
+	"ngramIo":          "where the n-gram table lives while loaded: disk (default, streamed on demand) or ram (read into system RAM). Never vram: the engine keeps it in host memory",
 	"loras":            "LoRA adapters bound in at spawn, [{path,scale}]; a bare path resolves against settings.loraDirs[\"llm\"]. scale null = --lora at llama.cpp's own 1.0, 0 = loaded but inert. Use THIS field, never extraArgs",
 	"customArgs":       "the user's launch-argument text, applied verbatim: a flag written here replaces the generated flag for the same setting. Prefer this over extraArgs",
 	"customArgsOff":    "true keeps customArgs stored but unapplied (the editor's enable toggle)",

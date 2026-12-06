@@ -96,6 +96,44 @@ func mmprojFileErr(p string) string {
 	return ""
 }
 
+// ngramFileErr validates an explicit --ple path at SAVE time: it must exist,
+// be a file, and be an n-gram table gguf (a shard whose only tensor is
+// per_layer_token_embd.weight). A model gguf here would load as a table and fail
+// deep inside llama.cpp with nothing the user can act on.
+func ngramFileErr(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.EqualFold(p, autogen.NoneSentinel) {
+		return ""
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "n-gram table file not found: " + p
+	}
+	if st.IsDir() {
+		return "n-gram table path is a directory, not a file: " + p
+	}
+	meta, err := autogen.ReadGgufMetadataCached(p)
+	if err != nil {
+		return "n-gram table file is not a readable gguf: " + p
+	}
+	if !meta.NgramTable {
+		return "not an n-gram table: " + p + " is not a table-only split shard (one per_layer_token_embd.weight tensor, no architecture)"
+	}
+	return ""
+}
+
+// ngramIoErr validates ngramIo. "vram" gets its own message: it is the obvious
+// third choice and the engine does not offer it.
+func ngramIoErr(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), "vram") {
+		return "the n-gram table cannot go in VRAM: llama.cpp keeps per_layer_token_embd in host memory on every placement, and Strata reads it from disk or RAM only. Use disk (streamed) or ram"
+	}
+	if !autogen.ValidNgramIo(v) {
+		return "ngramIo must be empty, disk or ram, got " + strings.TrimSpace(v)
+	}
+	return ""
+}
+
 // AutogenAdmin carries everything the per-model config endpoints need to edit
 // the UI-owned override sidecar, regenerate the config, and hot-reload. It is
 // set by main only when the server was started with -generate; otherwise the
@@ -333,6 +371,7 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 		// The projector the "-vision" twin loads, and whether it came from this
 		// model's folder. Same roots, so the index behind it is already warm.
 		resp.MmprojPath, _, resp.MmprojInherited = autogen.MmprojSidecarFor(roots, gguf)
+		resp.NgramRelevant, resp.NgramPath, resp.NgramSizeGB = autogen.NgramInfoFor(gguf, meta)
 	}
 	// Fleet-wide default variants (e.g. game) + the backend registry so the editor
 	// can surface + edit them.
@@ -399,6 +438,14 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := mmprojFileErr(body.MmprojFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := ngramFileErr(body.NgramFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := ngramIoErr(body.NgramIo); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
@@ -589,6 +636,14 @@ func (s *Server) handleAPIModelVariantPost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := mmprojFileErr(v.MmprojFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := ngramFileErr(v.NgramFile); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := ngramIoErr(v.NgramIo); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}

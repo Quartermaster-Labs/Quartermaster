@@ -51,6 +51,11 @@ type variantDTO struct {
 	// MmprojFile pins the projector path; empty inherits the model-wide value,
 	// autogen.NoneSentinel falls back to discovery. See autogen.Override.
 	MmprojFile string `json:"mmprojFile"`
+	// NgramFile pins the n-gram table (--ple); empty inherits the model-wide
+	// value, autogen.NoneSentinel emits no --ple. NgramIo is "" | "disk" | "ram".
+	// See autogen.Override.
+	NgramFile string `json:"ngramFile"`
+	NgramIo   string `json:"ngramIo"`
 	// Mmproj is meaningful only on the reserved "vision" variant; see
 	// autogen.VariantSpec.Mmproj.
 	Mmproj string `json:"mmproj"`
@@ -173,6 +178,10 @@ type overrideDTO struct {
 	Env              string `json:"env"`
 	ChatTemplateFile string `json:"chatTemplateFile"`
 	MmprojFile       string `json:"mmprojFile"`
+	// NgramFile / NgramIo: the Qwen4 n-gram table (--ple) and where it lives
+	// while loaded. See autogen.Override.
+	NgramFile string `json:"ngramFile"`
+	NgramIo   string `json:"ngramIo"`
 	// Loras are the LoRA adapters bound into this model at spawn, one
 	// --lora/--lora-scaled each. Model-wide only, with no variantDTO twin:
 	// variants inherit the list for free through the struct copy in the merge,
@@ -308,7 +317,16 @@ type modelConfigResp struct {
 	// too can come from a family member rather than from this model's folder.
 	MmprojInherited bool   `json:"mmprojInherited"`
 	MmprojPath      string `json:"mmprojPath,omitempty"`
-	IsImage         bool   `json:"isImage"` // diffusion model (sd-server) => image config form
+
+	// N-gram table (Qwen4): NgramRelevant says whether the editor should show
+	// the knobs, NgramPath is the table discovery pairs for --ple (empty when the
+	// set is complete), NgramSizeGB its size, i.e. the RAM it takes when kept
+	// resident.
+	NgramRelevant bool    `json:"ngramRelevant,omitempty"`
+	NgramPath     string  `json:"ngramPath,omitempty"`
+	NgramSizeGB   float64 `json:"ngramSizeGB,omitempty"`
+
+	IsImage bool `json:"isImage"` // diffusion model (sd-server) => image config form
 	// IsVideo narrows IsImage: a video DiT runs on sd-server and takes the same
 	// config form, but a handful of its knobs (--stream-layers, --temporal-tiling)
 	// are emitted for video ONLY, so the form needs to know which it is or it
@@ -389,6 +407,10 @@ type strataInfoDTO struct {
 	Parallel    int    `json:"parallel"`
 	MaxParallel int    `json:"maxParallel"`
 	Backend     string `json:"backend"`
+	// PleGB is the size of the run config's n-gram (PLE) table (0 = none),
+	// PleIo its own --ple-io ("" = the engine's residency policy decides).
+	PleGB float64 `json:"pleGB"`
+	PleIo string  `json:"pleIo"`
 }
 
 func variantToDTO(v autogen.VariantSpec) variantDTO {
@@ -400,7 +422,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
-		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
+		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, NgramFile: v.NgramFile, NgramIo: v.NgramIo, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
 		SpecDraftNMax: v.SpecDraftNMax, SpecDefault: v.SpecDefault,
@@ -479,6 +501,8 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		Env:              o.Env,
 		ChatTemplateFile: o.ChatTemplateFile,
 		MmprojFile:       o.MmprojFile,
+		NgramFile:        o.NgramFile,
+		NgramIo:          o.NgramIo,
 		Loras:            toLoraRefDTOs(o.Loras),
 		Unlisted:         o.Unlisted, Skip: o.Skip, SlotCache: o.SlotCache,
 		SlotCachePreamble: o.SlotCachePreamble,
@@ -522,7 +546,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
-		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, Mmproj: v.Mmproj,
+		ChatTemplateFile: v.ChatTemplateFile, MmprojFile: v.MmprojFile, NgramFile: v.NgramFile, NgramIo: v.NgramIo, Mmproj: v.Mmproj,
 		DryMultiplier: v.DryMultiplier, DryBase: v.DryBase, DryAllowedLength: v.DryAllowedLength,
 		Temp: v.Temp, TopK: v.TopK, TopP: v.TopP, MinP: v.MinP, PresencePenalty: v.PresencePenalty,
 		SpecDraftNMax: v.SpecDraftNMax, SpecDefault: v.SpecDefault,
@@ -606,6 +630,8 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.Env = body.Env
 	ov.ChatTemplateFile = strings.TrimSpace(body.ChatTemplateFile)
 	ov.MmprojFile = strings.TrimSpace(body.MmprojFile)
+	ov.NgramFile = strings.TrimSpace(body.NgramFile)
+	ov.NgramIo = strings.ToLower(strings.TrimSpace(body.NgramIo))
 	ov.Loras = toLoraRefs(body.Loras)
 	ov.Unlisted = body.Unlisted
 	ov.Skip = body.Skip
@@ -769,6 +795,12 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if strings.TrimSpace(p.MmprojFile) != "" {
 		ov.MmprojFile = strings.TrimSpace(p.MmprojFile)
+	}
+	if strings.TrimSpace(p.NgramFile) != "" {
+		ov.NgramFile = strings.TrimSpace(p.NgramFile)
+	}
+	if strings.TrimSpace(p.NgramIo) != "" {
+		ov.NgramIo = strings.ToLower(strings.TrimSpace(p.NgramIo))
 	}
 	if p.DryMultiplier != 0 {
 		ov.DryMultiplier = p.DryMultiplier

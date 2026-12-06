@@ -106,6 +106,9 @@ var llamaFlagTable = []FlagDef{
 	{Name: "--mmproj", Knob: "mmprojFile", Value: true},
 	{Name: "--no-mmproj-offload", Knob: "mmprojOffload"},
 
+	// N-gram table (Qwen4): the table gguf when it is not shard 2 of the model.
+	{Name: "--ple", Aliases: []string{"--shard"}, Knob: "ngramFile", Value: true},
+
 	// Multi-GPU placement.
 	{Name: "-sm", Aliases: []string{"--split-mode"}, Knob: "splitMode", Value: true},
 	{Name: "-ts", Aliases: []string{"--tensor-split"}, Knob: "tensorSplit", Value: true},
@@ -387,6 +390,7 @@ func ClearOwnedFields(ov *Override, owned map[string]bool) []string {
 	clear("overrideTensor", &ov.OverrideTensor)
 	clear("chatTemplateFile", &ov.ChatTemplateFile)
 	clear("mmprojFile", &ov.MmprojFile)
+	clear("ngramFile", &ov.NgramFile)
 	clear("mmprojOffload", &ov.Mmproj)
 	clear("slotSavePath", &ov.SlotCache)
 

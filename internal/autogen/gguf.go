@@ -213,6 +213,13 @@ type Metadata struct {
 	// 0 for every other model.
 	HostWeightsGB float64
 
+	// NgramTable is set for a gguf that is nothing but an n-gram table: a split
+	// shard (split.no >= 1) with no general.architecture whose one tensor is
+	// per_layer_token_embd.weight. Publishers that ship file 1 of a Qwen4 build
+	// alone put the table in a separate file; llama.cpp loads it with --ple, and
+	// it is never a model of its own (see ngram.go).
+	NgramTable bool
+
 	// VocabSize is the token vocabulary size, derived from the token_embd.weight
 	// (or output.weight) tensor shape / embedding_length. 0 when unsizable. Used
 	// to size the logits/output compute buffer in the VRAM estimate.
@@ -823,6 +830,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var fullAttnInterval, ssmInnerSize, ssmConvKernel, ssmStateSize *int64
 	var nextnLayers, poolingType *int64
 	var decisionType string
+	var splitNo int64
 	var nonCausal, classifierHead bool
 	var visImageSize, visPatchSize, visEmbd, visFFN, visBlocks, visHeads, visMerge, visProj *int64
 
@@ -903,6 +911,13 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 				return Metadata{}, err
 			}
 			diffConfig = str
+			matched = true
+		} else if key == "split.no" && isIntType(t) {
+			v, _, _, err := r.readScalar(t)
+			if err != nil {
+				return Metadata{}, err
+			}
+			splitNo = v
 			matched = true
 		} else if dst, ok := idKVs[key]; ok && t == ggufString {
 			_, _, s, err := r.readScalar(t)
@@ -1309,6 +1324,7 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		IoWeightsGB:         round(float64(scan.ioBytes)/gib, 3),
 		TokenEmbdGB:         round(float64(scan.embdBytes)/gib, 3),
 		HostWeightsGB:       round(float64(scan.hostBytes)/gib, 3),
+		NgramTable:          arch == "" && splitNo >= 1 && tensorCount == 1 && scan.hostBytes > 0,
 		Architecture:        arch,
 		GeneralType:         genType,
 		BlockCount:          deref(blockCount),

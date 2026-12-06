@@ -41,6 +41,12 @@ type GgufRow struct {
 	// dir as a talker, if any. Loaded via tts-server --codec, never served alone.
 	CodecPath   string
 	CodecSizeGB float64
+	// N-gram table gguf (per_layer_token_embd.weight alone) that completes a
+	// split build whose shard 2 is not beside shard 1: found in the model's
+	// folder or its ngram/ subfolder, BF16 preferred. Loaded via --ple. "" when
+	// the set is complete or none was found. See ngram.go.
+	NgramPath   string
+	NgramSizeGB float64
 	// IsSam marks a SAM (Segment Anything) model: a *.ggml file (NOT gguf — sam3.cpp
 	// uses the raw ggml format, no metadata header) served by sam3_server. Routed
 	// before the gguf metadata read in emitModel, since ReadGgufMetadata can't parse it.
@@ -194,6 +200,7 @@ func DiscoverGgufModels(modelsRoot string, skipPatterns ...string) ([]GgufRow, e
 	draftByDir := map[string]draftSidecar{}   // dir -> paired MTP/DFlash draft gguf
 	mmprojByDir := map[string]mmprojSidecar{} // dir -> vision projector gguf
 	codecByDir := map[string]codecSidecar{}   // dir -> Qwen3-TTS audio codec gguf
+	ngramByDir := map[string][]ngramSidecar{} // dir -> n-gram table ggufs (ngram.go)
 	walkErr := filepath.WalkDir(modelsRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // skip unreadable entries, matching -ErrorAction SilentlyContinue
@@ -315,6 +322,16 @@ func DiscoverGgufModels(modelsRoot string, skipPatterns ...string) ([]GgufRow, e
 				}
 				return nil
 			}
+			// An n-gram table (Qwen4's per-layer hash embedding) shipped as its own
+			// file: no architecture, one host-only tensor. Paired to the split
+			// build that lacks its shard 2, never served alone.
+			if meta.NgramTable {
+				ngramByDir[filepath.Dir(path)] = append(ngramByDir[filepath.Dir(path)], ngramSidecar{
+					path:   path,
+					sizeGB: round(float64(fi.Size())/gib, 2),
+				})
+				return nil
+			}
 			// Encoder-only arch (t5encoder/umt5): a diffusion text encoder that
 			// escaped the filename rule. No decoder → nothing to serve.
 			if encoderArch[strings.ToLower(meta.Architecture)] {
@@ -386,6 +403,7 @@ func DiscoverGgufModels(modelsRoot string, skipPatterns ...string) ([]GgufRow, e
 			rows[i].CodecPath = c.path
 			rows[i].CodecSizeGB = c.sizeGB
 		}
+		rows[i].NgramPath, rows[i].NgramSizeGB = pairNgramTable(rows[i].FullPath, ngramByDir)
 	}
 	pairRepoRootProjectors(rows, mmprojByDir, modelsRoot, ReadGgufMetadataCached)
 	// Then let the models that got nothing borrow a drafter/projector from a

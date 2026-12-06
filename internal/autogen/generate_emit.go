@@ -610,6 +610,13 @@ func writeDisplayName(b *strings.Builder, s Settings, id string) {
 }
 
 func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, prof profile, ctx, ngl, ncpuMoe int, plan LoadPlan, kvK, kvV string, kvInRam bool, ov *Override) {
+	// An n-gram table read into RAM (ngramIo "ram") stays resident for the
+	// load's life and the sizer never charges it, so the scheduler's RAM check
+	// must see it here. Streamed from disk it is reclaimable page cache.
+	if gb := ngramResidentGB(meta, row, ov); gb > 0 {
+		plan.EstRamGB = round(plan.EstRamGB+gb, 2)
+		plan.RamExceeded = s.MaxRamGB > 0 && plan.EstRamGB > s.MaxRamGB
+	}
 	host := ""
 	if meta.HostWeightsGB > 0 {
 		host = fmt.Sprintf(" host=%gGB", meta.HostWeightsGB)
