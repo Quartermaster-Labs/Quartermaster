@@ -236,6 +236,15 @@ Five pieces, the first four surfaced through `/api/performance`:
   planned at 22.2 GB but holding 20.1 GB while 2.3 GB of the card sat free. Two further brakes:
   shedding needs the overshoot to clear `vramGuardShedSlackGB`, and after a shed the guard sits out
   `cooldown()` (2× grace, ≥1 min) before shedding again.
+  The foreign baseline (`foreignFloorMB`) is the low-water mark of foreign usage, and it may only
+  drop on a **sustained** reading: the max of `floorSettleSamples` consecutive samples taken with no
+  model starting or stopping (`trackFloor`). Foreign is the adapter total (sampled earlier by the
+  perf monitor) minus our per-process usage (queried now), so mid-load it reads low by whatever the
+  loading model allocated in between. Taking the raw minimum, and re-seeding it on every trust loss
+  (every spawn, since the new pid isn't visible yet), let one such reading set a 0.4 GB baseline
+  under a 2.2 GB desktop on 2026-12-06: the shed ceiling fell from 21.0 to 19.2 GB and an idle
+  20.9 GB model was unloaded. A trust loss now marks the floor for replacement by the next settled
+  run instead of re-seeding from whatever the next sample says.
 
 - **Demotion check** (`vramdemotion.go`). A load can pass the spawn guard and still not land in
   VRAM: on Windows, an allocation past what WDDM keeps resident does not fail, it is placed in system
