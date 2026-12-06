@@ -403,7 +403,10 @@ const hashCacheSuffix = ".modelhash"
 // once a load has measured the estimate overshooting, vramcredit.go), and an
 // MoE whose auto drafter cost it expert layers drops the drafter
 // (drafterdrop.go).
-const genVersion = "v142"
+// v143: a Strata model advertises its chat template's reasoning-effort ladder
+// (capabilities.reasoningEffort, from the pack's tokenizer/chat_template.jinja),
+// and a guard's 'off' is no longer listed as a level.
+const genVersion = "v143"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
