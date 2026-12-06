@@ -95,7 +95,22 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		Native:        strataArgString(rc.Args, "--native"),
 		Log:           strataLogPath(path, rc.Log),
 		HasVision:     len(rc.Vision) > 0,
+		EffortLevels:  strataEffortLevels(path, rc.Tokenizer),
 	}, true
+}
+
+// strataEffortLevels reads the effort ladder out of the pack's chat template.
+// A relative tokenizer folder is taken from the run config's folder, as the
+// log is.
+func strataEffortLevels(runConfig, tokenizer string) []string {
+	tokenizer = strings.TrimSpace(tokenizer)
+	if tokenizer == "" {
+		return nil
+	}
+	if !filepath.IsAbs(tokenizer) {
+		tokenizer = filepath.Join(filepath.Dir(runConfig), tokenizer)
+	}
+	return chatTemplateFileEffortLevels(filepath.Join(tokenizer, "chat_template.jinja"))
 }
 
 // strataArgString reads a `--flag v` / `--flag=v` value from engine args, ""

@@ -403,11 +403,16 @@ const hashCacheSuffix = ".modelhash"
 // once a load has measured the estimate overshooting, vramcredit.go), and an
 // MoE whose auto drafter cost it expert layers drops the drafter
 // (drafterdrop.go).
+// v143: a Strata model advertises its chat template's reasoning-effort ladder
+// (capabilities.reasoningEffort, from the pack's tokenizer/chat_template.jinja),
+// and a guard's 'off' is no longer listed as a level.
 // v144: a Strata model with no vision of its own borrows the projector of a
 // discovered gguf row of the same model: strata.mmproj, estRamGB grows by the CPU
-// reader, and capabilities in: [text, image]. (v143 is taken by strata-effort.)
+// reader, and capabilities in: [text, image].
 // v145: a Strata model enrolled in the slot cache carries strata.slotSavePath.
-const genVersion = "v145"
+// v146: v143 merged with v144/v145: one capabilities block carries both in/out
+// and reasoningEffort.
+const genVersion = "v146"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

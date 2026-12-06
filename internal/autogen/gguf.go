@@ -345,7 +345,13 @@ func scanChatTemplate(tmpl string) (preservesThinking bool, effortLevels []strin
 	preservesThinking = strings.Contains(flat, "preserve_thinking is undefined or preserve_thinking is true")
 	if m := effortLevelsRe.FindStringSubmatch(flat); m != nil {
 		for _, v := range effortValueRe.FindAllStringSubmatch(m[1], -1) {
-			effortLevels = append(effortLevels, strings.ToLower(v[1]))
+			lvl := strings.ToLower(v[1])
+			// Qwen4's guard lists 'off' beside its rungs; like the fallback
+			// below, that is the enable_thinking switch, not a level.
+			if lvl == "none" || lvl == "off" {
+				continue
+			}
+			effortLevels = append(effortLevels, lvl)
 		}
 		return preservesThinking, effortLevels
 	}

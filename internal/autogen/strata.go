@@ -113,6 +113,11 @@ type StrataModel struct {
 	// HasVision is whether the run config has its own "vision" section (setup
 	// was run with pictures on). QM then authors none (stratavision.go).
 	HasVision bool
+	// EffortLevels is the reasoning-effort ladder of the chat template the
+	// engine renders with (<tokenizer>/chat_template.jinja in the model's pack),
+	// read by the same scanner as a gguf's baked template. Nil when the pack has
+	// no template or it declares no ladder: the playground then offers on/off.
+	EffortLevels []string
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -134,6 +139,8 @@ type strataRunConfig struct {
 	Log string `json:"log"`
 	// Vision is setup's picture-reader section, read only for its presence.
 	Vision map[string]any `json:"vision"`
+	// Tokenizer is the pack's tokenizer folder, which holds the chat template.
+	Tokenizer string `json:"tokenizer"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -393,10 +400,18 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
 		fmt.Fprintf(b, "      slotSavePath: %q\n", slotKvPath(s.SlotCache))
 	}
-	if m.HasVision || mmproj != "" {
+	vision := m.HasVision || mmproj != ""
+	if vision || len(m.EffortLevels) > 0 {
 		b.WriteString("    capabilities:\n")
-		b.WriteString("      in: [text, image]\n")
-		b.WriteString("      out: [text]\n")
+		if vision {
+			b.WriteString("      in: [text, image]\n")
+			b.WriteString("      out: [text]\n")
+		}
+		// Without a ladder here the playground shows thinking as plain on/off and
+		// the proxy passes a client's reasoning_effort through untranslated.
+		if len(m.EffortLevels) > 0 {
+			fmt.Fprintf(b, "      reasoningEffort: [%s]\n", strings.Join(m.EffortLevels, ", "))
+		}
 	}
 	*emitted = append(*emitted, name)
 }

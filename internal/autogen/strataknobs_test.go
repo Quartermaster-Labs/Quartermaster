@@ -195,3 +195,40 @@ func TestGenerate_StrataKnobs(t *testing.T) {
 		t.Errorf("knobs not emitted: %+v", sc)
 	}
 }
+
+// The pack's chat template gives a Strata model its effort ladder, so the
+// playground offers levels instead of on/off; a pack with no template
+// advertises nothing. Each case gets its own fixture: template reads are
+// memoized per path for the life of the process.
+func TestGenerate_StrataEffortLadder(t *testing.T) {
+	withCard(t, 24, true)
+	ladder := func(tmpl string) []string {
+		t.Helper()
+		dataDir, launcher := strataFixture(t, map[string]string{"strata-demo.json": "demo"})
+		if tmpl != "" {
+			tok := filepath.Join(dataDir, "tokenizer")
+			if err := os.MkdirAll(tok, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tok, "chat_template.jinja"), []byte(tmpl), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := Generate(GenerateFile{Settings: strataSettings(t, launcher)}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.LoadConfigFromReader(strings.NewReader(out))
+		if err != nil {
+			t.Fatalf("generated config does not load: %v\n%s", err, out)
+		}
+		return cfg.Models["strata-demo"].Capabilities.ReasoningEffort
+	}
+	if got := ladder(""); len(got) != 0 {
+		t.Errorf("ladder invented with no template: %v", got)
+	}
+	qwen4 := "{%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}{{- raise_exception('x') -}}{%- endif -%}"
+	if got := ladder(qwen4); strings.Join(got, ",") != "xhigh,high,low" {
+		t.Errorf("ladder = %v, want [xhigh high low]", got)
+	}
+}

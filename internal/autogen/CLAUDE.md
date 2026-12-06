@@ -638,6 +638,8 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   template actually implements.
 - **The effort ladder is read out of the template, never hardcoded.** Two shapes, in order:
   - *Strict* — `effortLevelsRe` matches 3.8's `reasoning_effort not in ('xhigh', 'medium', 'low')`
+    (Qwen4's guard also lists `'off'`; `off`/`none` are dropped here as in the fallback, because
+    the UI carries "None" as its own switch and would otherwise show a second, stray "Off")
     validation line, so the advertised set is exactly what the jinja accepts.
   - *Tolerant* — a template that reads `reasoning_effort` and folds it onto its own rungs without
     validating it (the Qwen 3.8 drop-ins in circulation) declares no tuple, so `effortAssignRe`
