@@ -280,7 +280,7 @@ func New(cfg config.Config, muxlog *logmon.Monitor, proxylog *logmon.Monitor, up
 	// the slotCache (which would drop its saved-KV state).
 	slotParticipates := func(id string) bool {
 		mc, ok := s.config().Models[id]
-		return ok && config.ParseCmd(mc.Cmd).Has("--slot-save-path")
+		return ok && (config.ParseCmd(mc.Cmd).Has("--slot-save-path") || mc.Strata.SlotSavePath != "")
 	}
 	// slotSlots reports how many llama-server slots a model launches with, read
 	// from the live config's cmd (--parallel N / -np N). The slot cache pins each
@@ -311,6 +311,13 @@ func New(cfg config.Config, muxlog *logmon.Monitor, proxylog *logmon.Monitor, up
 		mc, ok := s.config().Models[id]
 		if !ok {
 			return false
+		}
+		// Strata: exact restores only. Its session file is the whole conversation
+		// the engine held, and a partial-prefix seed (preamble, bestSeed) has never
+		// been measured to reuse anything there, so it would be a multi-GB read for
+		// a likely full prefill.
+		if !mc.Strata.Empty() {
+			return true
 		}
 		gguf := modelGguf(mc)
 		if gguf == "" {

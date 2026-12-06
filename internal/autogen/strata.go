@@ -381,6 +381,12 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows 
 	if mmproj != "" {
 		fmt.Fprintf(b, "      mmproj: %q\n", filepath.ToSlash(mmproj))
 	}
+	// The slot cache, enrolled the way a llama model is (generate_cmd.go): the
+	// cache on fleet-wide and slotCache: true on the model. The folder is the one
+	// the server's slot cache reads, as llama's --slot-save-path is.
+	if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
+		fmt.Fprintf(b, "      slotSavePath: %q\n", slotKvPath(s.SlotCache))
+	}
 	if m.HasVision || mmproj != "" {
 		b.WriteString("    capabilities:\n")
 		b.WriteString("      in: [text, image]\n")

@@ -406,7 +406,8 @@ const hashCacheSuffix = ".modelhash"
 // v144: a Strata model with no vision of its own borrows the projector of a
 // discovered gguf row of the same model: strata.mmproj, estRamGB grows by the CPU
 // reader, and capabilities in: [text, image]. (v143 is taken by strata-effort.)
-const genVersion = "v144"
+// v145: a Strata model enrolled in the slot cache carries strata.slotSavePath.
+const genVersion = "v145"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

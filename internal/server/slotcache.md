@@ -21,6 +21,10 @@ Two gates: `cfg.SlotCache.Enable` (global; `dir`/`minSaveTokens`/`maxDiskGB`/`ma
 per-model `participates(model)`, true only when the model's cmd carries `--slot-save-path`.
 Non-participating models are left alone; a disabled cache is a branchless no-op middleware.
 
+**Strata participates too** (`mc.Strata.SlotSavePath`, written into its derived run config as
+`slot_save_path`): its server speaks the same `/slots` API, single slot, and every Strata model is
+treated as recurrent (exact restores only). See `internal/autogen/strata.md`, Saved conversations.
+
 **Per-model is OPT-IN.** autogen emits `--slot-save-path` only for `override.slotCache: true`
 (`generate_cmd.go`), so the global switch arms the feature and each model is enrolled from its
 config editor. It used to default on, which meant flipping one dashboard toggle started strewing

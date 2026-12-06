@@ -637,7 +637,7 @@
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
       defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
-      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env,
+      strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, env, slotCacheOn,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
       selectedV?.threads, selectedV?.parallel, selectedV?.ub, selectedV?.vramTargetGB,
@@ -2816,6 +2816,13 @@
             <span class="text-txtsecondary flex items-center gap-1">
               Skip (don't emit)
               {@render hint("Exclude this model from the generated config entirely.")}
+            </span>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <Toggle size="sm" bind:checked={slotCacheOn} />
+            <span class="text-txtsecondary flex items-center gap-1">
+              Save KV cache to disk
+              {@render hint("Strata's session files (slot_save_path): a conversation is saved when the model is swapped out or another chat takes its place, and restored instead of reprocessed when it comes back. About 1.2 GB per 63K tokens. Exact restores only, no preamble caches. Needs the global slot-cache toggle on (Settings -> KV cache).")}
             </span>
           </label>
         </div>

@@ -520,3 +520,25 @@ func TestDeriveStrataConfig_Vision(t *testing.T) {
 		t.Errorf("section written with no projector: %v", v)
 	}
 }
+
+// An enrolled model's derived copy points slot_save_path at QM's slot cache
+// folder, replacing the run config's own; an unenrolled one keeps whatever the
+// run config says.
+func TestDeriveStrataConfig_SlotSavePath(t *testing.T) {
+	raw := []byte(`{"model_name":"m","exe":"component:c","slot_save_path":"sessions"}`)
+	out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", SlotSavePath: "D:/qm/slotkv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != filepath.FromSlash("D:/qm/slotkv") {
+		t.Errorf("slot_save_path = %q (%v)", got, err)
+	}
+	out, err = deriveStrataConfig(raw, config.StrataConfig{Source: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(decodeDerived(t, out)["slot_save_path"], &got); err != nil || got != "sessions" {
+		t.Errorf("run config's own slot_save_path replaced: %q (%v)", got, err)
+	}
+}
