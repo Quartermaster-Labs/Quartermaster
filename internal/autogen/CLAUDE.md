@@ -443,6 +443,13 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   a donation** — the donor's model and the recipient must also agree on arch, embedding length,
   block count and vocab size (`sidecarCompatible`). That gate is not cosmetic: a drafter whose
   vocab differs doesn't degrade, it aborts the launch (`tensor 'output.weight' has wrong shape`).
+  Before inheritance, `pairRepoRootProjectors` (`discover.go`) covers the Hugging Face layout
+  with a subfolder per quant (`unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/*.gguf`, `mmproj-F16.gguf`
+  at the repo root, which the hub downloads as is): a row with no projector takes the one in
+  the folder directly above it, gated on the projector's `clip.vision.projection_dim`
+  (`Metadata.VisionProjectionDim`) equalling the row's `embedding_length`. Without it no quant
+  of the repo had a dir-local projector, so inheritance had no donor either. The models root
+  never donates (a stray projector there would pair with every publisher folder).
 - **`Override.MmprojFile` names a projector outright, and CREATES the twin.** Discovery only
   ever sees a projector in the model's own folder or in a family sibling's, so one shared
   mmproj kept in a folder of its own is invisible: no twin, no explanation, and hand-typing
