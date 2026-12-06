@@ -58,6 +58,8 @@ func TestScanChatTemplate(t *testing.T) {
 		{"tolerant assignments", tolerantEffortTmpl, false, []string{"medium", "low", "xhigh"}},
 		// A guard, where present, still wins over the assignment fallback.
 		{"guard beats assignments", qwen38GuardLine + tolerantEffortTmpl, false, []string{"xhigh", "medium", "low"}},
+		// Qwen4's guard names 'off' beside its rungs; it is the switch, not a level.
+		{"qwen4 guard drops off", "{%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}{{- raise_exception('x') -}}", false, []string{"xhigh", "high", "low"}},
 		// "none" is the enable_thinking switch, not a rung on the ladder.
 		{"none is not a rung", "{%- set _eff = reasoning_effort %}{%- set _initial_effort = 'none' %}{%- set _initial_effort = 'low' %}", false, []string{"low"}},
 		// An effort guard that does raise stays strict: no fallback, even though
