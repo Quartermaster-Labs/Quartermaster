@@ -254,7 +254,14 @@ Five pieces, the first four surfaced through `/api/performance`:
   llama.cpp pins on every placement (`autogen.PinnedHostGB`: token_embd, the host-side attention
   masks at the per-slot ctx x ub, a ~128 MB remainder; 1 to 2 GB, computed per load from the gguf and the argv,
   not a per-machine constant), and a PARTIAL placement's CPU layers are pinned host buffers too, so
-  the plan's own `EstRamGB` is netted out of shared. Before the pinned share was netted out, five of
+  the plan's own `EstRamGB` is netted out of shared. The formula runs high on some models (Qwen4-35B-A3B
+  pins ~368 MB at every window, against 1.2 to 2.5 GB charged), which hid a 0.5 GB spill that cost 7x
+  prefill (2026-12-06, 2 x 64k). So a WHOLE-GPU load uses a learned baseline once the model has one
+  (`autogen/pinnedbaseline.go`, `pinned-baseline.json` beside the generate file, keyed to the server
+  binary and model file): the minimum shared MB of unflagged loads, indexed by the formula's figure,
+  which is monotone in ctx and ub, so a load at or below an observed figure is excused no more than
+  that reading and one above it at most the reading plus the formula's growth. With a learned
+  baseline the floor is 256 MB instead of 512. A flagged load is never recorded. Before the pinned share was netted out, five of
   six flags between 2026-11-23 and 11-28 were healthy whole-model loads. Without that every partial load read as demoted and
   the check fed itself (2026-11-20: shared was exactly the baseline plus the 9/15/13 CPU layers; the
   hold-back climbed 2.0 -> 3.8 -> 5.7 GB and a reload with 20.9 GB free placed 15 GB). ≥512 MB is logged as a warning, shown on the model's card as `demotedMB` with a

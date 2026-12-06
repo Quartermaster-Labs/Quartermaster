@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
+	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
 	"github.com/quartermaster-labs/quartermaster/internal/process"
@@ -42,6 +43,15 @@ const (
 	// demotionFloorMB is the smallest demotion worth reporting. Per-process
 	// counters wobble by tens of MB, and the estimate is a model, not a meter.
 	demotionFloorMB = 512
+	// demotionLearnedFloorMB replaces it when the host share comes from a
+	// learned baseline (autogen/pinnedbaseline.go) instead of the formula: the
+	// excuse is then a measurement of this model, not a model of it, and what is
+	// left is counter wobble. 2 x 64k on Qwen4 spilled 530 MB past its learned
+	// 368 and ran prefill 7x slower, so 512 would sit right at the edge of it.
+	demotionLearnedFloorMB = 256
+	// wholeGpuRamGB: a plan whose host share is below this put the whole model
+	// on the GPU, the only kind of load the pinned baseline learns from.
+	wholeGpuRamGB = 0.1
 )
 
 // demotedMB is how much of a loaded process sits in system memory that the plan
@@ -106,6 +116,9 @@ type spawnPlan struct {
 	// the headroom the estimate carries. calibKey "" = not calibratable.
 	calibKey             string
 	creditGB, headroomGB float64
+	// baselineKey files the load's shared usage under the learned pinned
+	// baseline (autogen.PinnedBaselineKey); "" = do not learn, keep the formula.
+	baselineKey string
 }
 
 // demotionTracker joins the spawn-time plan to the post-load measurement. All
@@ -169,7 +182,7 @@ func (d *demotionTracker) heldBack(model string, freeGB float64, freeOK bool) (g
 
 // planned records what a spawn was placed against. est 0 (no llama placement
 // ran) forgets the plan, so the post-load check has nothing to compare.
-func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB float64, fixed bool) {
+func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB float64, fixed bool, baselineKey string) {
 	if d == nil {
 		return
 	}
@@ -179,7 +192,7 @@ func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB f
 		delete(d.plans, model)
 		return
 	}
-	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB, fixed: fixed}
+	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB, fixed: fixed, baselineKey: baselineKey}
 }
 
 // calibrate attaches the calibration inputs to the plan planned just recorded.
@@ -340,26 +353,68 @@ func (s *Server) checkDemotion(ctx context.Context, model string) {
 		return
 	}
 	est := plan.vramGB
-	mb := demotedMB(est, plan.ramGB+plan.pinnedGB, ded, sh)
+	pinned, floor, learned := s.pinnedExcuse(model, plan)
+	mb := demotedMB(est, plan.ramGB+pinned, ded, sh)
+	pinnedNote := fmt.Sprintf("%.1f GB pinned", pinned)
+	if learned {
+		pinnedNote = fmt.Sprintf("%d MB pinned learned, formula %.1f GB", int(pinned*1024), plan.pinnedGB)
+	}
 	// The free reading the load was placed against, and the adapter-vs-process
 	// pair now, so each verdict carries the evidence for perf.ResidencySnapshot.
 	res := fmt.Sprintf("; placed against free=%.1fGB", plan.freeGB)
 	if r, rok := perf.ReadResidency(ctx, 4); rok {
 		res += ", now " + r.String()
 	}
-	if mb < demotionFloorMB {
+	if mb < floor {
 		// Info, not Debug: like dynoffload's "baked plan kept" line, a check that
 		// only speaks when it fires cannot be told apart from one that never ran.
-		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan, %.1f GB pinned) - resident as planned%s", model, ded, sh, est, plan.ramGB, plan.pinnedGB, res)
+		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan, %s) - resident as planned%s", model, ded, sh, est, plan.ramGB, pinnedNote, res)
 		mb = 0
+		s.recordPinnedBaseline(model, plan, sh)
 	} else {
 		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB, %.1f GB host by plan). %s%s.",
-			model, float64(mb)/1024, ded, sh, est, plan.ramGB+plan.pinnedGB, demotionAdvice(plan.fixed), res)
+			model, float64(mb)/1024, ded, sh, est, plan.ramGB+pinned, demotionAdvice(plan.fixed), res)
 	}
 	if s.demotion.measured(model, mb) {
 		event.Emit(shared.ModelStatusChangedEvent{Model: model})
 	}
 	s.recordVramCredit(model, plan, ded, mb > 0)
+}
+
+// pinnedExcuse is the pinned host share the check subtracts from shared usage,
+// and the floor that goes with it: the learned baseline for a whole-GPU load
+// that has one (autogen/pinnedbaseline.go), else the formula and the default
+// floor.
+func (s *Server) pinnedExcuse(model string, plan spawnPlan) (gb float64, floorMB int, learned bool) {
+	if s.autogen == nil || plan.baselineKey == "" || plan.ramGB >= wholeGpuRamGB {
+		return plan.pinnedGB, demotionFloorMB, false
+	}
+	mb, ok := autogen.PinnedExcuseMB(s.autogen.GeneratePath, model, plan.baselineKey, plan.pinnedGB)
+	if !ok {
+		return plan.pinnedGB, demotionFloorMB, false
+	}
+	return float64(mb) / 1024, demotionLearnedFloorMB, true
+}
+
+// pinnedBaselineKey names the server binary and model file of a launch
+// command, the inputs a learned pinned baseline is filed under.
+func pinnedBaselineKey(cmd string) string {
+	info := config.ParseCmd(cmd)
+	if len(info.Argv) == 0 {
+		return ""
+	}
+	return autogen.PinnedBaselineKey(info.Argv[0], info.ModelPath)
+}
+
+// recordPinnedBaseline files a healthy whole-GPU load's shared usage. A flagged
+// load never gets here: its shared usage includes the spill.
+func (s *Server) recordPinnedBaseline(model string, plan spawnPlan, sharedMB int) {
+	if s.autogen == nil || plan.baselineKey == "" || plan.ramGB >= wholeGpuRamGB {
+		return
+	}
+	if _, err := autogen.RecordPinnedBaseline(s.autogen.GeneratePath, model, plan.baselineKey, plan.pinnedGB, sharedMB); err != nil {
+		s.proxylog.Warnf("<%s> pinned baseline: %v", model, err)
+	}
 }
 
 // demotionAdvice is the warning's second half. A fixed plan (pinned placement,
