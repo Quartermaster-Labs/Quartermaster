@@ -420,7 +420,11 @@ const hashCacheSuffix = ".modelhash"
 // (moeub.go).
 // v150: a Strata override's parallel sets the batch slots, and a Strata model
 // emits its named variants as "<id>-<variant>".
-const genVersion = "v150"
+// v152: a split Qwen4 build whose n-gram table is not its shard 2 (a separate
+// file, usually in an ngram/ folder) is no longer listed as a model and gets
+// `--ple <table>` (ngram.go), with the ngramFile / ngramIo knobs; a paired table
+// keeps mmap on so llama's lazy mode streams it from disk.
+const genVersion = "v152"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -312,8 +312,22 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 	//     mapped under mmap. Load-mode auto lets llama make both calls.
 	// Unknown block count (parse miss) assumes GPU-resident => mmap off.
 	// Explicit Mmap:"on"/"off" always wins over this default.
-	cpuOffload := ncpuMoe > 0 || (meta.BlockCount > 0 && int64(ngl) <= meta.BlockCount) || meta.HostWeightsGB > 0
+	//   - an external n-gram table (--ple, ngram.go): the table is not in the
+	//     model's own shards, so HostWeightsGB reads 0 for it, but it is the same
+	//     host-only tensor and needs the same mmap for lazy streaming.
+	// ngramIo "ram" is the opposite request: read the table (and any other CPU
+	// tensors) into RAM, i.e. mmap off. An explicit Mmap on/off still wins over
+	// it, because both end up as the one --load-mode.
+	ngramFileOv := ""
+	if ov != nil {
+		ngramFileOv = ov.NgramFile
+	}
+	ngramPath, _ := ngramFor(row, ngramFileOv)
+	cpuOffload := ncpuMoe > 0 || (meta.BlockCount > 0 && int64(ngl) <= meta.BlockCount) || meta.HostWeightsGB > 0 || ngramPath != ""
 	mmapOn := cpuOffload
+	if ngramInRam(ov) {
+		mmapOn = false
+	}
 	if ov != nil && ov.Mmap == "off" {
 		mmapOn = false
 	} else if ov != nil && ov.Mmap == "on" {
@@ -467,6 +481,10 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		mmprojFileOv = ov.MmprojFile
 	}
 	mmprojPath, _ := mmprojFor(row, mmprojFileOv)
+	// The n-gram table, when it is a file of its own (every profile loads it).
+	if ngramPath != "" {
+		lines = append(lines, fmt.Sprintf("--ple %s", strings.ReplaceAll(ngramPath, "\\", "/")))
+	}
 	if prof.Vision && mmprojPath != "" {
 		lines = append(lines, fmt.Sprintf("--mmproj %s", strings.ReplaceAll(mmprojPath, "\\", "/")))
 		if prof.CpuMmproj {

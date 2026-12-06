@@ -44,6 +44,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 | `overrides.go` | Control-file types (`GenerateFile`, `Settings`, `Override`, `VariantSpec`, `GroupSpec`), defaults, loading/merging, `globLike` (PowerShell `-like`). `Settings.RootList()`/`CategoryRoots`/`CategoryOrder`/`IsCategory` = multi-root scan folders, one optional extra root per UI tab (**`CategoryOrder` must mirror `MODEL_CATEGORIES` in `ui-svelte/src/lib/modelUtils.ts`** - the picker renders on every tab, so a missing category is a root that is set, shown, and never scanned; a test enforces it and `/api/settings/root/pick` 400s on an unknown one). `Settings.LoraDirs` = the per-category LoRA folder; `"image"`/`"video"` are sd-server's `--lora-model-dir`, `"llm"` is only a base path (see `llmlora.go`). `Override` carries granular DRY, granular spec, the image fields (including the per-model `PromptEnhancerPrompt`/`PromptEnhancerEditPrompt` twins), and `Loras` (`LoraRef`, whose `Scale` is a POINTER because scale 0 means loaded-but-inert, not unset). |
 | `appsettings.go` | **Process-level** settings (`AppSettings`): listen + playground addresses, the dashboard access policy, models-folder watching, update polling, HF token. Not part of `Settings` and never emitted into the config — `main()` reads them before the config exists, via `LoadAppSettings` (generate file's `settings.app`, then the sidecar's `app:` block). `UpsertSidecarApp`/`LoadSidecarApp` are the dashboard's side. |
 | `sidecar.go` | UI-owned overrides file (`quartermaster-overrides.yaml`): per-model overrides, the global settings patch, managed API keys, and the `BackendEntry` registry. |
+| `ngram.go` | The Qwen4 n-gram table (`per_layer_token_embd.weight`, ~20B params) when it ships as a separate gguf: `pairNgramTable`/`pickNgram` (auto-pair onto a file 1 whose shard 2 is missing: model folder then `ngram/`, BF16 > Q8_0 > first), `ngramFor` (the `--ple` path an `Override.NgramFile` resolves to), `ngramInRam`/`ValidNgramIo`, `NgramInfoFor` (the editor's size hint). |
 | `hash.go` | Inputs hashing + hash-gated regen (`InputsHash`, `EnsureConfig`, `CurrentInputsHash`). |
 | `budgets.go` | Hardware-derived STARTING budgets: `RecommendedVramGB` (free VRAM) / `RecommendedRamGB` (available RAM), and `seedHardwareBudgets`, which `LoadGenerateFile` uses to replace `applyDefaults`' 7 GB/24 GB placeholders when neither the file nor the sidecar pinned them. One cached probe per process. |
 | `vram.go` | Live free-VRAM sampling via `internal/perf` (`SampleFreeVramGB`, `resolveAutoVram`) for the `autoVram` setting. POOLED across every eligible adapter since issue #4, via `gpuset.go`. Budgets against the **idle high-water mark** (`noteFreeVramGB`), never the raw sample — autoVram re-resolves on every `EnsureConfig` *and* every estimate preview, both of which run while models are loaded. |
@@ -473,6 +474,24 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   opt-out is the existing spec override (no `draft-*` → no `-md`) and marking the vision twin
   unlisted. `ModelBaseKey`/`FamilyKey` mirror `baseKey`/`familyOf` in
   `ui-svelte/src/lib/modelTable.ts` — change one, change both.
+- **An n-gram table gguf is not a model, and `--ple` is how a split build gets it** (`ngram.go`).
+  Qwen4-35B-A3B splits in two: file 2 is one tensor, `per_layer_token_embd.weight`, with
+  `split.no >= 1` and NO `general.architecture` (`Metadata.NgramTable`). Discovery drops it from
+  the model list silently (no SKIPPED row) and pairs it onto a file `-00001-of-0000N` whose
+  shard 2 is missing: same folder, then its `ngram/` subfolder, BF16 before Q8_0. A complete set
+  (shard 2 beside file 1, unsloth style) pairs nothing: llama.cpp finds it itself, and a stray
+  table in `ngram/` is not stitched on. `Override.NgramFile` (VariantSpec too, sentinel-aware
+  exactly like `mmprojFile`): empty = the pairing, a path = that file, `none` = no `--ple`;
+  flag table `--ple` / `--shard`. `Override.NgramIo`: `""`/`disk` = stream from disk (llama's
+  `--lazy-mode auto` pages a table over 4 GiB through the mmap), `ram` = read it in. There is
+  deliberately NO `vram`: llama.cpp pins `per_layer_token_embd` to the CPU, so the save
+  validator (`ngramIoErr`) rejects it with that explanation. `ram` is not a second flag, it
+  just turns `mmapOn` off in the ONE `--load-mode` computation (`buildCmdLines`), and an
+  explicit `mmap` override still wins over it. A paired external table also forces mmap on
+  (counts as host offload), because the lazy stream needs it. QM emits `--load-mode none`,
+  never `--no-mmap`. Known gap: `HostWeightsGB` is 0 when shard 2 is absent, so the RAM
+  estimate does not count a paired table, and does not reflect `ngramIo: ram` either (estimate
+  math left alone). genVersion v152.
 - **`settings.encoders` is now a PIN, not the source.** Diffusion component paths are
   discovered structurally (`encoderpool.go`, see `classes.md`), and `fillEncoderSet` fills only
   the roles left blank, so a declared path always wins and no existing config changes behaviour.

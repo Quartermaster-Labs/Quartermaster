@@ -218,7 +218,7 @@
     swaFull: boolean; checkpointMinStep: number | ""; contextShift: string; specDraftNMin: number | "";
     slotPromptSimilarity: number | ""; ropeScaling: string; ropeScale: number | ""; ropeFreqBase: number | "";
     yarnOrigCtx: number | ""; splitMode: string; tensorSplit: string; mainGpu: number | ""; overrideTensor: string;
-    chatTemplateFile: string; mmprojFile: string;
+    chatTemplateFile: string; mmprojFile: string; ngramFile: string; ngramIo: string;
     // Sampler defaults. "" => omit the flag (llama's default, or the arch
     // baseline for top-k/min-p); a number pins it, INCLUDING 0 — which is why
     // these round-trip through null rather than the 0-means-inherit convention
@@ -232,7 +232,7 @@
       swaFull: false, checkpointMinStep: "", contextShift: "", specDraftNMin: "",
       slotPromptSimilarity: "", ropeScaling: "", ropeScale: "", ropeFreqBase: "",
       yarnOrigCtx: "", splitMode: "", tensorSplit: "", mainGpu: "", overrideTensor: "",
-      chatTemplateFile: "", mmprojFile: "",
+      chatTemplateFile: "", mmprojFile: "", ngramFile: "", ngramIo: "",
       temp: "", topK: "", topP: "", minP: "", presencePenalty: "",
     };
   }
@@ -250,6 +250,7 @@
       yarnOrigCtx: o?.yarnOrigCtx || "", splitMode: o?.splitMode ?? "", tensorSplit: o?.tensorSplit ?? "",
       mainGpu: o?.mainGpu || "", overrideTensor: o?.overrideTensor ?? "",
       chatTemplateFile: o?.chatTemplateFile ?? "", mmprojFile: o?.mmprojFile ?? "",
+      ngramFile: o?.ngramFile ?? "", ngramIo: o?.ngramIo === "disk" ? "" : (o?.ngramIo ?? ""),
       // `?? ""`, never `|| ""`: a saved 0 (greedy temp, min-p off) is a pin, and
       // `||` would silently read it back as "inherit".
       temp: o?.temp ?? "", topK: o?.topK ?? "", topP: o?.topP ?? "",
@@ -274,6 +275,7 @@
       yarnOrigCtx: n(adv.yarnOrigCtx), splitMode: adv.splitMode, tensorSplit: adv.tensorSplit,
       mainGpu: n(adv.mainGpu), overrideTensor: adv.overrideTensor,
       chatTemplateFile: adv.chatTemplateFile.trim(), mmprojFile: adv.mmprojFile.trim(),
+      ngramFile: adv.ngramFile.trim(), ngramIo: adv.ngramIo,
       temp: nn(adv.temp), topK: nn(adv.topK), topP: nn(adv.topP),
       minP: nn(adv.minP), presencePenalty: nn(adv.presencePenalty),
     };
@@ -821,6 +823,8 @@
       overrideTensor: inheritStr(v.overrideTensor, base.overrideTensor),
       chatTemplateFile: inheritStr(v.chatTemplateFile, base.chatTemplateFile),
       mmprojFile: inheritStr(v.mmprojFile, base.mmprojFile),
+      ngramFile: inheritStr(v.ngramFile, base.ngramFile),
+      ngramIo: v.ngramIo || base.ngramIo || "",
       ctxCheckpoints: v.ctxCheckpoints ?? null,
       // variant-local: never inherited from the base.
       unlisted: v.unlisted ?? false,
@@ -914,6 +918,15 @@
   const SAMPLER_SEL_DEFAULT = optList(IMG_SAMPLERS,"default");
   const SAMPLER_SEL_INHERIT = optList(IMG_SAMPLERS,"inherit");
   const ONOFF_INHERIT: SelectOption[] = optList(["", "on", "off"], "inherit");
+  const NGRAM_IO_OPTS: SelectOption[] = [
+    { value: "", label: "Stream from disk (default)" },
+    { value: "ram", label: "Keep in RAM" },
+  ];
+  const NGRAM_IO_OPTS_VARIANT: SelectOption[] = [
+    { value: "", label: "inherit" },
+    { value: "disk", label: "Stream from disk" },
+    { value: "ram", label: "Keep in RAM" },
+  ];
   const ONOFF_INHERIT_OFF: SelectOption[] = [
     { value: "inherit", label: "inherit (off)" },
     { value: "on", label: "on" },
@@ -1202,7 +1215,7 @@
       reasoningFmt: "", unlisted: false, ctxCheckpoints: null, dry: null, preserveThinking: null,
       slotCache: null,
       kvInRam: false, cpuOffload: 0, flashAttn: "", mmap: "", mlock: false,
-      threads: 0, parallel: 0, extraArgs: "", customArgs: "", env: "", chatTemplateFile: "", mmprojFile: "",
+      threads: 0, parallel: 0, extraArgs: "", customArgs: "", env: "", chatTemplateFile: "", mmprojFile: "", ngramFile: "", ngramIo: "",
       dryMultiplier: 0, dryBase: 0, dryAllowedLength: 0,
       temp: null, topK: null, topP: null, minP: null, presencePenalty: null,
       specDraftNMax: 0, specDefault: false, specNgramSizeN: 0, specNgramSizeM: 0, specNgramMinHits: 0,
@@ -1246,7 +1259,7 @@
       !v.vramTargetGB && !v.kvK && !v.kvV && !v.spec && !v.ub &&
       !v.reasoningFmt && !v.unlisted &&
       v.ctxCheckpoints == null && v.dry == null && v.preserveThinking == null && v.slotCache == null && !v.kvInRam && !v.cpuOffload &&
-      !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.env && !v.chatTemplateFile && !v.mmprojFile &&
+      !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.env && !v.chatTemplateFile && !v.mmprojFile && !v.ngramFile && !v.ngramIo &&
       !v.dryMultiplier && !v.dryBase && !v.dryAllowedLength &&
       v.temp == null && v.topK == null && v.topP == null && v.minP == null && v.presencePenalty == null &&
       !v.specDraftNMax && !v.specDefault && !v.specNgramSizeN && !v.specNgramSizeM && !v.specNgramMinHits
@@ -3415,6 +3428,37 @@
             </div>
           </label>
 
+          {#if config?.ngramRelevant || adv.ngramFile || adv.ngramIo}
+            <div class="flex flex-col gap-1 text-sm col-span-2">
+              <span class="text-txtsecondary flex items-center gap-1">
+                N-gram table
+                {@render hint("--ple. Qwen4 ships a second gguf holding a ~20B-parameter n-gram table. When the build has only file 1, the table is paired from the model's folder or its ngram/ subfolder (BF16 before Q8_0). Empty = that pairing, a path = that file, none = no --ple. A complete set (shard 2 beside file 1) needs nothing here: llama.cpp finds it itself.")}
+                {@render knobBadge("ngramFile")}
+              </span>
+              <div class="flex items-center gap-2">
+                <input type="text" bind:value={adv.ngramFile} disabled={knobOwned("ngramFile")} class="cfg-input flex-1 font-mono disabled:opacity-40" placeholder={config?.ngramPath || "D:/LLM/Models/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"} spellcheck="false" />
+                <button
+                  type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
+                  disabled={knobOwned("ngramFile")}
+                  class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-primary hover:border-primary transition-colors"
+                  onclick={() => browseFile("ngram", (p) => (adv.ngramFile = p), adv.ngramFile)}
+                ><FolderOpen size={14} /></button>
+                <button
+                  type="button"
+                  use:tip={"Load without an external table (no --ple), ignoring the pairing"}
+                  disabled={knobOwned("ngramFile")}
+                  aria-pressed={isNone(adv.ngramFile)}
+                  class="shrink-0 px-1.5 py-1 rounded border text-xs transition-colors {isNone(adv.ngramFile) ? 'border-primary text-primary' : 'border-transparent text-txtsecondary hover:text-primary hover:border-primary'}"
+                  onclick={() => (adv.ngramFile = isNone(adv.ngramFile) ? "" : NONE_SENTINEL)}
+                >None</button>
+                <Select bind:value={adv.ngramIo} options={NGRAM_IO_OPTS} ariaLabel="N-gram table I/O" class="w-52 shrink-0" />
+              </div>
+              <span class="text-xs text-txtsecondary">
+                {#if config?.ngramSizeGB}Table: {config.ngramSizeGB.toFixed(1)} GB{config.ngramPath ? ` (${config.ngramPath})` : ""}. {/if}Stream from disk pages rows in as needed and costs almost no RAM. Keep in RAM reads the whole table in (memory-mapping is turned off unless you pin it). VRAM is not an option: the engine keeps this table in host memory.
+              </span>
+            </div>
+          {/if}
+
           {#if !isVllm}
             <div class="flex flex-col gap-1 text-sm col-span-2">
               <span class="text-txtsecondary flex items-center gap-1">
@@ -3913,6 +3957,30 @@
                   >None</button>
                 </div>
               </label>
+            {/if}
+            {#if config?.ngramRelevant || sv.ngramFile || sv.ngramIo}
+              <div class="flex flex-col gap-1 text-sm col-span-2">
+                <span class="text-txtsecondary flex items-center gap-1">
+                  N-gram table
+                  {@render hint("--ple. Empty inherits the Default tab's table; none drops --ple on this variant. The I/O choice inherits too. VRAM is not an option: the engine keeps this table in host memory.")}
+                </span>
+                <div class="flex items-center gap-2">
+                  <input type="text" value={sv.ngramFile ?? ""} oninput={(e) => (sv.ngramFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
+                  <button
+                    type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
+                    class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-primary hover:border-primary transition-colors"
+                    onclick={() => browseFile("ngram", (p) => (sv.ngramFile = p), sv.ngramFile)}
+                  ><FolderOpen size={14} /></button>
+                  <button
+                    type="button"
+                    use:tip={"No external table: this variant loads without --ple"}
+                    aria-pressed={isNone(sv.ngramFile)}
+                    class="shrink-0 px-1.5 py-1 rounded border text-xs transition-colors {isNone(sv.ngramFile) ? 'border-primary text-primary' : 'border-transparent text-txtsecondary hover:text-primary hover:border-primary'}"
+                    onclick={() => (sv.ngramFile = isNone(sv.ngramFile) ? "" : NONE_SENTINEL)}
+                  >None</button>
+                  <Select bind:value={sv.ngramIo} options={NGRAM_IO_OPTS_VARIANT} ariaLabel="N-gram table I/O" class="w-44 shrink-0" />
+                </div>
+              </div>
             {/if}
             <label class="flex flex-col gap-1 text-sm">
               <span class="text-txtsecondary">KV cache K</span>

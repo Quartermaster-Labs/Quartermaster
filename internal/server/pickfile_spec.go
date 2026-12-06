@@ -41,4 +41,10 @@ var pickSpecs = map[string]filePickSpec{
 		ZenityPatterns: []string{"GGUF models | *.gguf", "All files | *"},
 		Exts:           []string{".gguf"},
 	},
+	"ngram": {
+		Title:          "Select n-gram table (gguf)",
+		WinFilter:      "GGUF models (*.gguf)|*.gguf|All files (*.*)|*.*",
+		ZenityPatterns: []string{"GGUF models | *.gguf", "All files | *"},
+		Exts:           []string{".gguf"},
+	},
 }

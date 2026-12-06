@@ -59,6 +59,7 @@ func clearNone(s string) string {
 func mergeInheritStrings(eff *Override, v *VariantSpec) {
 	eff.ChatTemplateFile = inheritStr(v.ChatTemplateFile, eff.ChatTemplateFile)
 	eff.MmprojFile = inheritStr(v.MmprojFile, eff.MmprojFile)
+	eff.NgramFile = inheritStr(v.NgramFile, eff.NgramFile)
 	eff.CustomArgs = inheritStr(v.CustomArgs, eff.CustomArgs)
 	eff.ExtraArgs = inheritStr(v.ExtraArgs, eff.ExtraArgs)
 	eff.Env = inheritEnv(v.Env, eff.Env)
@@ -99,6 +100,7 @@ func mergeInheritImageStrings(o *Override, v *VariantSpec) {
 func NormalizeNone(o *Override) {
 	o.ChatTemplateFile = clearNone(o.ChatTemplateFile)
 	o.MmprojFile = clearNone(o.MmprojFile)
+	o.NgramFile = clearNone(o.NgramFile)
 	o.CustomArgs = clearNone(o.CustomArgs)
 	o.ExtraArgs = clearNone(o.ExtraArgs)
 	o.Env = clearNone(o.Env)

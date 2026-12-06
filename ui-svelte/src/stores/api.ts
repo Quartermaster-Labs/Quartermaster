@@ -340,6 +340,10 @@ export interface ModelVariant {
   // Only read on the reserved "vision" variant: the projector gguf this twin
   // loads. "" => inherit the model-wide mmprojFile; "none" => back to discovery.
   mmprojFile?: string;
+  // n-gram table (--ple). "" => inherit model-wide; "none" => no --ple on this variant.
+  ngramFile?: string;
+  // "" (inherit) | "disk" | "ram". Never "vram": the engine keeps the table in host memory.
+  ngramIo?: string;
   // Only read on the reserved "vision" variant: "" (inherit) | "gpu" | "ram" | "none".
   mmproj?: string;
   // Sampler / speculative sub-knobs (0/empty => inherit model-wide).
@@ -487,6 +491,13 @@ export interface ModelOverride {
   // sibling's). Set => that file, and the "-vision" twin exists even when
   // nothing was discovered.
   mmprojFile?: string;
+  // --ple path: the n-gram table of a split Qwen4 build whose second file is
+  // missing. "" => whatever discovery pairs (the model's folder or its ngram/
+  // subfolder, BF16 before Q8_0); a path => that file; "none" => no --ple.
+  ngramFile?: string;
+  // Where the table is read from: "" or "disk" (stream it, the default) | "ram"
+  // (read it all in). There is no "vram": the engine pins this table to host memory.
+  ngramIo?: string;
   // LoRA adapters bound into this model at spawn, one --lora/--lora-scaled each.
   // llama-server models only: llama.cpp has no LoRA directory flag, so unlike
   // the sd-server side the adapter set is a per-model launch decision and not a
@@ -614,6 +625,10 @@ export interface ModelConfig {
    *  family member rather than shipped in this model's folder. */
   mmprojInherited?: boolean;
   mmprojPath?: string; // the projector the vision twin loads, wherever it lives
+  /** True when this model is a split build with an n-gram table (the knobs apply). */
+  ngramRelevant?: boolean;
+  ngramPath?: string; // the table --ple points at (paired or pinned), "" when none
+  ngramSizeGB?: number; // its size on disk
   isImage: boolean; // diffusion model => image config form
   isVideo?: boolean; // ...and specifically a video DiT: same form, but the video-only knobs apply
   isAudio: boolean; // TTS or ASR model => audio config form

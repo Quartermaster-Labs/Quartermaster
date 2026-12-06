@@ -970,6 +970,22 @@ type Override struct {
 	// On a VARIANT this field is sentinel-aware: empty inherits the model-wide
 	// value and NoneSentinel drops it. See inherit.go.
 	MmprojFile string `yaml:"mmprojFile"`
+	// NgramFile names the n-gram table gguf explicitly (--ple), for a split
+	// Qwen4 build whose table is not its shard 2. Empty = auto-pair: when file 1
+	// is "-00001-of-0000N" and shard 2 is not beside it, the table found in the
+	// model's folder or its ngram/ subfolder (BF16 over Q8_0) is passed. A path =
+	// use that file. "none" = emit no --ple. A complete set (shard 2 present)
+	// never gets one by auto-pairing: llama.cpp finds shard 2 itself. See ngram.go.
+	//
+	// On a VARIANT this field is sentinel-aware: empty inherits the model-wide
+	// value and NoneSentinel drops it. See inherit.go.
+	NgramFile string `yaml:"ngramFile"`
+	// NgramIo is where the n-gram table lives while loaded: "" / "disk" streams
+	// rows from disk (llama's --lazy-mode over the mmap, the default), "ram" reads
+	// it into system RAM (mmap off, so --load-mode none). No "vram": llama.cpp pins
+	// per_layer_token_embd to the CPU, and save-time validation says so. An
+	// explicit Mmap on/off wins over this, since both pick the one --load-mode.
+	NgramIo string `yaml:"ngramIo"`
 	// --- Image (diffusion / sd-server) knobs ---
 	// Only consumed for image-arch models (emitImageModel / imageCmdLines); ignored
 	// by the llama-server path. The component paths are the external VAE + text
@@ -1188,6 +1204,11 @@ type VariantSpec struct {
 	// MmprojFile mirrors Override; empty => inherit the model-wide value, "none"
 	// => no explicit projector (fall back to whatever discovery paired).
 	MmprojFile string `yaml:"mmprojFile"`
+	// NgramFile mirrors Override; empty => inherit the model-wide value, "none"
+	// => no --ple on this variant.
+	NgramFile string `yaml:"ngramFile"`
+	// NgramIo mirrors Override; empty => inherit the model-wide value.
+	NgramIo string `yaml:"ngramIo"`
 	// Mmproj pins the image projector's placement, but ONLY on the reserved
 	// "vision" variant - it is the one variant that tunes a profile carrying an
 	// mmproj at all. Same vocabulary as Override.Mmproj ("gpu"/"ram"/"none");
