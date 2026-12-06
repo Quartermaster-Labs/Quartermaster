@@ -110,6 +110,11 @@ type StrataModel struct {
 	// Loads are the model's recorded loads (StrataLoadsFor), attached by the
 	// caller that knows the store; the VRAM model is fitted from them.
 	Loads []StrataLoad
+	// EffortLevels is the reasoning-effort ladder of the chat template the
+	// engine renders with (<tokenizer>/chat_template.jinja in the model's pack),
+	// read by the same scanner as a gguf's baked template. Nil when the pack has
+	// no template or it declares no ladder: the playground then offers on/off.
+	EffortLevels []string
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -129,6 +134,8 @@ type strataRunConfig struct {
 	HipOrdinal any    `json:"hip_ordinal"`
 	// Log is the engine's log file, which the load recorder reads.
 	Log string `json:"log"`
+	// Tokenizer is the pack's tokenizer folder, which holds the chat template.
+	Tokenizer string `json:"tokenizer"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -366,6 +373,12 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	}
 	if sc.Spec > 0 {
 		fmt.Fprintf(b, "      spec: %d\n", sc.Spec)
+	}
+	// Without a ladder here the playground shows thinking as plain on/off and
+	// the proxy passes a client's reasoning_effort through untranslated.
+	if len(m.EffortLevels) > 0 {
+		b.WriteString("    capabilities:\n")
+		fmt.Fprintf(b, "      reasoningEffort: [%s]\n", strings.Join(m.EffortLevels, ", "))
 	}
 	*emitted = append(*emitted, name)
 }

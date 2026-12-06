@@ -69,6 +69,13 @@ Keys seen live: `exe` (`component:strata-q4-lite`), `args` (the list the ENGINE 
 
 - `lazy_load`, `idle_unload_s`, `min_free_vram_mib`, `before_load` are Strata's own scheduler. QM
   writes `false`, `0`, `0` and removes `before_load` in the copy it launches.
+- `tokenizer` is the pack's tokenizer folder, and its `chat_template.jinja` is the template the
+  engine renders with (the `--native` gguf is a bare trunk with none baked in). `ReadStrataModel`
+  scans it with `scanChatTemplate` into `EffortLevels`, emitted as `capabilities.reasoningEffort`;
+  without it the playground offered thinking as plain on/off. Qwen4's guard is
+  `not in ('xhigh', 'high', 'low', 'off')`, and `off` is dropped (it is the enable_thinking switch).
+  The proxy's `applyReasoningEffort` then hands Strata `chat_template_kwargs.reasoning_effort` /
+  `enable_thinking`, both of which `serve/frontend.py` reads.
 - `gpu` is the DISPLAY-ADAPTER order and is wrong on a box with an iGPU (live: `gpu:1` with no
   `hip_ordinal` -> "no ROCm-capable device"). `hip_ordinal` selects the HIP device (`serve/server.py`
   `hip_visible` ~4209, `child_env` ~4390). QM writes `hip_ordinal` itself from its own device pick.

@@ -45,6 +45,14 @@ func strataFixture(t *testing.T, models map[string]string) (dataDir, launcher st
 	// the dev box (with an MTP head), and a test must not read it.
 	src, _ := json.Marshal(filepath.Join(dataDir, "gguf-src"))
 	raw = []byte(strings.Replace(string(raw), recordedSrc, `"custom_source": `+string(src), 1))
+	// The tokenizer folder (the chat template's home) likewise: a test that
+	// wants a template writes one into <dataDir>/tokenizer.
+	const recordedTok = `"tokenizer": "D:\\LLM\\Models\\strata\\packs\\qwen4-35b-a3b-custom-qwen4-ud-iq4xs\\tokenizer"`
+	if !strings.Contains(string(raw), recordedTok) {
+		t.Fatal("fixture no longer carries the recorded tokenizer")
+	}
+	tok, _ := json.Marshal(filepath.Join(dataDir, "tokenizer"))
+	raw = []byte(strings.Replace(string(raw), recordedTok, `"tokenizer": `+string(tok), 1))
 	for file, name := range models {
 		body := strings.Replace(string(raw), recorded, `"model_name": "`+name+`"`, 1)
 		if err := os.WriteFile(filepath.Join(dataDir, "install", file), []byte(body), 0o644); err != nil {
