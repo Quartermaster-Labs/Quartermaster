@@ -110,6 +110,9 @@ type StrataModel struct {
 	// Loads are the model's recorded loads (StrataLoadsFor), attached by the
 	// caller that knows the store; the VRAM model is fitted from them.
 	Loads []StrataLoad
+	// HasVision is whether the run config has its own "vision" section (setup
+	// was run with pictures on). QM then authors none (stratavision.go).
+	HasVision bool
 }
 
 // strataRunConfig is the subset of a run config discovery reads.
@@ -129,6 +132,8 @@ type strataRunConfig struct {
 	HipOrdinal any    `json:"hip_ordinal"`
 	// Log is the engine's log file, which the load recorder reads.
 	Log string `json:"log"`
+	// Vision is setup's picture-reader section, read only for its presence.
+	Vision map[string]any `json:"vision"`
 }
 
 // strataBackends returns the registry rows that launch Strata, one per data
@@ -298,17 +303,18 @@ func strataModelID(name string, taken func(string) bool) string {
 }
 
 // emitStrataModels writes one model block per installed Strata model. Runs
-// after the gguf loop so a gguf keeps its id on a collision.
-func emitStrataModels(b *strings.Builder, s Settings, overrides []Override, seen map[string]bool, emitted *[]string) {
-	rows, dirs := strataBackends(s)
-	for i, be := range rows {
+// after the gguf loop so a gguf keeps its id on a collision. rows are the
+// discovered gguf rows, where a model's vision projector is found.
+func emitStrataModels(b *strings.Builder, s Settings, overrides []Override, rows []GgufRow, seen map[string]bool, emitted *[]string) {
+	backends, dirs := strataBackends(s)
+	for i, be := range backends {
 		for _, m := range DiscoverStrataModels(dirs[i]) {
-			emitStrataModel(b, s, overrides, be, dirs[i], m, seen, emitted)
+			emitStrataModel(b, s, overrides, rows, be, dirs[i], m, seen, emitted)
 		}
 	}
 }
 
-func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be BackendEntry, dataDir string, m StrataModel, seen map[string]bool, emitted *[]string) {
+func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, rows []GgufRow, be BackendEntry, dataDir string, m StrataModel, seen map[string]bool, emitted *[]string) {
 	// Per-model overrides match on the run config path, the only file a Strata
 	// model has that QM can name.
 	row := GgufRow{FullPath: filepath.ToSlash(m.File), FileName: filepath.Base(m.File)}
@@ -337,7 +343,12 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	// Strata sizes its own GPU use, so the scheduler is told the whole budget is
 	// taken: nothing else may be co-resident on the card with it.
 	writeEstVram(b, budget)
-	writeEstRam(b, strataEstRamGB(m))
+	mmproj := strataProjector(m, ov, rows)
+	estRam := strataEstRamGB(m)
+	if mmproj != "" {
+		estRam += strataVisionRamGB(mmproj)
+	}
+	writeEstRam(b, estRam)
 	if ov != nil && ov.Unlisted {
 		b.WriteString("    unlisted: true\n")
 	}
@@ -366,6 +377,14 @@ func emitStrataModel(b *strings.Builder, s Settings, overrides []Override, be Ba
 	}
 	if sc.Spec > 0 {
 		fmt.Fprintf(b, "      spec: %d\n", sc.Spec)
+	}
+	if mmproj != "" {
+		fmt.Fprintf(b, "      mmproj: %q\n", filepath.ToSlash(mmproj))
+	}
+	if m.HasVision || mmproj != "" {
+		b.WriteString("    capabilities:\n")
+		b.WriteString("      in: [text, image]\n")
+		b.WriteString("      out: [text]\n")
 	}
 	*emitted = append(*emitted, name)
 }

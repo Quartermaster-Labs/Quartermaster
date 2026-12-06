@@ -516,6 +516,31 @@ devices, none, or a failed probe emit nothing. The probe is memoised per lister 
 same probe budget as `ListBackendDevices`. QM's own telemetry is never used for this: it is DXGI order, the
 order that caused the bug.
 
+## Pictures: the CPU reader (stratavision.go, server/strataconfig.go)
+
+Strata reads an image with a separate program beside the engine (`strata-vision`), configured by the run
+config's `"vision"` section; the server appends `--vision` to the engine itself. Setup writes that section only
+when it was run with pictures on, so a model installed without them has none even with the projector in the
+models folder. QM then authors one in the DERIVED copy (never Strata's own file):
+`{"exe","mmproj","model","gpu":false,"max_tokens":300,"threads"}`, the section setup writes for a GGUF model
+with the reader on the CPU. RAM only, no VRAM: the expert cache keeps every MiB of its budget. The GPU reader
+is deliberately not offered.
+
+- **Which projector.** `strataProjector`: none when the run config has its own section (`HasVision`), when the
+  run config names no `--native` gguf, or when the override says `mmproj: none`; an override's `mmprojFile` wins
+  outright; otherwise the projector of a discovered gguf row with the same arch, embedding width and (when both
+  carry one) vocab, whose `clip.vision.projection_dim` equals that width. Block count is NOT compared: the
+  native trunk drops the MTP block (40 of Qwen4's 41).
+- **Reader exe.** Named the way the engine is: `component:<id>/strata-vision` beside a `component:<id>` engine
+  (Strata resolves it to the sibling program in the same engine folder and hash-checks it, so an engine update
+  keeps working); beside a plain exe path, `strata-vision(.exe)` next to it. `model` is the `--native` gguf.
+- **Threads** = logical CPUs / 2, capped at 16 (setup's `VISION_THREADS_CAP`). **max_tokens** 300 (setup's CPU
+  default; the GPU reader's is 1024).
+- **RAM.** `estRamGB` grows by the projector file + 0.25 GB (`strataVisionRamGB`; Strata puts the resident
+  reader at ~1.05 GB with the 0.84 GiB Qwen4 projector).
+- **Emit.** `strata.mmproj` carries the path to the materializer; a model with a section of either origin gets
+  `capabilities: in: [text, image]`, so the playground offers attachments.
+
 ## Open questions
 
 1. **Host memory**: the arena-mode finding above stands; whether `--ram-keep-gib` (QM's default, see

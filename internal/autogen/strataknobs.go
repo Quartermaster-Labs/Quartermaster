@@ -94,6 +94,7 @@ func ReadStrataModel(path string) (StrataModel, bool) {
 		Prefill:       strataArgString(rc.Args, "--prefill"),
 		Native:        strataArgString(rc.Args, "--native"),
 		Log:           strataLogPath(path, rc.Log),
+		HasVision:     len(rc.Vision) > 0,
 	}, true
 }
 

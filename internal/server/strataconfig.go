@@ -24,6 +24,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -253,6 +254,11 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if vision := strataVisionSection(doc, sc.Mmproj); vision != nil {
+		if err := set("vision", vision); err != nil {
+			return nil, err
+		}
+	}
 	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
@@ -300,6 +306,90 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 		return nil, err
 	}
 	return append(out, '\n'), nil
+}
+
+// strataVisionThreadsCap is Strata setup's VISION_THREADS_CAP: the CPU reader
+// gets one thread per physical core (half the logical ones), at most this many.
+const strataVisionThreadsCap = 16
+
+// strataVisionMaxTokens is Strata setup's default image-token cap for the CPU
+// reader (VISION["cpu"]["max_tokens"]); the GPU reader's is 1024.
+const strataVisionMaxTokens = 300
+
+// strataNumCPU is the logical CPU count. A variable so a test can pin it.
+var strataNumCPU = runtime.NumCPU
+
+// strataVisionSection is the "vision" section QM writes when it paired a
+// projector (mmproj) and the run config has none of its own. It is the section
+// Strata's setup writes for a GGUF model with pictures on and the reader on the
+// CPU: RAM only, no VRAM, so the expert cache keeps every MiB of its budget.
+// The server appends --vision to the engine itself.
+//
+// The reader is named the way the engine is: "component:<id>/strata-vision"
+// beside a "component:<id>" engine, which Strata resolves (and hash-checks)
+// to the reader in the same engine folder, so an engine update keeps it
+// working; beside a plain path, the reader next to that exe. The reader loads
+// the run config's --native gguf with the projector, as setup's does.
+//
+// nil (nothing written) when no projector was paired, when the run config has
+// its own section, or when the engine or --native cannot be read from it.
+func strataVisionSection(doc map[string]json.RawMessage, mmproj string) map[string]any {
+	if mmproj == "" {
+		return nil
+	}
+	if raw, ok := doc["vision"]; ok && string(raw) != "null" {
+		return nil
+	}
+	var exe string
+	if raw, ok := doc["exe"]; !ok || json.Unmarshal(raw, &exe) != nil || strings.TrimSpace(exe) == "" {
+		return nil
+	}
+	var args []string
+	if raw, ok := doc["args"]; ok {
+		_ = json.Unmarshal(raw, &args)
+	}
+	native := engineFlagValue(args, "--native")
+	if native == "" {
+		return nil
+	}
+	exe = strings.TrimSpace(exe)
+	var reader string
+	if rest, ok := strings.CutPrefix(exe, "component:"); ok {
+		component, _, _ := strings.Cut(rest, "/")
+		reader = "component:" + strings.TrimSpace(component) + "/strata-vision"
+	} else {
+		name := "strata-vision"
+		if strings.EqualFold(filepath.Ext(exe), ".exe") {
+			name += ".exe"
+		}
+		reader = filepath.Join(filepath.Dir(exe), name)
+	}
+	threads := min(max(strataNumCPU()/2, 1), strataVisionThreadsCap)
+	return map[string]any{
+		"exe":        reader,
+		"mmproj":     filepath.FromSlash(mmproj),
+		"model":      native,
+		"gpu":        false,
+		"max_tokens": strataVisionMaxTokens,
+		"threads":    threads,
+	}
+}
+
+// engineFlagValue reads a `--flag v` / `--flag=v` value from an engine argv,
+// "" when the flag is absent or has no value.
+func engineFlagValue(args []string, flag string) string {
+	for i, a := range args {
+		if a == flag {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		if v, ok := strings.CutPrefix(a, flag+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // setEngineFlag sets a `--flag value` pair in an engine argv: it replaces the

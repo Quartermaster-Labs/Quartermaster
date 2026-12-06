@@ -403,7 +403,10 @@ const hashCacheSuffix = ".modelhash"
 // once a load has measured the estimate overshooting, vramcredit.go), and an
 // MoE whose auto drafter cost it expert layers drops the drafter
 // (drafterdrop.go).
-const genVersion = "v142"
+// v144: a Strata model with no vision of its own borrows the projector of a
+// discovered gguf row of the same model: strata.mmproj, estRamGB grows by the CPU
+// reader, and capabilities in: [text, image]. (v143 is taken by strata-effort.)
+const genVersion = "v144"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
