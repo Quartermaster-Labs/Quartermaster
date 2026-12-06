@@ -2,6 +2,8 @@ package autogen
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -191,7 +193,7 @@ func TestLiveOffload_TrimCtxKeepsBakedPlacement(t *testing.T) {
 		t.Fatalf("setup: never lost a layer down to 12GB (ngl=%d)", short.Ngl)
 	}
 
-	ctx, trimmed, ok := trimCtxForPlacement(s, meta, tight, 1, baked.Ngl, baked.NCpuMoe)
+	ctx, trimmed, ok := trimCtxForPlacement(s, meta, tight, baked.Ngl, baked.NCpuMoe)
 	if !ok {
 		t.Fatalf("no trim found at %.1fGB (ngl would drop %d->%d)", tight.TargetVramGB, baked.Ngl, short.Ngl)
 	}
@@ -244,13 +246,13 @@ func TestLiveOffload_TrimAutoCtxPastFloor(t *testing.T) {
 		t.Fatalf("setup: %.2fGB still fits the full window (ngl=%d)", tight.TargetVramGB, short.Ngl)
 	}
 
-	if _, _, ok := trimCtxForPlacement(s, meta, tight, 1, baked.Ngl, baked.NCpuMoe); ok {
+	if _, _, ok := trimCtxForPlacement(s, meta, tight, baked.Ngl, baked.NCpuMoe); ok {
 		t.Fatal("pinned window was trimmed below the 60% floor")
 	}
 
 	auto := s
 	auto.CtxAuto = true
-	ctx, trimmed, ok := trimCtxForPlacement(auto, meta, tight, 1, baked.Ngl, baked.NCpuMoe)
+	ctx, trimmed, ok := trimCtxForPlacement(auto, meta, tight, baked.Ngl, baked.NCpuMoe)
 	if !ok {
 		t.Fatal("auto window: no trim found")
 	}
@@ -265,7 +267,7 @@ func TestLiveOffload_TrimAutoCtxPastFloor(t *testing.T) {
 	// with its own (worse) placement, so the spill is costed at THAT window.
 	starved := in
 	starved.TargetVramGB = 10
-	ctx, trimmed, ok = trimCtxForPlacement(auto, meta, starved, 1, baked.Ngl, baked.NCpuMoe)
+	ctx, trimmed, ok = trimCtxForPlacement(auto, meta, starved, baked.Ngl, baked.NCpuMoe)
 	if !ok || ctx != s.DenseMinCtx {
 		t.Fatalf("starved auto trim = (%d, ok=%v), want the %d minimum", ctx, ok, s.DenseMinCtx)
 	}
@@ -443,22 +445,97 @@ func TestLiveOffload_PinnedPlacementLaunchesAsWritten(t *testing.T) {
 	if len(logs) != 1 || !strings.Contains(logs[0], "pinned placement kept anyway") {
 		t.Errorf("log = %q, want the over-budget warning", logs)
 	}
+	if !placed.Fixed {
+		t.Error("pinned placement + chosen window: want Fixed")
+	}
 
 	// Auto window: trimmed so the pinned placement fits the budget.
 	auto := s
 	auto.CtxAuto = true
 	logs = nil
-	out, _, err = pinnedPlan(auto, meta, tight, res, args, 30, 99, 0, logf)
+	out, placed, err = pinnedPlan(auto, meta, tight, res, args, 30, 99, 0, logf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ctx := atoiFlag(out, "-c"); ctx >= 65536 || ctx <= 0 {
 		t.Fatalf("auto window not trimmed: %v", out)
 	}
+	if placed.Fixed {
+		t.Error("auto window: the guard can still trim it, want !Fixed")
+	}
 	if ngl, _ := argVal(out, "-ngl"); ngl != "99" {
 		t.Fatalf("auto trim touched the placement: %v", out)
 	}
 	if len(logs) != 2 || !strings.Contains(logs[1], "pinned placement kept (") {
 		t.Errorf("log = %q, want the trim then a clean keep", logs)
+	}
+}
+
+// The guard sizes -c per slot. Estimated as one window, a total past the
+// trained length was clamped to it (2 x 128k on a 128k model charged one
+// window of KV), and the attention masks were priced at the total, which
+// excused a real 2 x 128k spill as pinned host memory.
+func TestLiveOffload_ParallelSizesPerSlot(t *testing.T) {
+	meta := Metadata{
+		Architecture: "llama", BlockCount: 32,
+		HeadCountKv: 8, KeyLength: 128, ValueLength: 128,
+		ContextLength: 131072, EmbeddingLength: 4096,
+		FileSizeGB: 12, TokenEmbdGB: 0.25,
+	}
+	s := Settings{
+		TargetVramGB: 80, VramOverheadGB: 0.5, MaxRamGB: 64,
+		DenseCtxLadder: []int{131072, 65536, 32768}, DenseMinCtx: 4096,
+	}
+	dir := t.TempDir()
+	model := filepath.Join(dir, "m.gguf")
+	writeStub(t, dir, "m.gguf", 1)
+	fi, err := os.Stat(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.ToSlash(model)
+	metaCacheMu.Lock()
+	metaCache[key] = cachedMeta{size: ggufSetSizeBytes(model, fi.Size()), mtime: fi.ModTime().UnixNano(), meta: meta}
+	metaCacheMu.Unlock()
+	t.Cleanup(func() {
+		metaCacheMu.Lock()
+		delete(metaCache, key)
+		metaCacheMu.Unlock()
+	})
+
+	plan := func(c string, np ...string) PlacedEstimate {
+		t.Helper()
+		args := append([]string{"-m", model, "-c", c, "-ngl", "99", "-ub", "512", "-ctk", "q8_0", "-ctv", "q8_0"}, np...)
+		out, placed, err := LiveOffloadPlan(s, args, 80, true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(out, args) {
+			t.Fatalf("argv rewritten with ample VRAM: %v", out)
+		}
+		return placed
+	}
+	one := plan("131072")
+	two := plan("262144", "-np", "2")
+
+	// A second 128k window is a second 128k of KV.
+	ws, err := EstimatePlan(s, meta, EstimateInput{Ctx: 131072, KvK: "q8_0", KvV: "q8_0", TargetVramGB: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extra := two.VramGB - one.VramGB; extra < ws.KvReserveGB*0.9 {
+		t.Errorf("2 x 128k charged %.2f GB over 1 x 128k, want about one more window of KV (%.2f GB)", extra, ws.KvReserveGB)
+	}
+	// The masks are per slot: both launches pin the same host memory.
+	if math.Abs(two.PinnedGB-one.PinnedGB) > 1e-9 {
+		t.Errorf("pinned at 2 x 128k = %.3f GB, want the 1 x 128k figure %.3f", two.PinnedGB, one.PinnedGB)
+	}
+	// Same with the total inside the trained length, where no clamp hides it
+	// (Qwen4-35B-A3B: 2 x 128k on a 256k model).
+	if a, b := plan("65536"), plan("131072", "-np", "2"); math.Abs(b.PinnedGB-a.PinnedGB) > 1e-9 {
+		t.Errorf("pinned at 2 x 64k = %.3f GB, want the 1 x 64k figure %.3f", b.PinnedGB, a.PinnedGB)
+	}
+	if want := PinnedHostGB(meta, 131072, 512, 99); math.Abs(one.PinnedGB-want) > 1e-9 {
+		t.Errorf("pinned = %.3f, want %.3f", one.PinnedGB, want)
 	}
 }

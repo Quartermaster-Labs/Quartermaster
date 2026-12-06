@@ -42,10 +42,17 @@ const (
 )
 
 // PinnedHostGB is the host memory a healthy load of meta pins beyond what its
-// placement deliberately left in host memory (EstRamGB), at a window of ctx
-// tokens, physical batch ub (0 = llama's default, llamaDefaultUb) and -ngl
-// ngl. A partial dense placement (ngl <= block_count) already carries
+// placement deliberately left in host memory (EstRamGB), at a PER-SLOT window
+// of ctx tokens, physical batch ub (0 = llama's default, llamaDefaultUb) and
+// -ngl ngl. A partial dense placement (ngl <= block_count) already carries
 // token_embd in EstRamGB (denseCost), so it is only added for a whole-model one.
+//
+// Per slot, not the total -c: without --kv-unified (which QM never emits) each
+// slot is its own KV stream, and llama.cpp builds the mask as n_kv x
+// n_tokens/n_stream x n_stream with n_kv the per-stream window, so the masks
+// cost ctx x ub whatever the slot count. The total doubled the charge at
+// --parallel 2: a Qwen4-35B-A3B at 2 x 128k was excused 4.5 GB of "pinned"
+// memory, and its 3 GB spill read as resident as planned.
 func PinnedHostGB(meta Metadata, ctx, ub, ngl int) float64 {
 	if ub <= 0 {
 		ub = llamaDefaultUb

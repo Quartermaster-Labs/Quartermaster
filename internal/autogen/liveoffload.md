@@ -17,6 +17,14 @@ emitted argv (`-m`/`-c`/`-ctk`/`-ctv`/`--spec-type`/`--ctx-checkpoints`/`-cms`/`
   spawn is **refused** — a clean load failure, not an OOM crash.
 - **Fails open**: non-`.gguf` cmd, no `-ngl`, unreadable gguf, or no GPU telemetry all pass
   the argv through unchanged.
+- **It sizes per slot.** `-c` is the TOTAL window, split evenly across `--parallel` slots, so
+  the guard estimates `Ctx = -c / slots` with `Parallel = slots` (capped at
+  `MaxParallelSlots` like `EffectiveParallel`), the way generate and the editor do, and
+  multiplies a trimmed window back out into `-c`. Until 2026-12-06 it estimated the total as
+  ONE window: the sizer clamps a window to the trained length, so 2 x 128k on a 128k model
+  was charged one window of KV (8.5 GB short on the test fixture), and `PinnedHostGB` priced
+  the attention masks at the total, which excused a real Qwen4-35B-A3B spill at 2 x 128k
+  (3 GB in shared memory, decode -22%) as pinned host memory.
 
 ## A pinned placement launches as written
 
@@ -66,14 +74,13 @@ placement under the live budget. If it finds one, only `-c` is rewritten (`rewri
 placement rewrite never happens; if it doesn't, the guard falls through to the old behaviour
 and spills as before.
 
-- The step is `4096 x --parallel` because `-c` is TOTAL context (llama.cpp splits it evenly
-  across the slots): a step that isn't a whole slot-block leaves each slot on a non-multiple of
-  the block the sizer rounds to.
+- The trim works on the per-slot window in 4096 steps, and the caller writes `ctx x slots`
+  back as `-c`, so every slot stays on a whole number of the blocks the sizer rounds to.
 - `ctxTrimFloorFrac` (0.6) bounds the trim. Below ~60% of the configured window the *window* is
   the thing the user notices, and spilling a layer becomes the better trade again.
 - **Except for an auto window.** A profile whose `-c` the sizer picked (no `Override.Ctx`, ctx
   tier, variant ctx or `-c` pin) is emitted with `ctxAuto: true`; the spawn hook copies it onto
-  `Settings.CtxAuto`. Then the floor drops to `DenseMinCtx` (x slots), and if even that cannot
+  `Settings.CtxAuto`. Then the floor drops to `DenseMinCtx` (per slot), and if even that cannot
   keep the baked placement the smallest probed window is returned anyway, so the spill is costed
   at that window rather than at the full one. Why: an auto window is a guess from the
   generate-time budget, and a `targetVramGB` pinned above what the desktop leaves free bakes a

@@ -290,21 +290,31 @@
                    read free (server vramdemotion.go). Nothing else on the card
                    shows it: the model answers, just several times slower once the
                    context is long. The server already holds that much back for
-                   the next load, so a reload is the fix. -->
+                   the next load, so a reload is the fix. Except for a pinned
+                   placement with a chosen context (demotedFixed): QM launched it
+                   over the card as written, so a reload repeats it. -->
               <div class="mt-2 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-label text-txtmain">
                 <AlertTriangle size={14} class="shrink-0 mt-0.5 text-warning" />
                 <span class="flex-1">
                   {(m.demotedMB / 1024).toFixed(1)} GB of this model loaded into system memory instead of VRAM, so long
-                  prompts will decode several times slower. Reloading places it with that much less VRAM.
+                  prompts will decode several times slower.
+                  {#if m.demotedFixed}
+                    Its placement and context are both pinned and need more than the card has, so a reload spills the same
+                    way. Lower the context or the parallel slots, or leave the placement to QM.
+                  {:else}
+                    Reloading places it with that much less VRAM.
+                  {/if}
                 </span>
-                <button
-                  class="btn btn--sm py-1 inline-flex items-center gap-1.5 shrink-0"
-                  onclick={() => reloadModel(m.id)}
-                  disabled={reloading.has(m.id)}
-                >
-                  <RotateCw size={12} class="shrink-0 {reloading.has(m.id) ? 'animate-spin' : ''}" />
-                  Reload
-                </button>
+                {#if !m.demotedFixed}
+                  <button
+                    class="btn btn--sm py-1 inline-flex items-center gap-1.5 shrink-0"
+                    onclick={() => reloadModel(m.id)}
+                    disabled={reloading.has(m.id)}
+                  >
+                    <RotateCw size={12} class="shrink-0 {reloading.has(m.id) ? 'animate-spin' : ''}" />
+                    Reload
+                  </button>
+                {/if}
               </div>
             {/if}
 

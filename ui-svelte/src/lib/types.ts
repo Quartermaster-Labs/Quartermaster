@@ -145,6 +145,9 @@ export interface Model {
   // VRAM at load (server vramdemotion.go). Absent = none detected. A reload is
   // placed with that much less VRAM, so it lands resident.
   demotedMB?: number;
+  // That demotion was a pinned placement with a chosen context, launched over
+  // the card as written: a reload spills the same way, so no Reload is offered.
+  demotedFixed?: boolean;
 }
 
 export interface TokenMetrics {

@@ -96,6 +96,11 @@ type demotionPenalty struct {
 // the raw free reading.
 type spawnPlan struct {
 	vramGB, ramGB, pinnedGB, freeGB float64
+	// fixed: a pinned placement with a chosen window, which the guard launched
+	// as written (autogen.PlacedEstimate.Fixed). A demotion of it earns no
+	// penalty: holding VRAM back changes nothing the guard may adjust, and the
+	// editor would promise a smaller next launch that never comes.
+	fixed bool
 	// The calibration the estimate was made under (autogen/vramcredit.go):
 	// the entry's calibrationKey, the credit already folded into vramGB, and
 	// the headroom the estimate carries. calibKey "" = not calibratable.
@@ -164,7 +169,7 @@ func (d *demotionTracker) heldBack(model string, freeGB float64, freeOK bool) (g
 
 // planned records what a spawn was placed against. est 0 (no llama placement
 // ran) forgets the plan, so the post-load check has nothing to compare.
-func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB float64) {
+func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB float64, fixed bool) {
 	if d == nil {
 		return
 	}
@@ -174,7 +179,7 @@ func (d *demotionTracker) planned(model string, estGB, ramGB, pinnedGB, freeGB f
 		delete(d.plans, model)
 		return
 	}
-	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB}
+	d.plans[model] = spawnPlan{vramGB: estGB, ramGB: ramGB, pinnedGB: pinnedGB, freeGB: freeGB, fixed: fixed}
 }
 
 // calibrate attaches the calibration inputs to the plan planned just recorded.
@@ -204,6 +209,9 @@ func (d *demotionTracker) measured(model string, mb int) bool {
 		return changed
 	}
 	d.live[model] = mb
+	if d.plans[model].fixed {
+		return changed
+	}
 	p := d.penalty[model]
 	p.gb += float64(mb) / 1024
 	p.freeGB = d.plans[model].freeGB
@@ -260,6 +268,17 @@ func (d *demotionTracker) liveMB(model string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.live[model]
+}
+
+// liveFixed reports whether model's running process is demoted AND was a fixed
+// plan, i.e. a reload cannot help it.
+func (d *demotionTracker) liveFixed(model string) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.live[model] > 0 && d.plans[model].fixed
 }
 
 // watchDemotion arms a check for every model that becomes ready, runs it on
@@ -334,14 +353,25 @@ func (s *Server) checkDemotion(ctx context.Context, model string) {
 		s.proxylog.Infof("<%s> vram check: %d MB in VRAM, %d MB in system memory, est %.1f GB (+%.1f GB host by plan, %.1f GB pinned) - resident as planned%s", model, ded, sh, est, plan.ramGB, plan.pinnedGB, res)
 		mb = 0
 	} else {
-		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB, %.1f GB host by plan). "+
-			"Windows did this although VRAM read free; long-context decode will be several times slower. "+
-			"Reload the model: the next load holds back that much VRAM%s.", model, float64(mb)/1024, ded, sh, est, plan.ramGB+plan.pinnedGB, res)
+		s.proxylog.Warnf("<%s> %.1f GB of this model was placed in SYSTEM memory at load (%d MB in VRAM, %d MB shared, est %.1f GB, %.1f GB host by plan). %s%s.",
+			model, float64(mb)/1024, ded, sh, est, plan.ramGB+plan.pinnedGB, demotionAdvice(plan.fixed), res)
 	}
 	if s.demotion.measured(model, mb) {
 		event.Emit(shared.ModelStatusChangedEvent{Model: model})
 	}
 	s.recordVramCredit(model, plan, ded, mb > 0)
+}
+
+// demotionAdvice is the warning's second half. A fixed plan (pinned placement,
+// chosen window) was launched over the card on purpose, so a reload repeats
+// it: only the user's own knobs can make it fit.
+func demotionAdvice(fixed bool) string {
+	if fixed {
+		return "The placement and the context are both pinned and need more than the card has, so a reload " +
+			"spills the same way and decode stays slow. Lower the context or the parallel slots, or leave the placement to QM"
+	}
+	return "Windows did this although VRAM read free; long-context decode will be several times slower. " +
+		"Reload the model: the next load holds back that much VRAM"
 }
 
 // recordVramCredit feeds the measurement back into the estimate

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
@@ -51,6 +52,10 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 	inkling := autogen.Metadata{BlockCount: 24, TokenEmbdGB: 469 / gib}
 	gsq := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 388 / gib}
 	swift := autogen.Metadata{BlockCount: 64, TokenEmbdGB: 644 / gib}
+	// Qwen4-35B-A3B, -ub 2048, 2026-12-06. ctx is the PER-SLOT window: the 2 x
+	// 128k load spilled 3 GB (decode -22%), and charging its masks at the 256k
+	// total excused 4.5 GB as pinned, so it read as resident as planned.
+	qwen4 := autogen.Metadata{BlockCount: 40, TokenEmbdGB: 384 / gib}
 	cases := []struct {
 		name     string
 		meta     autogen.Metadata
@@ -69,6 +74,9 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 		{"gsq 108k", gsq, 110592, 512, 18.1, 18024, 992, false},
 		{"gsq 104k", gsq, 106496, 512, 18.0, 17392, 980, false},
 		{"gsq 92k", gsq, 94208, 512, 17.5, 17246, 810, false},
+		{"qwen4 2x128k: real spill", qwen4, 131072, 2048, 23.9, 20625, 3090, true},
+		{"qwen4 1x128k", qwen4, 131072, 2048, 22.6, 21445, 368, false},
+		{"qwen4 1x128k est 22.1", qwen4, 131072, 2048, 22.1, 21741, 399, false},
 	}
 	for _, c := range cases {
 		host := autogen.PinnedHostGB(c.meta, c.ctx, c.ub, 99)
@@ -84,11 +92,35 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 	}
 }
 
+// A pinned placement with a chosen window launches as written whatever the
+// guard thinks, so its demotion is reported but holds nothing back: the
+// editor would otherwise promise a smaller next launch that never comes.
+func TestDemotion_FixedPlanEarnsNoPenalty(t *testing.T) {
+	d := newDemotionTracker()
+	const m = "qwen4"
+	d.planned(m, 24.1, 0, 2.5, 21.6, true)
+	if !d.measured(m, 600) {
+		t.Error("a demotion must report a visible change")
+	}
+	if got := d.liveMB(m); got != 600 {
+		t.Errorf("liveMB = %d, want 600", got)
+	}
+	if p := d.penaltyGB(m, 21.6); p != 0 {
+		t.Errorf("fixed plan earned penalty %.2f, want 0", p)
+	}
+	if !d.liveFixed(m) {
+		t.Error("liveFixed = false, want the card told a reload cannot help")
+	}
+	if !strings.Contains(demotionAdvice(true), "pinned") || strings.Contains(demotionAdvice(true), "holds back") {
+		t.Errorf("fixed advice = %q, want the knobs, not a hold-back", demotionAdvice(true))
+	}
+}
+
 func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	d := newDemotionTracker()
 	const m = "qwen"
 
-	d.planned(m, 19.5, 0, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6, false)
 	if d.measured(m, 0) {
 		t.Error("a clean first load changed nothing visible, want changed=false")
 	}
@@ -96,7 +128,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 		t.Fatalf("clean load left penalty %.2f, want 0", p)
 	}
 
-	d.planned(m, 19.5, 0, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6, false)
 	if !d.measured(m, 1024) {
 		t.Error("a demotion must report a visible change")
 	}
@@ -108,7 +140,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	}
 
 	// The held-back reload demoted again: hold back more, not the same.
-	d.planned(m, 18.5, 0, 0, 20.6)
+	d.planned(m, 18.5, 0, 0, 20.6, false)
 	d.measured(m, 512)
 	if p := d.penaltyGB(m, 20.6); p != 1.5 {
 		t.Fatalf("penalty after a second demotion = %.2f, want 1.5", p)
@@ -153,7 +185,7 @@ func TestDemotion_ArmTakeOnce(t *testing.T) {
 // Every reader used outside WireDynamicOffload must cope with no tracker.
 func TestDemotion_NilSafe(t *testing.T) {
 	var d *demotionTracker
-	d.planned("m", 1, 0, 0, 1)
+	d.planned("m", 1, 0, 0, 1, false)
 	if gb, _ := d.heldBack("m", 1, true); gb != 0 {
 		t.Error("nil tracker must hold nothing back")
 	}
@@ -170,7 +202,7 @@ func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
 	if gb, _ := d.heldBack(m, 21.9, true); gb != 0 {
 		t.Fatalf("no demotion yet, held back %.2f", gb)
 	}
-	d.planned(m, 21.5, 0, 0, 21.8)
+	d.planned(m, 21.5, 0, 0, 21.8, false)
 	d.measured(m, 2765)
 	gb, at := d.heldBack(m, 21.9, true)
 	if gb < 2.69 || gb > 2.71 || at != 21.8 {
@@ -198,16 +230,32 @@ func TestDemotion_CalibrateAttachesToThePlan(t *testing.T) {
 	if _, ok := d.plan("m"); ok {
 		t.Fatal("calibrate created a plan")
 	}
-	d.planned("m", 21.8, 0, 0, 22.1)
+	d.planned("m", 21.8, 0, 0, 22.1, false)
 	d.calibrate("m", "k", 1, 0.5)
 	p, _ := d.plan("m")
 	if p.calibKey != "k" || p.creditGB != 1 || p.headroomGB != 0.5 || p.vramGB != 21.8 {
 		t.Fatalf("plan = %+v", p)
 	}
-	d.planned("m", 21.8, 0, 0, 22.1)
+	d.planned("m", 21.8, 0, 0, 22.1, false)
 	if p, _ := d.plan("m"); p.calibKey != "" {
 		t.Fatalf("a new spawn kept the old calibration: %+v", p)
 	}
 	var nilD *demotionTracker
 	nilD.calibrate("m", "k", 1, 0.5)
+}
+
+// The editor warns when a plan runs past the card itself, measured on the
+// Qwen4-35B-A3B that spilled 3 GB at a pinned 2 x 128k: 24516 MB card, 2307 MB
+// idle floor, 0.5 GB headroom, 0.75 GB credit. The healthy 1 x 128k stays quiet
+// although it is 1.6 GB over its 21 GB targetVramGB.
+func TestOverCardGB(t *testing.T) {
+	if over, room := overCardGB(22.6, 0.5, 0.75, 24516, 2307); over != 0 || room < 21.6 || room > 21.7 {
+		t.Errorf("1 x 128k: over %.2f room %.2f, want 0 over ~21.7", over, room)
+	}
+	if over, _ := overCardGB(24.12, 0.5, 0.75, 24516, 2307); over < 1 || over > 1.3 {
+		t.Errorf("2 x 128k: over %.2f, want ~1.2", over)
+	}
+	if over, room := overCardGB(30, 0.5, 0, 24516, 0); over != 0 || room != 0 {
+		t.Errorf("no idle floor yet: over %.2f room %.2f, want 0 0", over, room)
+	}
 }
