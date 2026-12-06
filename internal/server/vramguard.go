@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -47,12 +48,12 @@ type vramGuard struct {
 	// explain WHY the ceiling moved.
 	foreignMB atomic.Int64
 	totalMB   atomic.Int64
-	// foreignFloorMB is the LOW-WATER mark of foreignMB: the desktop's idle cost
-	// (compositor, browser, tray apps). It is the baseline the budget was already
-	// sized against, so only foreign usage ABOVE it counts as pressure — see
-	// ceilingGB. Same shape as Server.systemVramMB, and the same ponytail: with a
-	// game already running at startup the floor starts high and only corrects
-	// itself once the card is seen idle.
+	// foreignFloorMB is the sustained LOW-WATER mark of foreignMB: the desktop's
+	// idle cost (compositor, browser, tray apps). It is the baseline the budget
+	// was already sized against, so only foreign usage ABOVE it counts as
+	// pressure, see ceilingGB. Only settled, sustained readings may lower it
+	// (trackFloor). With a game already running at startup the floor starts high
+	// and only corrects itself once the card is seen idle.
 	foreignFloorMB atomic.Int64
 
 	// overSince is when the resident set first stopped fitting the ceiling; zero
@@ -60,6 +61,13 @@ type vramGuard struct {
 	overSince time.Time
 	// untrusted suppresses repeat logging of the "can't attribute VRAM" state.
 	untrusted bool
+	// lowRun is the last floorSettleSamples SETTLED foreign readings (trackFloor).
+	// floorSet marks that the floor has ever been seeded; reseed that trust was
+	// lost since, so the next full run replaces the floor instead of only
+	// lowering it. All goroutine-local to run(), like overSince.
+	lowRun   []int64
+	floorSet bool
+	reseed   bool
 	// lastShed is when the watchdog last unloaded something; zero until it has.
 	// It gates the cooldown that keeps a shed from becoming a loop. Same
 	// goroutine as overSince.
@@ -198,17 +206,17 @@ func (g *vramGuard) run(ctx context.Context) {
 func (g *vramGuard) sample(ctx context.Context, gpus []perf.GpuStat) {
 	best, ok := g.pooledGPU(gpus)
 	if !ok {
-		g.trusted.Store(false)
+		g.loseTrust()
 		return
 	}
 
 	foreign, measured, ok := g.foreignMB4(ctx, best)
 	if !ok {
 		g.measuredMB = nil
+		g.loseTrust()
 		// Per-process attribution doesn't cover our own children, so every MiB
 		// they hold would read as foreign and collapse the ceiling. Publish
 		// "unknown" instead; the router falls back to the static budget.
-		g.trusted.Store(false)
 		if !g.untrusted {
 			g.untrusted = true
 			g.s.proxylog.Debugf("vramguard: no per-process VRAM attribution for our own children; falling back to the static budget")
@@ -220,13 +228,79 @@ func (g *vramGuard) sample(ctx context.Context, gpus []perf.GpuStat) {
 
 	g.foreignMB.Store(foreign)
 	g.totalMB.Store(int64(best.MemTotalMB))
-	if cur := g.foreignFloorMB.Load(); !g.trusted.Load() || foreign < cur {
-		g.foreignFloorMB.Store(foreign)
-	}
+	g.trackFloor(foreign, g.settled())
 	// Store last: it is what marks the other three as valid.
 	g.trusted.Store(true)
 
 	g.watchdog()
+}
+
+// floorSettleSamples is how many consecutive settled readings the floor needs
+// before it moves: it drops to (or is re-seeded from) their MAX, so a single
+// low reading cannot drag it down. At the perf monitor's >=5s cadence that is
+// ~15s, far shorter than the guard's own grace period.
+const floorSettleSamples = 3
+
+// trackFloor maintains foreignFloorMB, the desktop's idle baseline. The floor is
+// a low-water mark, so ONE reading that comes out too low poisons it: every
+// later normal reading then looks like pressure, and the watchdog sheds models
+// that fit. That happened on a 24GB card (2026-12-06): the floor sat at ~0.4GB
+// under a 2.2GB desktop, the shed ceiling fell from 21.0 to 19.2GB, and an idle
+// model holding 20.9GB was unloaded.
+//
+// The likely source of such a reading is a load. foreignMB4 subtracts our
+// children's per-process usage, queried NOW, from the adapter total the perf
+// monitor sampled EARLIER; while a model is allocating gigabytes a second, ours
+// outruns the stale total and foreign reads low. And because trust is lost at
+// every spawn (the new pid isn't visible yet), the old code re-seeded the floor
+// from the first trusted reading, which lands mid-load.
+//
+// So: only settled readings (no model of ours starting or stopping) count, the
+// floor moves only on a full run of them, and a re-seed after lost trust waits
+// for that run too, keeping the old floor meanwhile. The very first seed is
+// immediate, as before: without one the ceiling would charge the whole desktop
+// as pressure until the run fills. At startup nothing of ours is normally
+// loaded, so that reading is exact; if a load was already under way it is kept
+// only provisionally and the first settled run replaces it.
+func (g *vramGuard) trackFloor(foreign int64, settled bool) {
+	if !g.floorSet {
+		g.foreignFloorMB.Store(foreign)
+		g.floorSet = true
+		g.reseed = !settled // provisional: the first settled run replaces it
+	}
+	if !settled {
+		g.lowRun = g.lowRun[:0]
+		return
+	}
+	g.lowRun = append(g.lowRun, foreign)
+	if n := len(g.lowRun); n > floorSettleSamples {
+		g.lowRun = g.lowRun[n-floorSettleSamples:]
+	}
+	if len(g.lowRun) < floorSettleSamples {
+		return
+	}
+	if sustained := slices.Max(g.lowRun); g.reseed || sustained < g.foreignFloorMB.Load() {
+		g.foreignFloorMB.Store(sustained)
+		g.reseed = false
+	}
+}
+
+// loseTrust marks the reading untrustworthy and arms a floor re-seed.
+func (g *vramGuard) loseTrust() {
+	g.trusted.Store(false)
+	g.lowRun = g.lowRun[:0]
+	g.reseed = g.floorSet
+}
+
+// settled reports whether no model of ours is mid-load or mid-stop, the only
+// time foreignMB4's subtraction is not skewed by our own allocations moving.
+func (g *vramGuard) settled() bool {
+	for _, st := range g.s.local.RunningModels() {
+		if st == process.StateStarting || st == process.StateStopping {
+			return false
+		}
+	}
+	return true
 }
 
 // foreignMB4 attributes the GPU's used memory between our children and everyone

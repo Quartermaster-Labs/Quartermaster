@@ -210,11 +210,14 @@ func TestVramGuard_ExcessForeignTightensBudget(t *testing.T) {
 	}
 }
 
-// The baseline tracks DOWN: closing the game restores the full budget.
+// The baseline tracks DOWN: closing the game restores the full budget, once
+// the lower reading has held for a full settle run.
 func TestVramGuard_FloorFollowsForeignDown(t *testing.T) {
 	g := newGuard(t, nil, nil, nil)
 	g.sample(context.Background(), []perf.GpuStat{{ID: 0, MemTotalMB: 24576, MemUsedMB: 9728}})
-	g.sample(context.Background(), []perf.GpuStat{{ID: 0, MemTotalMB: 24576, MemUsedMB: 1536}})
+	for range floorSettleSamples {
+		g.sample(context.Background(), []perf.GpuStat{{ID: 0, MemTotalMB: 24576, MemUsedMB: 1536}})
+	}
 	if got, _ := g.ceilingGB(); got != 24.0 {
 		t.Fatalf("ceiling %v after the foreign app closed, want the full budget", got)
 	}
@@ -599,5 +602,80 @@ func TestVramGuard_ChargeStartingAndUnmeasured(t *testing.T) {
 	g.measuredMB = map[string]int64{"loading": 12288}
 	if _, total := g.sheddable(100); total != 16 {
 		t.Fatalf("resident total %v, want 16 (measured 12 beats a 10 estimate)", total)
+	}
+}
+
+// read feeds the guard one trusted reading of usedMB on a 24GB card. With no
+// child pids every MiB of it is foreign.
+func read(g *vramGuard, usedMB int) {
+	g.sample(context.Background(), []perf.GpuStat{{ID: 0, MemTotalMB: 24576, MemUsedMB: usedMB}})
+}
+
+func setState(g *vramGuard, id string, st process.ProcessState) {
+	g.s.local.(*guardRouter).running[id] = st
+}
+
+// One low reading must not drag the floor down: the floor is a low-water mark,
+// so a single bad sample would otherwise make the normal desktop read as
+// pressure for good (an idle 20.9GB model was shed under a 21GB budget).
+func TestVramGuard_FloorIgnoresOneLowReading(t *testing.T) {
+	g := newGuard(t, nil, nil, nil)
+	read(g, 2262)
+	read(g, 400)
+	read(g, 2262)
+	read(g, 2262)
+	if got := g.foreignFloorMB.Load(); got != 2262 {
+		t.Fatalf("floor %d MB after one 400 MB blip, want it to stay at 2262", got)
+	}
+}
+
+// Readings taken while one of our models is loading are skewed (our per-process
+// usage is queried after the adapter total was sampled), so they never move it.
+func TestVramGuard_FloorFrozenWhileLoading(t *testing.T) {
+	g := newGuard(t, map[string]float64{"m": 20}, nil, nil)
+	read(g, 2262)
+	setState(g, "m", process.StateStarting)
+	for range 2 * floorSettleSamples {
+		read(g, 400)
+	}
+	if got := g.foreignFloorMB.Load(); got != 2262 {
+		t.Fatalf("floor %d MB after readings taken mid-load, want 2262", got)
+	}
+}
+
+// Losing trust (every spawn does, until the new pid is visible) re-seeds the
+// floor from the next settled run, which can RAISE a floor that went stale, and
+// keeps the old floor until that run is complete.
+func TestVramGuard_FloorReseedsAfterTrustLoss(t *testing.T) {
+	g := newGuard(t, nil, nil, nil)
+	read(g, 400)
+	g.sample(context.Background(), nil) // no GPU sample: trust lost
+	read(g, 2262)
+	if got := g.foreignFloorMB.Load(); got != 400 {
+		t.Fatalf("floor %d MB moved before a full settled run, want the old 400", got)
+	}
+	for range floorSettleSamples - 1 {
+		read(g, 2262)
+	}
+	if got := g.foreignFloorMB.Load(); got != 2262 {
+		t.Fatalf("floor %d MB after a settled run at 2262, want 2262", got)
+	}
+}
+
+// A first reading taken mid-load still seeds the floor (so the desktop isn't
+// charged as pressure meanwhile), but only provisionally.
+func TestVramGuard_ProvisionalFirstSeed(t *testing.T) {
+	g := newGuard(t, map[string]float64{"m": 20}, nil, nil)
+	setState(g, "m", process.StateStarting)
+	read(g, 400)
+	if got := g.foreignFloorMB.Load(); got != 400 {
+		t.Fatalf("floor %d MB, want the provisional 400", got)
+	}
+	setState(g, "m", process.StateReady)
+	for range floorSettleSamples {
+		read(g, 2262)
+	}
+	if got := g.foreignFloorMB.Load(); got != 2262 {
+		t.Fatalf("floor %d MB after settling at 2262, want 2262", got)
 	}
 }
