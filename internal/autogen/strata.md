@@ -592,7 +592,9 @@ Strata's server answers llama-server's slot API as written: `GET /slots` (one sl
   once). Cost of the trade: a batched model gets no eviction-time save, so a GPU handoff re-prefills.
 - **What batching buys** (Qwen4-35B, 2x128k vs solo 256k, measured 2026-12-06 straight at the engine): batch
   slots drop MTP drafts unless `--batch-mtp`, so two distinct cap61 streams together run 95 t/s without it
-  and 87-93 with it, against 106 for ONE solo MTP stream; two 24k prefills together 1761 pp vs 2248 solo.
+  and 87-93 with it, against 106 for ONE solo MTP stream. Prefills are admitted one at a time: two 24k
+  prompts finish at 13 s and 24 s (each ~2100 pp, ~1950 summed), and a 24k prompt joining a decode stream
+  stalls that stream for its whole prefill (the decode averages ~48 t/s over its wall).
   Each slot session also takes ~1.55 GiB from the expert cache at 128k (6759-6792 slots vs 7721). The win
   is that a second user starts at once instead of queueing, not throughput.
 - Strata's `/slots` POSTs demand `Content-Type: application/json` and no foreign `Origin`; `slotAction` sends
