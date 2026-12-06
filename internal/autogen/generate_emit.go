@@ -619,6 +619,9 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	if prof.DraftDropped {
 		fmt.Fprintf(b, "  # spec %s: the auto drafter was dropped, it pushed expert layers to the CPU\n", prof.Spec)
 	}
+	if prof.UbShrunk {
+		fmt.Fprintf(b, "  # ub %d: the auto ub pushed expert layers to the CPU\n", prof.Ub)
+	}
 	fmt.Fprintf(b, "  %q:\n", prof.Name)
 	// The user's custom launch arguments are the last layer of the emitted
 	// command: a knob the text sets drops the generated flags for that knob. A

@@ -34,7 +34,7 @@ func TestWithoutDraft(t *testing.T) {
 	}
 }
 
-func TestKeepsDrafterlessPlan(t *testing.T) {
+func TestKeepsExpertsHomePlan(t *testing.T) {
 	s := Settings{DenseMinCtx: 32768}
 	cases := []struct {
 		name                                 string
@@ -49,7 +49,7 @@ func TestKeepsDrafterlessPlan(t *testing.T) {
 		{"fewer layers", 65536, 41, 65536, 30, 0, false},
 	}
 	for _, c := range cases {
-		if got := keepsDrafterlessPlan(s, c.baseCtx, c.baseNgl, c.altCtx, c.altNgl, c.nc); got != c.want {
+		if got := keepsExpertsHomePlan(s, c.baseCtx, c.baseNgl, c.altCtx, c.altNgl, c.nc); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -68,7 +68,9 @@ func TestEstimatePlan_dropsAutoDrafterForExperts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		chosen, err := EstimatePlan(s, meta, EstimateInput{Ctx: 65536, KvK: "q8_0", KvV: "q8_0", Spec: "draft-mtp+ngram-mod"})
+		// Ub pinned at the auto pick: the drafter rule runs before the ub rule
+		// (moeub.go), so "did the drafter plan spill" is asked at ub 1024.
+		chosen, err := EstimatePlan(s, meta, EstimateInput{Ctx: 65536, KvK: "q8_0", KvV: "q8_0", Spec: "draft-mtp+ngram-mod", Ub: 1024})
 		if err != nil {
 			t.Fatal(err)
 		}

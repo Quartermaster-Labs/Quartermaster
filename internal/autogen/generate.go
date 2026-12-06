@@ -101,6 +101,9 @@ type profile struct {
 	// DraftDropped marks a profile whose auto drafter was dropped because it
 	// cost expert layers (drafterdrop.go); emitted as a comment.
 	DraftDropped bool
+	// UbShrunk marks a profile whose auto -ub was dropped to moeFallbackUb
+	// because the default cost expert layers (moeub.go); emitted as a comment.
+	UbShrunk bool
 	// MmprojPin is the resolved projector placement for this profile, "gpu" or
 	// "ram". Defaults differ by profile: the "-vision" twin is GPU-resident (it
 	// exists to encode images fast), every other profile keeps it in RAM (vision
@@ -835,8 +838,40 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 				mtpDraftComputeGB(meta, pspec, pDraftGB, pUb, s.ComputeBufFactor) + dfConst
 			if actx, aplan, akv, ackpt, aerr := sizeProfile(meta, s, alt, ptg, kcg, pModelMax, pkvInRam); aerr == nil {
 				angl, ancpu := forceLowActiveMoE(meta, aplan, alt, akv)
-				if keepsDrafterlessPlan(s, ctx, ngl, actx, angl, ancpu) {
+				if keepsExpertsHomePlan(s, ctx, ngl, actx, angl, ancpu) {
 					alt.DraftDropped = true
+					prof, ctx, plan, kvReserve, planCkptGB = alt, actx, aplan, akv, ackpt
+					ngl, ncpuMoe = angl, ancpu
+				}
+			}
+		}
+		// ...and neither may its auto -ub (moeub.go). Runs after the drafter
+		// rule, so it prices whatever spec survived it. Re-size with the compute
+		// buffer, the MTP drafter's graph and any DFlash draft context priced at
+		// moeFallbackUb instead, and keep that plan on the same terms.
+		if ncpuMoe > 0 && !cpuDev &&
+			ubShrinkable(meta, prof.Ub > 0 || override.Ub > 0, pUb, prof.CpuOffload > 0 || prof.CpuOffloadSet, pkvInRam) {
+			cspec := pspec
+			if prof.Spec != "" {
+				cspec = prof.Spec
+			}
+			cDraftGB := matchedDraftSizeGB(cspec, row.DraftKind, row.DraftSizeGB)
+			f := s.ComputeBufFactor
+			nmax := specDraftNMax(cspec, row.DraftPath, ov)
+			oldSlope, oldConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV,
+				effectiveDraftUb(s.ServerExe, cspec, prof.DraftUb, pUb, pSlots, nmax))
+			newSlope, newConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV,
+				effectiveDraftUb(s.ServerExe, cspec, prof.DraftUb, moeFallbackUb, pSlots, nmax))
+			alt := prof
+			alt.Ub = moeFallbackUb
+			alt.Overhead -= computeBufferGB(meta, pUb, f) - computeBufferGB(meta, moeFallbackUb, f) +
+				mtpDraftComputeGB(meta, cspec, cDraftGB, pUb, f) - mtpDraftComputeGB(meta, cspec, cDraftGB, moeFallbackUb, f) +
+				oldConst - newConst
+			alt.DraftSlopeGB -= (oldSlope - newSlope) * float64(pSlots)
+			if actx, aplan, akv, ackpt, aerr := sizeProfile(meta, s, alt, ptg, kcg, pModelMax, pkvInRam); aerr == nil {
+				angl, ancpu := forceLowActiveMoE(meta, aplan, alt, akv)
+				if keepsExpertsHomePlan(s, ctx, ngl, actx, angl, ancpu) {
+					alt.UbShrunk = true
 					prof, ctx, plan, kvReserve, planCkptGB = alt, actx, aplan, akv, ackpt
 					ngl, ncpuMoe = angl, ancpu
 				}

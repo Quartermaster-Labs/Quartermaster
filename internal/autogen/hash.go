@@ -414,7 +414,9 @@ const hashCacheSuffix = ".modelhash"
 // and reasoningEffort.
 // v147: a Strata run config with batch slots ("parallel" > 1) emits
 // strata.parallel and no strata.slotSavePath.
-const genVersion = "v147"
+// v149: an MoE whose auto -ub 1024 cost it expert layers is emitted at -ub 512
+// (moeub.go). (v148 is taken by the parallel-slots branch.)
+const genVersion = "v149"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
