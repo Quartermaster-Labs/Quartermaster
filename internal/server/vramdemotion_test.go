@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
@@ -91,11 +92,35 @@ func TestDemotion_PinnedHostShareIsNotADemotion(t *testing.T) {
 	}
 }
 
+// A pinned placement with a chosen window launches as written whatever the
+// guard thinks, so its demotion is reported but holds nothing back: the
+// editor would otherwise promise a smaller next launch that never comes.
+func TestDemotion_FixedPlanEarnsNoPenalty(t *testing.T) {
+	d := newDemotionTracker()
+	const m = "qwen4"
+	d.planned(m, 24.1, 0, 2.5, 21.6, true)
+	if !d.measured(m, 600) {
+		t.Error("a demotion must report a visible change")
+	}
+	if got := d.liveMB(m); got != 600 {
+		t.Errorf("liveMB = %d, want 600", got)
+	}
+	if p := d.penaltyGB(m, 21.6); p != 0 {
+		t.Errorf("fixed plan earned penalty %.2f, want 0", p)
+	}
+	if !d.liveFixed(m) {
+		t.Error("liveFixed = false, want the card told a reload cannot help")
+	}
+	if !strings.Contains(demotionAdvice(true), "pinned") || strings.Contains(demotionAdvice(true), "holds back") {
+		t.Errorf("fixed advice = %q, want the knobs, not a hold-back", demotionAdvice(true))
+	}
+}
+
 func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	d := newDemotionTracker()
 	const m = "qwen"
 
-	d.planned(m, 19.5, 0, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6, false)
 	if d.measured(m, 0) {
 		t.Error("a clean first load changed nothing visible, want changed=false")
 	}
@@ -103,7 +128,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 		t.Fatalf("clean load left penalty %.2f, want 0", p)
 	}
 
-	d.planned(m, 19.5, 0, 0, 20.6)
+	d.planned(m, 19.5, 0, 0, 20.6, false)
 	if !d.measured(m, 1024) {
 		t.Error("a demotion must report a visible change")
 	}
@@ -115,7 +140,7 @@ func TestDemotion_PenaltyAccumulatesAndRetires(t *testing.T) {
 	}
 
 	// The held-back reload demoted again: hold back more, not the same.
-	d.planned(m, 18.5, 0, 0, 20.6)
+	d.planned(m, 18.5, 0, 0, 20.6, false)
 	d.measured(m, 512)
 	if p := d.penaltyGB(m, 20.6); p != 1.5 {
 		t.Fatalf("penalty after a second demotion = %.2f, want 1.5", p)
@@ -160,7 +185,7 @@ func TestDemotion_ArmTakeOnce(t *testing.T) {
 // Every reader used outside WireDynamicOffload must cope with no tracker.
 func TestDemotion_NilSafe(t *testing.T) {
 	var d *demotionTracker
-	d.planned("m", 1, 0, 0, 1)
+	d.planned("m", 1, 0, 0, 1, false)
 	if gb, _ := d.heldBack("m", 1, true); gb != 0 {
 		t.Error("nil tracker must hold nothing back")
 	}
@@ -177,7 +202,7 @@ func TestDemotion_HeldBackPeeksWithoutRetiring(t *testing.T) {
 	if gb, _ := d.heldBack(m, 21.9, true); gb != 0 {
 		t.Fatalf("no demotion yet, held back %.2f", gb)
 	}
-	d.planned(m, 21.5, 0, 0, 21.8)
+	d.planned(m, 21.5, 0, 0, 21.8, false)
 	d.measured(m, 2765)
 	gb, at := d.heldBack(m, 21.9, true)
 	if gb < 2.69 || gb > 2.71 || at != 21.8 {
@@ -205,13 +230,13 @@ func TestDemotion_CalibrateAttachesToThePlan(t *testing.T) {
 	if _, ok := d.plan("m"); ok {
 		t.Fatal("calibrate created a plan")
 	}
-	d.planned("m", 21.8, 0, 0, 22.1)
+	d.planned("m", 21.8, 0, 0, 22.1, false)
 	d.calibrate("m", "k", 1, 0.5)
 	p, _ := d.plan("m")
 	if p.calibKey != "k" || p.creditGB != 1 || p.headroomGB != 0.5 || p.vramGB != 21.8 {
 		t.Fatalf("plan = %+v", p)
 	}
-	d.planned("m", 21.8, 0, 0, 22.1)
+	d.planned("m", 21.8, 0, 0, 22.1, false)
 	if p, _ := d.plan("m"); p.calibKey != "" {
 		t.Fatalf("a new spawn kept the old calibration: %+v", p)
 	}

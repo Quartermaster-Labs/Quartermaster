@@ -260,7 +260,10 @@ Five pieces, the first four surfaced through `/api/performance`:
   hold-back climbed 2.0 -> 3.8 -> 5.7 GB and a reload with 20.9 GB free placed 15 GB). ≥512 MB is logged as a warning, shown on the model's card as `demotedMB` with a
   Reload button, and held back from free VRAM on that model's next placement, cumulatively. The
   penalty retires itself once the raw free reading rises by its size (whatever pinned the hidden
-  VRAM left), and a restart forgets it. Windows only; `ProcessGpuMemory` is `ok=false` elsewhere.
+  VRAM left), and a restart forgets it. A FIXED plan (`autogen.PlacedEstimate.Fixed`: a pinned
+  placement with a chosen window, launched as written even over budget) earns no penalty: the guard
+  could not act on one, a reload spills the same way, so the warning and the card
+  (`demotedFixed`, no Reload button) name the knobs instead (2026-12-06, Qwen4 pinned 2 x 128k). Windows only; `ProcessGpuMemory` is `ok=false` elsewhere.
   The same reading also feeds the estimate back (`recordVramCredit`): when the entry carries a
   `calibrationKey`, `autogen.UpdateVramCredit` files `uncredited estimate` vs dedicated MB (the
   spawn hook attached key, credit and headroom with `demotionTracker.calibrate`), and a changed

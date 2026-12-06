@@ -85,6 +85,10 @@ type apiModel struct {
 	// A demoted model decodes several times slower at long context, so the UI
 	// says so and offers a reload, which is placed with that much less VRAM.
 	DemotedMB int `json:"demotedMB,omitempty"`
+	// DemotedFixed: that demoted load was a pinned placement with a chosen
+	// window, launched over the card as written. A reload spills the same way,
+	// so the UI names the knobs instead of offering one.
+	DemotedFixed bool `json:"demotedFixed,omitempty"`
 	// PromptEnhancer is the rewrite model this IMAGE model hands its prompt to
 	// before rendering, already joined to its system prompt. nil for every model
 	// that has not opted in, which is all of them by default. The playground
@@ -329,6 +333,7 @@ func (s *Server) modelStatus() []apiModel {
 			EstRamGB:           mc.EstRamGB,
 			RunningCmd:         runningCmd,
 			DemotedMB:          s.demotion.liveMB(id),
+			DemotedFixed:       s.demotion.liveFixed(id),
 		})
 	}
 

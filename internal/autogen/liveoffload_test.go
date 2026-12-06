@@ -445,17 +445,23 @@ func TestLiveOffload_PinnedPlacementLaunchesAsWritten(t *testing.T) {
 	if len(logs) != 1 || !strings.Contains(logs[0], "pinned placement kept anyway") {
 		t.Errorf("log = %q, want the over-budget warning", logs)
 	}
+	if !placed.Fixed {
+		t.Error("pinned placement + chosen window: want Fixed")
+	}
 
 	// Auto window: trimmed so the pinned placement fits the budget.
 	auto := s
 	auto.CtxAuto = true
 	logs = nil
-	out, _, err = pinnedPlan(auto, meta, tight, res, args, 30, 99, 0, logf)
+	out, placed, err = pinnedPlan(auto, meta, tight, res, args, 30, 99, 0, logf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ctx := atoiFlag(out, "-c"); ctx >= 65536 || ctx <= 0 {
 		t.Fatalf("auto window not trimmed: %v", out)
+	}
+	if placed.Fixed {
+		t.Error("auto window: the guard can still trim it, want !Fixed")
 	}
 	if ngl, _ := argVal(out, "-ngl"); ngl != "99" {
 		t.Fatalf("auto trim touched the placement: %v", out)

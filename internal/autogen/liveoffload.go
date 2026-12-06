@@ -39,6 +39,10 @@ type PlacedEstimate struct {
 	VramGB   float64
 	RamGB    float64
 	PinnedGB float64
+	// Fixed: the guard had nothing it may change, a pinned placement with a
+	// window the user chose. Holding VRAM back on the next load cannot help
+	// such a launch, so the demotion check names the knobs instead.
+	Fixed bool
 }
 
 func placedOf(res EstimateResult) PlacedEstimate {
@@ -361,6 +365,7 @@ func pinnedPlan(s Settings, meta Metadata, in EstimateInput, res EstimateResult,
 	}
 	placed := placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu)
 	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl)
+	placed.Fixed = !s.CtxAuto
 	if logf != nil {
 		if short {
 			logf(fmt.Sprintf("dynoffload: free=%.1fGB est=%.1fGB over the %.1fGB budget -> pinned placement kept anyway (-ngl %d --n-cpu-moe %d)",

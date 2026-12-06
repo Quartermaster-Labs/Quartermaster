@@ -516,7 +516,7 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			}
 			out, est, err := autogen.LiveOffloadPlan(sv, args, placeFree, freeOK, logf)
 			if err == nil {
-				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free)
+				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free, est.Fixed)
 				s.demotion.calibrate(modelID, mc.CalibrationKey, mc.VramCreditGB, sv.VramOverheadGB)
 			}
 			return out, freeOK && est.VramGB > placeFree, err
