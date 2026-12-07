@@ -56,16 +56,18 @@ then rows of 6. Two rows share the band, and the band grows `h-72` -> `h-96` for
 at any slot count from 1 to 12; past two rows the grid grows to `rows x 50%` and scrolls. For
 Strata (no `/props`) the lane count is the peak seen, so the band can grow once mid-burst.
 With more than one lane, each fire carries a corner caption drawn ON the canvas, not as an HTML
-overlay, and `renderFire` skips the cells under it (`hole`), so no dot or spark shows through:
+overlay, and `renderFire` skips the cells under it (`holes`: one rectangle for the digit, one
+for the reading, both anchored top-left), so no dot or spark shows through:
 - the slot number is a 3x5 dot-matrix digit (`glyphCells`) lit in the grid's own cells in the
   text colour, with big dots (`GLYPH_DOT`) so it reads as strokes. 3x4 is too small: no room
   for three bars with gaps, so 0/8 and 5/6/9 collide. A fire under ~10 rows gets it as text.
   Colour-coded by the lane: the fire palette's `accent` while decoding, the same at half
   strength in prefill, text grey when idle. `accent`, not `--color-primary`: the light
   theme's accent is brown and a decoding digit was indistinguishable from an idle grey one;
-- the reading (`laneReading`) starts on the dot column after a blank one, bottom-aligned to the
-  digit: a bright value and a small dim unit ("48" "t/s"); the unit drops first when the lane is
-  too narrow (two-digit slots at 1280 px).
+- the reading (`laneReading`) starts on the dot column after a blank one, TOP-aligned to the
+  digit, and its hole is only as tall as the text, so dots fill back in under it (one hole
+  spanning the digit's full height left a dead block): a bright value and a small dim unit
+  ("48" "t/s"); the unit drops first when the lane is too narrow (two-digit slots at 1280 px).
 The aggregate readouts sit ABOVE the fires.
 
 - **A lane is a request, not a llama-server slot.** `/slots` posts a task onto llama-server's
@@ -102,10 +104,25 @@ The aggregate readouts sit ABOVE the fires.
   comes at irregular points and often not at all (an 8.7k-token prefill at ~4000 t/s logged none,
   so the readout sat on "-" and jumped at the end), and Strata's "reading the prompt: N of M
   tokens, S s so far" is in whole seconds. A non-streamed request still only has those.
+- **Strata's progress line counts a reused prefix as already read** (`server.py _progress`,
+  #29), so `done / s` on a 70k-token prompt with 69k restored read as "71011 tok/s". The rate is
+  the delta between two lines of the SAME prompt (`strataFirst` in `InferenceFeedback`, reset
+  when `total` changes or the counters go backwards), and stays 0 until a second of it exists.
 - The backing store is `clientWidth × $pixelRatio × cssZoom`, the PerformanceChart rule, or the
   dots are a blurry upscale at any interface size above 100%.
 - The loop skips when the canvas has no `offsetParent` (a hidden app-window tab), and steps at
-  14 Hz idle / 32 Hz active. `prefers-reduced-motion` drops it to 6 Hz with no sparks.
+  15 Hz idle / 30 Hz active. `prefers-reduced-motion` drops it to 6 Hz with no sparks. Both rates
+  divide 60 and 120 Hz evenly, and the accumulator keeps its remainder (clamped to one period)
+  and steps by exactly one period: 32 Hz on a 60 Hz display alternated 1- and 2-frame gaps,
+  and stepping by the raw elapsed time made the motion itself uneven. That judder, the per-dot
+  `fill()` (below) and a resize that reset the field were the "sometimes laggy" fire.
+- **`renderFire` batches.** A dot is a `moveTo` + `arc` subpath on a `Path2D` per colour bucket
+  (8 alpha steps for unlit band dots, one per heat level for cores and halos), then one `fill`
+  per bucket: a few dozen draw calls a frame instead of one per dot, times six lanes. The
+  `moveTo` matters: without it consecutive arcs join into one shape.
+- **`FireField.resize` carries the field over**, bottom-aligned (heat rows, the source row,
+  sparks shifted by the row delta and culled outside the new grid). A lane appearing, a caption
+  changing width or the window resizing used to blank the fire and regrow it from embers.
 - Dark draws with additive `lighter` glow; light uses `source-over` with a saturated red-orange
   ramp, since additive blending onto cream washes out to white.
 

@@ -321,15 +321,22 @@
   // Strata prints its own progress line every couple of seconds:
   //   "[strata] reading the prompt: 3,350 of 8,659 tokens, 2 s so far"
   // Whole seconds only, so its rate is rough, but it is Strata's one live signal.
+  // The count is the position reached, and a REUSED prefix counts as read
+  // (strata serve/server.py _progress, its #29), so done / seconds turned a
+  // 70k-token cache hit into "71011 tok/s". The rate is the change between
+  // lines of one prompt instead: the reuse lands before the first line, so
+  // it drops out of the difference. One line alone has no rate.
   const STRATA_RE = /\[strata\] reading the prompt: ([\d,]+) of ([\d,]+) tokens, ([\d.]+) s so far/g;
   let strataPrompt = $state<Timing["prompt"]>(null);
   let strataStale: string | null = null;
   let prevBusyForStrata = false;
+  let strataFirst: { total: number; done: number; s: number } | null = null;
   $effect(() => {
     const logs = $upstreamLogs;
     if (!busy) {
       strataPrompt = null;
       prevBusyForStrata = false;
+      strataFirst = null;
       return;
     }
     const all = [...logs.slice(-8000).matchAll(STRATA_RE)];
@@ -338,13 +345,17 @@
       prevBusyForStrata = true;
       strataStale = m?.[0] ?? null;
       strataPrompt = null;
+      strataFirst = null;
     }
     if (!m || m[0] === strataStale) return;
     strataStale = null;
     const done = Number(m[1].replace(/,/g, ""));
     const total = Number(m[2].replace(/,/g, ""));
     const s = Number(m[3]);
-    strataPrompt = { tokens: total, progress: total > 0 ? done / total : 0, ms: s * 1000, tps: s > 0 ? done / s : 0 };
+    if (!strataFirst || strataFirst.total !== total || done < strataFirst.done || s < strataFirst.s) strataFirst = { total, done, s };
+    const span = s - strataFirst.s;
+    const tps = span >= 1 ? (done - strataFirst.done) / span : 0;
+    strataPrompt = { tokens: total, progress: total > 0 ? done / total : 0, ms: s * 1000, tps };
   });
 
   // The log lines' prefill picture: llama-server's "prompt processing" lines,
