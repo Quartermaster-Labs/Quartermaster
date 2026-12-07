@@ -42,7 +42,7 @@ func strataSumWith(t *testing.T, r EstimateResult, fixedMiB float64) {
 
 func TestStrataEstimate_Qwen4(t *testing.T) {
 	m := qwen4Strata()
-	// The live entry: 256K window, int8 KV, MTP head, auto:32768 chunks, a 21 GB
+	// The live entry: 256K window, int8 KV, MTP head, auto:20480 chunks, a 21 GB
 	// budget. KV = 262144 x 11840 B + 60 MiB = 3020 MiB, the head 1189 MiB, the
 	// unreported buffers 2200 MiB; the cache takes the remaining 12361 MiB.
 	sc := StrataBlock(m, &Override{Ctx: 262144})
@@ -62,8 +62,12 @@ func TestStrataEstimate_Qwen4(t *testing.T) {
 			t.Errorf("%s = %.3f GB, want %.3f", name, c[0], c[1])
 		}
 	}
-	// A 32768-token chunk borrows 273 + 0.265 x 32768 MiB of the cache.
-	if want := (273 + 0.265*32768) / 1024; math.Abs(r.PromptChunkGB-want) > 0.02 {
+	// Past 128K cells Auto reads 20480-token chunks, which borrow
+	// 273 + 0.265 x 20480 MiB of the cache.
+	if sc.Prefill != strataPrefillLong {
+		t.Errorf("prefill = %q, want %q", sc.Prefill, strataPrefillLong)
+	}
+	if want := (273 + 0.265*20480) / 1024; math.Abs(r.PromptChunkGB-want) > 0.02 {
 		t.Errorf("prompt chunk = %.2f GB, want %.2f", r.PromptChunkGB, want)
 	}
 	if want := 7606; r.ExpertSlots < want-2 || r.ExpertSlots > want+2 {
@@ -139,6 +143,39 @@ func TestStrataKnobErr(t *testing.T) {
 		if StrataKnobErr(ov) == nil {
 			t.Errorf("%+v accepted", ov)
 		}
+	}
+}
+
+// Auto's prompt chunk shrinks once the KV (window x slots) passes 128K cells:
+// a long window has spent the expert cache a big chunk would borrow from.
+func TestStrataBlock_PrefillByWindow(t *testing.T) {
+	m := qwen4Strata() // the run config's own window: 32768
+	for _, c := range []struct {
+		ov   *Override
+		want string
+	}{
+		{nil, strataPrefill},
+		{&Override{Ctx: 131072}, strataPrefill},
+		{&Override{Ctx: 131073}, strataPrefillLong},
+		{&Override{Ctx: 262144}, strataPrefillLong},
+		{&Override{Ctx: 65536, Parallel: 2}, strataPrefill},
+		{&Override{Ctx: 65536, Parallel: 3}, strataPrefillLong},
+		// An explicit chunk is never second-guessed.
+		{&Override{Ctx: 262144, StrataPrefill: "auto:32768"}, "auto:32768"},
+	} {
+		if got := StrataBlock(m, c.ov).Prefill; got != c.want {
+			t.Errorf("%+v: prefill = %q, want %q", c.ov, got, c.want)
+		}
+	}
+	long := m
+	long.MaxContext = 262144 // the run config's own window counts when the override sets none
+	if got := StrataBlock(long, nil).Prefill; got != strataPrefillLong {
+		t.Errorf("run config 256K: prefill = %q", got)
+	}
+	none := m
+	none.HasPrefill = false // and a run config without --prefill is left alone
+	if got := StrataBlock(none, &Override{Ctx: 262144}).Prefill; got != "" {
+		t.Errorf("no --prefill: prefill = %q", got)
 	}
 }
 

@@ -21,6 +21,7 @@
     type ModelVariant,
     type PlanEstimate,
     type PreviewLayers,
+    type StrataInfo,
     models,
   } from "../stores/api";
   import type { Model, PromptEnhancerInfo } from "../lib/types";
@@ -581,6 +582,15 @@
   // fixed weights, KV, MTP head, scratch, and an elastic expert cache that
   // takes the rest of the budget. See internal/autogen/strata.md.
   const strataMode = $derived(!!config?.strata);
+  // What a Strata "Prompt chunk" left on Auto launches with at this window and
+  // slot count: the server's strataPrefillFor, mirrored so the placeholder
+  // follows the context field instead of the run config's window.
+  function strataAutoPrefill(st: StrataInfo, window: number, slots: number): string {
+    if (st.prefillLong && st.prefillLongCells && window * Math.max(slots, 1) > st.prefillLongCells) return st.prefillLong;
+    return st.prefill;
+  }
+  const strataWindow = $derived(ctxAuto ? autoCtx : Number(ctx));
+  const strataSlots = $derived(parallel === "" ? 1 : Number(parallel));
   // Draft tokens per step when the knob is on Auto: the MTP default with the
   // head on, else the run config's own --spec.
   const strataAutoSpec = $derived(
@@ -2991,7 +3001,7 @@
               Prompt chunk
               {@render hint("--prefill: how much prompt each prefill step takes. auto:N lets the engine pick up to N tokens. The chunk's scratch is borrowed from the expert cache while a prompt is processed. Blank = Auto.")}
             </span>
-            <input type="text" bind:value={strataPrefill} class="cfg-input font-mono" placeholder={st.prefill || "engine default"} spellcheck="false" />
+            <input type="text" bind:value={strataPrefill} class="cfg-input font-mono" placeholder={strataAutoPrefill(st, strataWindow, strataSlots) || "engine default"} spellcheck="false" />
           </label>
 
           <label class="flex flex-col gap-1 text-sm">
@@ -3174,7 +3184,7 @@
                 type="text" value={sv.strataPrefill ?? ""}
                 oninput={(e) => (sv.strataPrefill = (e.currentTarget as HTMLInputElement).value)}
                 class="cfg-input font-mono" spellcheck="false"
-                placeholder={`inherit (${strataPrefill.trim() || st.prefill || "engine default"})`}
+                placeholder={`inherit (${strataPrefill.trim() || strataAutoPrefill(st, sv.ctx || strataWindow, sv.parallel || strataSlots) || "engine default"})`}
               />
             </label>
 

@@ -25,8 +25,8 @@ search, image generation and voice, with a login per person, reachable from any 
 your network.
 
 It is a single Go binary and one YAML file. It does not run models itself: it orchestrates the
-inference servers you already trust (llama-server, stable-diffusion.cpp, whisper.cpp, vLLM, TabbyAPI
-and anything else that speaks HTTP), and tears them down when they are idle.
+inference servers you already trust (llama-server, Strata, stable-diffusion.cpp, whisper.cpp, vLLM,
+TabbyAPI and anything else that speaks HTTP), and tears them down when they are idle.
 
 ![Quartermaster dashboard](docs/assets/dashboard.webp)
 
@@ -211,6 +211,26 @@ managed install.
   default from a backend you set up yourself.
 - **When a backend will not start**, Quartermaster walks the binary's import table and names the DLL
   that is missing, so a silent `0xC0000135` exit becomes "needs the AMD ROCm/HIP runtime".
+
+## Strata for MoE models bigger than your GPU
+
+*Long contexts on one card, with the experts streamed from RAM.*
+
+[Strata](https://github.com/Niko1221/Strata) runs mixture-of-experts models that do not fit in VRAM.
+It keeps the rest of the model on the GPU, fills the free VRAM with a cache of the experts in use,
+and reads the others from RAM or disk. Quartermaster runs it as a built-in backend: every model
+Strata's setup prepares appears in the catalog, swaps with your other models under the one
+scheduler, and gets the same cogwheel editor, where each setting is shown as VRAM moved between
+the expert cache and the context.
+
+- **Strata's own scheduling is switched off**, so it never fights Quartermaster for the card, and its
+  speed shortcuts that change the answer are forced off.
+- **Defaults measured, not guessed.** MTP drafting, the prompt chunk and the RAM floor start from
+  values benchmarked on Qwen4-35B-A3B, which runs a 256K context on a 24 GB card at about 100-130
+  tokens/s.
+- **Batch slots, KV streaming, variants and the KV-cache disk save** all work on Strata models.
+
+Setup and every setting are in the [Strata guide](docs/strata.md).
 
 ## And much more
 

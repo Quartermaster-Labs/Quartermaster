@@ -387,6 +387,11 @@ type strataInfoDTO struct {
 	Spec       int    `json:"spec"`
 	MaxContext int    `json:"maxContext"`
 	Prefill    string `json:"prefill"`
+	// PrefillLong is what Auto launches with instead once the window times the
+	// slots exceeds PrefillLongCells, so the form can follow its own context
+	// field. Both are empty when Auto leaves the run config's --prefill alone.
+	PrefillLong      string `json:"prefillLong,omitempty"`
+	PrefillLongCells int    `json:"prefillLongCells,omitempty"`
 	// MtpSpec is the --spec QM uses with the MTP head; RamKeepGiB what Auto
 	// keeps free.
 	MtpSpec    int     `json:"mtpSpec"`

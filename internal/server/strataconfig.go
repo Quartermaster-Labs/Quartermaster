@@ -27,6 +27,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/apppaths"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
@@ -73,8 +74,12 @@ const strataEngineBaseGB = 5.3
 // pages under pressure. A live run on a 31 GB box fell to 0.98 GB available
 // before it was killed, under Strata's own 2.5 GB floor. QM's RAM budget only
 // counts QM's own residents, so this check reads the live figure, which covers
-// every other program as well. It runs after eviction, when the RAM freed by
-// evicted models is already back.
+// every other program as well. It runs after eviction, but the RAM an evicted
+// engine held is NOT back yet: stop returns while the old Strata is still
+// tearing down its expert arena. A swap between two Strata models (a model and
+// its variant) read 5.5 GB free that became 16.8 GB seconds later and failed
+// with a 500, so a short reading is re-read for strataRAMSettle before it
+// counts as a refusal.
 //
 // With --ram-keep-gib set (ramKeepGiB > 0) the engine no longer demands the
 // whole arena: it uses it only when the kept amount stays free after it, and
@@ -84,22 +89,41 @@ func strataRAMCheck(estGB, ramKeepGiB float64) error {
 	if estGB <= 0 {
 		return nil
 	}
-	avail, ok := availRAMGB()
-	if !ok {
+	need := estGB + strataRAMMarginGB
+	if ramKeepGiB > 0 {
+		need = strataEngineBaseGB + strataRAMMarginGB
+	}
+	avail, ok := waitAvailRAM(need)
+	if !ok || avail >= need {
 		return nil
 	}
 	if ramKeepGiB > 0 {
-		if need := strataEngineBaseGB + strataRAMMarginGB; avail < need {
-			return fmt.Errorf("not enough free RAM to load: even reading most experts from disk, the engine needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
-				need, avail)
-		}
-		return nil
+		return fmt.Errorf("not enough free RAM to load: even reading most experts from disk, the engine needs %.1f GB available, but only %.1f GB is; close memory-heavy programs and try again",
+			need, avail)
 	}
-	if need := estGB + strataRAMMarginGB; avail < need {
-		return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs or set ramKeepGiB so it reads the rest from disk",
-			estGB, strataRAMMarginGB, need, avail)
+	return fmt.Errorf("not enough free RAM to load: this model reads about %.1f GB into RAM and %.0f GB must stay free, so it needs %.1f GB available, but only %.1f GB is; close memory-heavy programs or set ramKeepGiB so it reads the rest from disk",
+		estGB, strataRAMMarginGB, need, avail)
+}
+
+// strataRAMSettle is how long a short free-RAM reading is re-read before a
+// Strata spawn is refused, and strataRAMPoll how often. The arena of an engine
+// that was just stopped comes back within seconds; a box that is really full
+// costs one failed load this much later. Variables so tests can shrink them.
+var (
+	strataRAMSettle = 30 * time.Second
+	strataRAMPoll   = 500 * time.Millisecond
+)
+
+// waitAvailRAM reads free RAM until it reaches need or strataRAMSettle runs
+// out, and returns the last reading. ok is false when there is no reading.
+func waitAvailRAM(need float64) (float64, bool) {
+	avail, ok := availRAMGB()
+	deadline := time.Now().Add(strataRAMSettle)
+	for ok && avail < need && time.Now().Before(deadline) {
+		time.Sleep(strataRAMPoll)
+		avail, ok = availRAMGB()
 	}
-	return nil
+	return avail, ok
 }
 
 // strataSpawnArgs derives this model's run config and appends --config. A model
