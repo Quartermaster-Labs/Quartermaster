@@ -38,7 +38,7 @@ Open the cogwheel on a Strata model. Nearly every setting moves VRAM between the
 | Target VRAM | The budget Strata fills. Auto is the global target. |
 | KV cache type | `--kv`. Smaller types leave more expert slots. On Qwen4, int8 read prompts about 10% faster and fp16 decoded 10-15% faster. |
 | Draft tokens, MTP draft head | `--spec` and `--mtp`. Auto is 3 tokens drafted by the model's MTP head. Turning the head off frees its weights and KV for experts, at the cost of decode speed. |
-| Prompt chunk | `--prefill`. How much of a prompt each step reads. Auto is `auto:32768`, the size where long prompts stopped getting faster. |
+| Prompt chunk | `--prefill`. How much of a prompt each step reads; the chunk borrows its room from the expert cache while a prompt is read. Auto is `auto:32768`, and `auto:20480` once the context times the parallel slots passes 128K, where the KV has already taken much of the cache. |
 | RAM to keep free (GiB) | `--ram-keep-gib`. Strata copies the experts into RAM only while this much stays free, and reads the rest from the model files. Auto keeps 8 GiB free. |
 | N-gram table | Only for models with an n-gram (PLE) table, such as split Qwen4 builds. Auto lets the engine choose, Stream from disk always reads it from the file, Keep in RAM loads it whole and counts it against your RAM. |
 | KV streaming | `--kv-resident`. Keeps a 20K, 32K or 64K window of each attention layer's KV in VRAM and the whole KV in pinned RAM; the VRAM it frees goes to experts. Helps only above the window, costs some decode speed, and the pinned RAM cannot be paged out. |

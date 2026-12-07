@@ -428,7 +428,9 @@ const hashCacheSuffix = ".modelhash"
 // streaming), and a streamed model's estRamGB carries its pinned K/V.
 // v154: ngramIo "ram" charges the whole table to estRamGB (llama and Strata), and
 // on a Strata model it sets --ple-io ram / direct (strata.pleIo).
-const genVersion = "v154"
+// v155: a Strata block's Auto prefill is auto:20480 when the launch's KV holds
+// more than 128K cells (window x slots), auto:32768 below (strataPrefillFor).
+const genVersion = "v155"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
