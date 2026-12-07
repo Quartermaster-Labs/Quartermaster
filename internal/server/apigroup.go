@@ -304,8 +304,9 @@ func (s *Server) modelStatus() []apiModel {
 			}
 		}
 		ctxSize, slots := perSlotCtx(info)
-		family := modelGguf(mc)
-		quantName, quantLabel, modelKey, familyKey := modelKeys(family, id)
+		gguf := modelGguf(mc)
+		family := catalogFamily(mc)
+		quantName, quantLabel, modelKey, familyKey := modelKeys(gguf, id)
 		modelKey = engineScopedKey(modelKey, mc)
 		models = append(models, apiModel{
 			Id:                 id,
@@ -324,7 +325,7 @@ func (s *Server) modelStatus() []apiModel {
 			FamilyKey:          familyKey,
 			Quant:              quantName,
 			QuantLabel:         quantLabel,
-			SizeGB:             fileSizeGB(family),
+			SizeGB:             fileSizeGB(gguf),
 			GenDefaults:        genDefaults(info),
 			PromptEnhancer:     promptEnhancerFor(cfg, mc.PromptEnhancer, mc.PromptEnhancerPrompt),
 			PromptEnhancerEdit: promptEnhancerFor(cfg, mc.PromptEnhancerEdit, mc.PromptEnhancerEditPrompt),
