@@ -720,3 +720,55 @@ func TestDeriveStrataConfig_KvResident(t *testing.T) {
 		}
 	}
 }
+
+// The parked-conversation budget only ever rises above the engine's own 40%
+// share. The 31 GB box (ramKeepGiB 8, a 20.6 GB model, ~25 GB free before
+// the load) gets 4 GiB, where the engine picked ~2.3-3.2 and refused the auto
+// classifier's snapshot beside the agent's.
+func TestStrataConvCacheMiB(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		avail, est  float64
+		keep        float64
+		ok, windows bool
+		want        int
+	}{
+		{"31 GB box, ram-keep 8", 25.7, 20.64, 8, true, true, 4096},
+		{"short reading: the engine still leaves 8 GiB", 16.3, 20.5, 8, true, true, 4096},
+		{"no ram-keep, arena leaves 5 GiB: engine's 40% wins", 25.7, 20.64, 0, true, true, 0},
+		{"plenty free: engine at its 8 GiB cap", 120, 20.64, 8, true, true, 0},
+		{"middle: 14 GiB after load", 34.64, 20.64, 8, true, true, 8192},
+		{"ram-keep 4 off Windows: too little to beat 40%", 22, 20.64, 4, true, false, 0},
+		{"no reading", 0, 20.64, 8, false, true, 0},
+	} {
+		if got := strataConvCacheMiB(c.avail, c.ok, c.est, c.keep, c.windows); got != c.want {
+			t.Errorf("%s: got %d MiB, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// The budget lands in the engine args, unless the run config already names
+// one (the user's, or Strata's big-RAM rule from setup).
+func TestDeriveStrataConfig_ConversationCache(t *testing.T) {
+	for _, c := range []struct {
+		args, want string
+		mib        int
+	}{
+		{`["--kv","int8"]`, "4096", 4096},
+		{`["--kv","int8","--conversation-cache-mib","12288"]`, "12288", 4096},
+		{`["--kv","int8"]`, "", 0},
+	} {
+		raw := []byte(`{"model_name":"m","exe":"component:c","args":` + c.args + `}`)
+		out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", ConversationCacheMiB: c.mib})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := engineArgs(t, decodeDerived(t, out))
+		if v, _ := flagValue(args, "--conversation-cache-mib"); v != c.want {
+			t.Errorf("args %s, budget %d: --conversation-cache-mib = %q, want %q", c.args, c.mib, v, c.want)
+		}
+		if v, _ := flagValue(args, "--kv"); v != "int8" {
+			t.Errorf("args %s: --kv lost: %v", c.args, args)
+		}
+	}
+}

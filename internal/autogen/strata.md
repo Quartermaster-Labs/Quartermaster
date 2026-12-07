@@ -542,6 +542,32 @@ otherwise copies just the hottest experts, reading the rest from the files. So:
 - `estRamGB` is unchanged: the scheduler still charges the whole model, the conservative side, since
   an engine that finds more RAM free takes it.
 
+## Parked conversations: --conversation-cache-mib (set at spawn)
+
+With no `--conversation-cache-mib` the engine parks conversations in 40% of the RAM free once the model
+is loaded, at most 8 GiB, and refuses any park that would leave less than its floor
+(`--conversation-cache-min-free-mib`, 2560 MiB) free. That share fits ONE agent. Two slots serving an
+agent and its auto-mode classifier on the 31 GB box (ram-keep 8): the engine picked ~2.3 GiB, the agent's
+84k-token snapshot alone was 1.6 GiB (~19.3 KB/token on Qwen4), and the classifier's 760 MiB was refused
+on every call (`skip parking (snapshot 760 MiB exceeds available budget)`), so each call read ~6k tokens
+again (3 s).
+
+`strataSpawnArgs` therefore computes `StrataConfig.ConversationCacheMiB` (`yaml:"-"`, never in the
+generated file) from the free RAM read before the load, and `deriveStrataConfig` writes it:
+
+- free after load = free now - `estRamGB`, but at least `ramKeepGiB` (8 GiB on Windows whatever it says),
+  since the engine copies fewer experts to keep that much free.
+- budget = min(8 GiB, free after load - floor - 1.5 GiB slack), rounded down to 256 MiB. The engine's
+  floor still guards every park; QM just stops leaving 60% of the headroom unused.
+- **Only ever raises.** When the engine's own 40% is at least as large (a big-RAM box, where Strata's
+  control layer may lift it past 8 GiB itself, `conversation_cache_size.py`) nothing is written. A run
+  config whose args already carry `--conversation-cache-mib` keeps its own value.
+- The flag also turns on serve's `--conversation-cache-min-tokens 1024` default, so tiny side requests
+  (titles) no longer evict the agent's parked conversation.
+
+On the 31 GB box this is 4096 MiB. Bigger still means less RAM for experts: lowering `ramKeepGiB` buys
+expert reads from disk, not conversations.
+
 ## N-gram table: ngramIo -> strata.pleIo
 
 The editor's n-gram knob reaches Strata as `strata.pleIo`, and Strata keeps three states where llama

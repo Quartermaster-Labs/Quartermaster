@@ -147,6 +147,8 @@ func (s *Server) strataSpawnArgs(modelID string, args []string) ([]string, error
 	sc := mc.Strata
 	free, ok := s.freeVramGB()
 	sc.ReserveMiB = strataLiveReserveMiB(sc.ReserveMiB, free, ok, mc.EstVramGB)
+	ram, ramOK := availRAMGB()
+	sc.ConversationCacheMiB = strataConvCacheMiB(ram, ramOK, mc.EstRamGB, sc.RamKeepGiB, runtime.GOOS == "windows")
 	path, err := writeStrataConfig(modelID, sc)
 	if err != nil {
 		// Refusing the spawn is the honest outcome: starting `strata serve` with
@@ -182,6 +184,61 @@ func strataLiveReserveMiB(floorMiB int, freeGB float64, ok bool, budgetGB float6
 		return r
 	}
 	return floorMiB
+}
+
+// The engine's own conversation cache rule and the figures around it
+// (engine/include/strata/core/conversation_memory.hpp, strata_control/
+// conversation_cache_size.py): with no --conversation-cache-mib it takes 40% of
+// the RAM free once the model is loaded, at most 8 GiB, and every park is
+// refused that would leave less than the floor free.
+const (
+	strataConvEngineShare = 0.40
+	strataConvEngineCap   = 8192 // MiB
+	strataConvFloorMiB    = 2560 // --conversation-cache-min-free-mib default
+	// strataConvSlackMiB is kept above the floor on top: the RAM other programs
+	// grow into while a conversation sits parked.
+	strataConvSlackMiB = 1536
+	// strataWinRamKeepGiB is the free RAM the engine's partial expert copy
+	// leaves on Windows whatever --ram-keep-gib says (strata.md, RAM).
+	strataWinRamKeepGiB = 8
+)
+
+// strataConvCacheMiB is the --conversation-cache-mib a Strata spawn gets, or 0
+// to leave the engine's own sizing alone.
+//
+// The engine's 40% share is sized for one conversation. Two slots (an agent
+// and its auto-mode classifier, measured) are two conversations that both want
+// parking: on the 31 GB box the engine picked ~2.3 GiB, the agent's 84k-token
+// snapshot alone was 1.6 GiB, and the classifier's 760 MiB was refused on every
+// call ("skip parking"), so each one read ~6k tokens again (3 s). The engine's
+// floor already guards the machine on every park, so QM hands it everything
+// above floor + slack instead of 40%.
+//
+// The free RAM after the load is estimated from the reading taken before it:
+// with --ram-keep-gib the engine leaves at least that much (8 GiB on Windows)
+// by copying fewer experts. Only ever RAISES the budget: when the engine's own
+// share is at least as large (lots of RAM, where Strata's control layer may
+// lift it past 8 GiB by itself) it returns 0, so the run config's own
+// --conversation-cache-mib and Strata's big-RAM rule keep working.
+func strataConvCacheMiB(availGB float64, ok bool, estRamGB, ramKeepGiB float64, windows bool) int {
+	if !ok || availGB <= 0 {
+		return 0
+	}
+	freeAfter := (availGB - max(estRamGB, 0)) * 1024
+	if ramKeepGiB > 0 {
+		keep := ramKeepGiB
+		if windows {
+			keep = max(keep, strataWinRamKeepGiB)
+		}
+		freeAfter = max(freeAfter, keep*1024)
+	}
+	engine := min(strataConvEngineCap, strataConvEngineShare*freeAfter)
+	mine := min(strataConvEngineCap, freeAfter-strataConvFloorMiB-strataConvSlackMiB)
+	mine = math.Floor(mine/256) * 256
+	if mine <= engine {
+		return 0
+	}
+	return int(mine)
 }
 
 // writeStrataConfig derives modelID's run config from its source and returns
@@ -314,7 +371,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			}
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 || sc.PleIo != "" || sc.KvResident != 0 {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 || sc.PleIo != "" || sc.KvResident != 0 || sc.ConversationCacheMiB > 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -368,6 +425,11 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			args = setEngineFlag(args, "--kv-resident", strconv.Itoa(sc.KvResident))
 		case sc.KvResident < 0:
 			args = dropEngineFlag(args, "--kv-resident")
+		}
+		// The parked-conversation budget. A run config that sets its own keeps it:
+		// that is the user (or Strata's big-RAM rule at setup) having decided.
+		if sc.ConversationCacheMiB > 0 && engineFlagValue(args, "--conversation-cache-mib") == "" {
+			args = setEngineFlag(args, "--conversation-cache-mib", strconv.Itoa(sc.ConversationCacheMiB))
 		}
 		if err := set("args", args); err != nil {
 			return nil, err
