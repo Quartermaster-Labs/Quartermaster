@@ -462,6 +462,8 @@ type responseBodyCopier struct {
 	// responses; live is created lazily once the response is known to be SSE.
 	liveModel string
 	live      *liveTokenCounter
+	// liveID is the request's LiveTokensEvent.RequestID (0 = not tracked).
+	liveID uint64
 }
 
 func newBodyCopier(w http.ResponseWriter) *responseBodyCopier {
@@ -503,8 +505,29 @@ func (w *responseBodyCopier) WriteHeader(statusCode int) {
 	if w.liveModel != "" && statusCode == http.StatusOK &&
 		strings.Contains(w.Header().Get("Content-Type"), "text/event-stream") {
 		w.live = newLiveTokenCounter(w.liveModel, w.start)
+		w.live.id = w.liveID
 	}
 	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+// finishLive publishes the request's final live event (Done), freeing its
+// dashboard lane. A streamed reply reports its final counts; anything else
+// reports just the wall time. No-op for a request that was never announced.
+func (w *responseBodyCopier) finishLive() {
+	if w.liveID == 0 {
+		return
+	}
+	if w.live != nil {
+		w.live.emitDone(true)
+		return
+	}
+	event.Emit(shared.LiveTokensEvent{
+		Model:        w.liveModel,
+		RequestID:    w.liveID,
+		Done:         true,
+		ElapsedMs:    int(time.Since(w.start).Milliseconds()),
+		FirstTokenMs: -1,
+	})
 }
 
 // Flush forwards to the underlying writer so streaming responses still flush.

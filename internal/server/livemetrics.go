@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/config"
@@ -25,6 +26,7 @@ const liveEmitInterval = 200 * time.Millisecond
 // per chunk), and a streamed usage object, if present, overrides the estimate.
 type liveTokenCounter struct {
 	model      string
+	id         uint64 // the request's RequestID; 0 in tests that never set one
 	start      time.Time
 	buf        []byte // carry partial trailing line between Write calls
 	tokens     int
@@ -120,7 +122,12 @@ func (c *liveTokenCounter) consumeLine(line []byte) {
 	}
 }
 
-func (c *liveTokenCounter) emit() {
+func (c *liveTokenCounter) emit() { c.emitDone(false) }
+
+// emitDone publishes the current counts; done marks the request's last event.
+// The final event carries the true totals even when the throttle swallowed the
+// last few tokens.
+func (c *liveTokenCounter) emitDone(done bool) {
 	c.lastEmit = time.Now()
 	c.progDirty = false
 	ttft := -1
@@ -129,6 +136,8 @@ func (c *liveTokenCounter) emit() {
 	}
 	event.Emit(shared.LiveTokensEvent{
 		Model:        c.model,
+		RequestID:    c.id,
+		Done:         done,
 		OutputTokens: c.tokens,
 		ElapsedMs:    int(time.Since(c.start).Milliseconds()),
 		FirstTokenMs: ttft,
@@ -138,6 +147,19 @@ func (c *liveTokenCounter) emit() {
 		PromptProcessed: c.progDone,
 		PromptMs:        c.progMs,
 	})
+}
+
+// liveRequestSeq hands out LiveTokensEvent.RequestID. Starts at 1: 0 = none.
+var liveRequestSeq atomic.Uint64
+
+func nextLiveRequestID() uint64 { return liveRequestSeq.Add(1) }
+
+// emitLiveStart announces a request the moment it is dispatched, before any
+// byte comes back. A non-streamed request has no other live event until it
+// ends, and a streamed one can wait a long prefill for its first frame, so
+// without this the lane would only appear once the work was half done.
+func emitLiveStart(model string, id uint64) {
+	event.Emit(shared.LiveTokensEvent{Model: model, RequestID: id, FirstTokenMs: -1})
 }
 
 // applyReturnProgress asks llama-server for its per-batch prompt_progress frames

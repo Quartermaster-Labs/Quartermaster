@@ -691,6 +691,8 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 	sendLiveTokens := func(e shared.LiveTokensEvent) {
 		if j, err := json.Marshal(map[string]any{
 			"model":          e.Model,
+			"request_id":     e.RequestID,
+			"done":           e.Done,
 			"output_tokens":  e.OutputTokens,
 			"elapsed_ms":     e.ElapsedMs,
 			"first_token_ms": e.FirstTokenMs,

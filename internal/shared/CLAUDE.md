@@ -17,7 +17,7 @@ A leaf package of cross-cutting helpers shared by the server/router layers witho
 
 ### events.go
 - Event IDs — `events.go`: `ProcessStateChangeEventID` (`0x01`), `ConfigFileChangedEventID` (`0x03`), `ActivityLogEventID` (`0x05`), `ModelPreloadedEventID` (`0x06`), `InFlightRequestsEventID` (`0x07`), `LiveTokensEventID` (`0x08`).
-- Event structs (each implements `event.Event` via `Type()`): `ProcessStateChangeEvent` (`:13`), `ConfigFileChangedEvent` (`:30`, with `ReloadingState` enum `:23`), `ModelPreloadedEvent` (`:38`), `InFlightRequestsEvent` (`:47`), `LiveTokensEvent` (`:59`, live tokens/sec readout for streaming requests).
+- Event structs (each implements `event.Event` via `Type()`): `ProcessStateChangeEvent` (`:13`), `ConfigFileChangedEvent` (`:30`, with `ReloadingState` enum `:23`), `ModelPreloadedEvent` (`:38`), `InFlightRequestsEvent` (`:47`), `LiveTokensEvent` (`:67`, per-request live state: a start event, throttled stream progress, and a final `Done` event, all under one `RequestID`, so concurrent requests do not overwrite each other).
 
 ### http.go
 - `ReqContextData` struct — `http.go`. Per-request bag: API key, model name/ID, streaming flag, loading-state flag, and a mutable `Metadata` map.

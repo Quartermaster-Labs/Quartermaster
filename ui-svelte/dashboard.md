@@ -44,13 +44,45 @@ host: sizing, frame loop, theme) over `lib/fireField.ts` (pure simulation + rend
 `fireField.test.ts`): Doom-style fire propagation on a dot grid. Modes map from the existing
 state: `loading` lights the base up to the learned load % (a sweeping patch when there is no
 estimate), `prefill` does the same from the parsed prompt progress, `generating` burns full width
-with heat and wind scaled by live tok/s, and every new output token throws a spark. `liveTokens`
-arrives every ~200 ms (`liveEmitInterval`), so a burst of tokens is released over the next
-interval rather than on one frame, and a token count that goes backwards (new request) drops the
-backlog.
+with heat and wind scaled by live tok/s, and every new output token throws a spark. A request's
+live state arrives every ~200 ms (`liveEmitInterval`), so a burst of tokens is released over the
+next interval rather than on one frame, and a token count that goes backwards (new request) drops
+the backlog.
+
+**One fire per slot.** A model running `--parallel N` gets N lanes, each its own `FireField`
+(own canvas, own frame loop), laid out by `lib/slotLanes.ts` `gridShape`: side by side up to 4,
+then rows of 4. Two rows share the band; past that the grid grows to `rows x 50%` and scrolls.
+A faint corner caption (`laneCaption`, "2 · 48 t/s", "3 · 63%") shows only with more than one lane.
+The aggregate readouts sit ABOVE the fires.
+
+- **A lane is a request, not a llama-server slot.** `/slots` posts a task onto llama-server's
+  inference queue (`backendmetrics.go` skips it while anything is in flight), so polling it live
+  slows the work being drawn. Instead every metered request emits a start event and a final
+  `done` event under one `request_id` (`metrics_middleware.go`, `finishLive` in a `defer` because
+  `httputil.ReverseProxy` panics `ErrAbortHandler` on a client abort). `stores/api.ts`
+  `liveRequests` is a map by id; a done entry lingers 3 s so the burst gets its final counts,
+  and the map is swept 1.5 s after in-flight drops to 0 in case a done event was lost.
+- **Lane count** is `/props` `total_slots` of the ready models (read between requests, so it is
+  free), else the most requests seen at once this window (Strata has no `/props`).
+  `assignLanes` is sticky: a request keeps its lane until it ends, free lanes go to the oldest
+  waiting ids, the rest are `queued` (shown on the KV bar while busy, since llama-server's own
+  `requests_deferred` is only scraped between requests). The one mismatch: a request slotcache
+  pins with `id_slot` to a busy slot waits inside llama-server while a lane looks free; it shows
+  as reading the prompt with no progress.
+- **Aggregates.** Decode and prefill rates are the SUM over the lanes (total throughput is what
+  `--parallel` is sized for), held at the last non-zero value within a window so they do not
+  flash to "-" between requests. TTFT is the mean over the window's requests; in/out are sums.
+  `BurstStats` accumulates the window ("burst"); at its end the idle readout freezes the burst's
+  mean rates, with counts and TTFT from the activity-log entries it produced (they cover
+  non-streamed requests). A burst of ONE request keeps the old readout, the backend's own final
+  numbers from the newest activity entry.
+- **The log-line parsers only drive a lone lane.** A request with no stream data (not streamed,
+  or no progress frames) falls back to llama-server's timing lines / Strata's progress line only
+  when it is the single request running: the lines name a task, not a request, and two parallel
+  tasks interleave them.
 
 - **The live prefill rate comes from llama-server's `prompt_progress` frames**, one per batch,
-  relayed on `liveTokens` as `prompt_total/cache/processed/ms`; the rate is
+  relayed on the request's live event as `prompt_total/cache/processed/ms`; the rate is
   `(processed - cache) / ms`. The proxy asks for them on every streaming chat request to a
   llama-server model (`applyReturnProgress`, `livemetrics.go`), and the playground's turn runner
   asks itself. The log-line parsers are fallbacks only: llama-server's "prompt processing" line

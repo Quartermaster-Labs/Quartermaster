@@ -58,8 +58,18 @@ func (e InFlightRequestsEvent) Type() uint32 {
 // number of completion tokens emitted so far and the elapsed time since the
 // upstream started responding. Emitted (throttled) while the stream is open so
 // the UI can show a live tokens/sec readout before the final metrics land.
+//
+// Every model-dispatched request also gets one event when it starts and one
+// with Done set when it ends, streamed or not, all carrying the same
+// RequestID. That is what lets the dashboard draw one lane per request running
+// in parallel (llama-server --parallel N) instead of one readout that two
+// concurrent streams overwrite in turn.
 type LiveTokensEvent struct {
-	Model        string
+	Model string
+	// RequestID is unique per request for the life of the process; 0 = none.
+	RequestID uint64
+	// Done marks the request's last event: the lane it occupied is free again.
+	Done         bool
 	OutputTokens int
 	ElapsedMs    int
 	// FirstTokenMs is the measured time-to-first-token: ms from the upstream

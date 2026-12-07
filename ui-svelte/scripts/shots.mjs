@@ -10,6 +10,7 @@
 //   npm run shots -- --url http://localhost:8080
 //   npm run shots -- --native            # with the app window's own chrome
 //   npm run shots -- --demo              # with a model loaded and traffic behind it
+//   npm run shots -- --demo-slots 4      # ...a --parallel 4 model mid-burst (one fire per slot)
 //   npm run shots -- --playground        # the playground app too (canned threads)
 //
 // The app is hash-routed under /ui/, uses SSE (so `networkidle` never fires —
@@ -49,6 +50,7 @@ function parseArgs(argv) {
     demoModel: undefined,
     tps: undefined,
     pps: undefined,
+    slots: undefined,
     playground: false,
     playgroundUrl: process.env.QUARTERMASTER_PLAYGROUND_URL || "",
     playgroundImage: "",
@@ -76,6 +78,7 @@ function parseArgs(argv) {
       case "--demo-model": out.demo = true; out.demoModel = val(); break;
       case "--demo-tps": out.demo = true; out.tps = Number(val()); break;
       case "--demo-pps": out.demo = true; out.pps = Number(val()); break;
+      case "--demo-slots": out.demo = true; out.slots = Number(val()); break;
       case "--playground": out.playground = true; break;
       case "--playground-url": out.playground = true; out.playgroundUrl = val().replace(/\/+$/, ""); break;
       // The one fixture that cannot be written: a generated picture. Any local
@@ -572,7 +575,7 @@ async function main() {
     const { models, logs } = await recordCatalog(opts.url);
     if (opts.demo) {
       const perf = await fetch(`${opts.url}/api/performance`).then((r) => r.json()).catch(() => null);
-      demo = buildDemo(models, perf, { model: opts.demoModel, tps: opts.tps, pps: opts.pps, logs });
+      demo = buildDemo(models, perf, { model: opts.demoModel, tps: opts.tps, pps: opts.pps, slots: opts.slots, logs });
       console.log(`  demo: ${models.length} models, showing ${demo.model.id} loaded`);
       if (opts.demoModel && demo.model.id !== opts.demoModel) {
         warnings.push(`--demo-model ${opts.demoModel} is not in the catalog; fell back to ${demo.model.id}`);

@@ -13,12 +13,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { tip } from "../lib/tooltip";
-  import { inFlightRequests, metrics, liveTokens, upstreamLogs, backendMetrics } from "../stores/api";
+  import { inFlightRequests, metrics, liveRequests, upstreamLogs, backendMetrics } from "../stores/api";
   import { persistentStore } from "../stores/persistent";
   import type { Model, ActivityLogEntry } from "../lib/types";
-  import type { FireMode } from "../lib/fireField";
   import { formatRelativeTime } from "../lib/activityFormat";
+  import { assignLanes, BurstStats, gridShape, hasStreamData, IDLE_LANE, laneCaption, laneFromStream, type Lane } from "../lib/slotLanes";
   import FireField from "./FireField.svelte";
+  import { scrollFade } from "../lib/scrollFade";
 
   interface Props {
     // The active (loaded/staged) models shown in the top panel. Used to pick the
@@ -83,13 +84,116 @@
   // correct immediately on remount (survives navigation mid-load).
   let loadElapsedMs = $state(0);
 
-  // Track when an active window begins so the tick can compute elapsed time.
+  // ---- Requests in flight, one lane each ----
+  // Every request this panel's models are serving, by id. A finished one lingers
+  // a moment with done set (stores/api.ts) so the burst can read its final
+  // counts; it no longer holds a lane.
+  const modelIds = $derived(new Set(models.map((m) => m.id)));
+  const reqs = $derived(Object.values($liveRequests).filter((lt) => modelIds.has(lt.model)));
+  const active = $derived(reqs.filter((lt) => !lt.done).sort((a, b) => a.request_id - b.request_id));
+  const byId = $derived(new Map(active.map((lt) => [lt.request_id, lt])));
+
+  // Lane count: the slots llama-server reports (/props total_slots, read
+  // between requests), else the most requests seen at once this window, which
+  // is all a backend without /props (Strata) offers.
+  const knownSlots = $derived(models.filter((m) => m.state === "ready").reduce((s, m) => s + ($backendMetrics[m.id]?.total_slots ?? 0), 0));
+  let peak = $state(0);
+  $effect(() => {
+    const n = active.length;
+    if (n > untrack(() => peak)) peak = n;
+  });
+  const laneN = $derived(Math.max(1, knownSlots, peak));
+
+  // Sticky: a request keeps its lane until it ends (lib/slotLanes.ts).
+  let lanes = $state<(number | null)[]>([null]);
+  let queued = $state(0);
+  $effect(() => {
+    const r = assignLanes(
+      untrack(() => lanes),
+      active.map((lt) => lt.request_id),
+      laneN,
+    );
+    lanes = r.lanes;
+    queued = r.queued.length;
+  });
+
+  // ---- The busy window ("burst") ----
+  // Aggregates over every request the window served: the live readouts sum the
+  // lanes, the idle readout is the whole burst's (or, for a lone request, the
+  // backend's own final numbers, as before lanes existed).
+  const burst = new BurstStats();
+  type BurstView = { requests: number; ttftMs: number; inputTokens: number; outputTokens: number };
+  const EMPTY_BURST: BurstView = { requests: 0, ttftMs: -1, inputTokens: 0, outputTokens: 0 };
+  let bv = $state<BurstView>(EMPTY_BURST);
+  // Held live rates, so a readout does not flash to "-" between one request
+  // finishing its decode and the next one starting its own.
+  let heldGen = $state(0);
+  let heldPrompt = $state(0);
+  // Activity-log id at the window's start: entries above it finished in it.
+  let metricsFloor = 0;
+  type LastBurst = BurstView & { genTps: number; promptTps: number; wallMs: number; at: string };
+  let lastBurst = $state<LastBurst | null>(null);
+
+  function snapBurst(): BurstView {
+    return { requests: burst.requests, ttftMs: burst.ttftMs, inputTokens: burst.inputTokens, outputTokens: burst.outputTokens };
+  }
+  function startBurst() {
+    burst.reset();
+    metricsFloor = $metrics.reduce((mx, m) => Math.max(mx, m.id), 0);
+    burst.observe(active);
+    bv = snapBurst();
+    heldGen = heldPrompt = 0;
+  }
+  function endBurst(wallMs: number) {
+    const s = burst.summary();
+    // The activity log has every finished request's final numbers, streamed or
+    // not, so it outranks what the stream saw for counts and TTFT. Only the
+    // stream knows the aggregate rates: per-request rates do not add up unless
+    // the requests overlapped exactly.
+    const done = $metrics.filter((m) => modelIds.has(m.model) && m.id > metricsFloor);
+    const requests = Math.max(s.requests, done.length);
+    if (requests === 0) return; // a load with no request behind it
+    const ttfts = done.map((m) => m.tokens.time_to_first_ms).filter((ms) => ms > 0);
+    lastBurst = {
+      requests,
+      genTps: s.genTps,
+      promptTps: s.promptTps,
+      ttftMs: ttfts.length ? ttfts.reduce((a, b) => a + b, 0) / ttfts.length : s.ttftMs,
+      inputTokens: done.length ? done.reduce((a, m) => a + m.tokens.input_tokens, 0) : s.inputTokens,
+      outputTokens: done.length ? done.reduce((a, m) => a + m.tokens.output_tokens, 0) : s.outputTokens,
+      wallMs,
+      at: new Date().toISOString(),
+    };
+  }
+
+  // Track when an active window begins so the tick can compute elapsed time,
+  // and open/close the burst on the same edges.
   $effect(() => {
     if (busy || loading) {
-      if (startMs === 0) startMs = Date.now();
+      if (startMs === 0) {
+        startMs = Date.now();
+        untrack(startBurst);
+      }
     } else {
+      if (startMs !== 0) {
+        const wall = Date.now() - startMs;
+        untrack(() => endBurst(wall));
+      }
       startMs = 0;
+      peak = 0;
     }
+  });
+
+  // Fold each request's latest state into the burst. A done event counts only
+  // for a request the window already saw: one lingering from the previous
+  // burst must not leak into this one.
+  $effect(() => {
+    const list = reqs;
+    if (!(busy || loading)) return;
+    untrack(() => {
+      burst.observe(list.filter((lt) => !lt.done || burst.has(lt.request_id)));
+      bv = snapBurst();
+    });
   });
 
   // ONE stable interval drives the text readouts (the fire runs its own frame
@@ -103,6 +207,13 @@
       now = Date.now();
       elapsedMs = busy || loading ? Date.now() - startMs : 0;
       loadElapsedMs = loading && gLoadStart ? Date.now() - gLoadStart : 0;
+      // One time sample of the aggregate rates: the burst's idle readout is
+      // their mean over the samples where each was non-zero.
+      if (busy) {
+        burst.sample(liveGen, livePromptTps);
+        heldGen = burst.lastGen;
+        heldPrompt = burst.lastPrompt;
+      }
     }, 225);
     return () => clearInterval(t);
   });
@@ -150,26 +261,13 @@
     return Math.min(99, Math.max(3, (loadElapsedMs / expLoadMs) * 100));
   });
 
-  // Live decode tokens/sec. The server pushes CUMULATIVE tokens + elapsed +
-  // measured time-to-first-token. Dividing the post-first-token count by the
-  // decode window (elapsed − TTFT) excludes prompt-processing time, so this
-  // converges to the backend's authoritative predicted_per_second instead of a
-  // prompt-diluted lifetime average. 0 until generation actually starts.
-  const liveTps = $derived.by<number>(() => {
-    const lt = $liveTokens;
-    if (!lt || lt.first_token_ms < 0 || lt.output_tokens <= 1) return 0;
-    const decodeMs = lt.elapsed_ms - lt.first_token_ms;
-    if (decodeMs <= 0) return 0;
-    return ((lt.output_tokens - 1) / decodeMs) * 1000;
-  });
-
   // ---- Phase and rates from llama-server's own timing lines ----
   // llama-server logs a timing line for the running task every ~2-3 s, in BOTH
   // phases (captured into upstreamLogs):
   //   prefill: "task 1857 | prompt processing, n_tokens = 22902, progress = 0.35, t = 24.42 s / 937.78 tokens per second"
   //   decode:  "task 1857 | n_gen = 1150, tg = 47.53 t/s, tg_3s = 52.13 t/s"
   // This is the only live signal a NON-streamed request gives (the playground's
-  // digest notes, most API clients): liveTokens stays empty for those, so without
+  // digest notes, most API clients): its lane has no stream data for those, so without
   // it the box sat on "prompt 100%" through minutes of generation, every readout "-".
   // It is also the only live prefill rate: /metrics averages finished requests.
   const TIMING_RE =
@@ -247,40 +345,60 @@
     strataPrompt = { tokens: total, progress: total > 0 ? done / total : 0, ms: s * 1000, tps: s > 0 ? done / s : 0 };
   });
 
-  // The live prefill picture, best source first: llama-server's per-batch
-  // prompt_progress frames relayed on the live-token event (the proxy asks for
-  // them on every streaming chat request), then its "prompt processing" log
-  // lines, then Strata's. The log lines come at irregular points and often not
-  // at all (an 8.7k-token prefill at ~4000 t/s logged none), which is why the
-  // readout used to sit on "-" and only change when prefill ended.
-  const streamPrompt = $derived.by((): Timing["prompt"] => {
-    const lt = $liveTokens;
-    if (!busy || !lt || !(lt.prompt_total > 0)) return null;
-    const fresh = lt.prompt_processed - lt.prompt_cache;
-    return {
-      tokens: lt.prompt_total,
-      progress: lt.prompt_processed / lt.prompt_total,
-      ms: lt.prompt_ms,
-      tps: fresh > 0 && lt.prompt_ms > 0 ? (fresh / lt.prompt_ms) * 1000 : 0,
-    };
-  });
-  const livePrompt = $derived(streamPrompt ?? timing?.prompt ?? strataPrompt);
+  // The log lines' prefill picture: llama-server's "prompt processing" lines,
+  // else Strata's. Only the single-lane fallback below reads it: they name no
+  // request, and two parallel tasks interleave their lines.
+  const livePrompt = $derived(timing?.prompt ?? strataPrompt);
 
-  // Determinate prefill progress for the header and the fire; -1 => none.
-  const promptProgress = $derived(
-    busy && ($liveTokens?.output_tokens ?? 0) === 0 && timing?.phase !== "decode" && livePrompt ? livePrompt.progress : -1,
-  );
+  // ---- What each lane's fire is doing ----
+  // Best source: the request's own stream (tokens, plus llama-server's
+  // per-batch prompt_progress frames the proxy asks for on streaming chat). A
+  // request that streams nothing (not streamed at all, or a route with no
+  // progress frames) falls back to the log lines, but only when it is the
+  // one request running: with two, a log line cannot say whose it is. Busy
+  // with no tracked request (a route the proxy does not meter) is the same
+  // single-lane case.
+  const fallback = $derived(busy && active.length <= 1 && !hasStreamData(active[0]) && (active.length === 1 || $inFlightRequests > 0));
+  const decodingByLog = $derived(timing?.phase === "decode");
+  function fallbackLane(id: number | null): Lane {
+    if (decodingByLog) {
+      return { id, mode: "generating", progress: -1, tps: timing?.gen?.tps ?? 0, promptTps: 0, tokens: timing?.gen?.tokens ?? 0 };
+    }
+    return { id, mode: "prefill", progress: livePrompt?.progress ?? -1, tps: 0, promptTps: livePrompt?.tps ?? 0, tokens: 0 };
+  }
+  const fireProgress = $derived(loading && loadPct >= 0 ? loadPct / 100 : -1);
+  const laneViews = $derived.by<Lane[]>(() => {
+    if (loading) return lanes.map(() => ({ ...IDLE_LANE, mode: "loading", progress: fireProgress }));
+    if (!busy) return lanes.map(() => IDLE_LANE);
+    if (fallback) {
+      const id = active[0]?.request_id ?? null;
+      const at = Math.max(0, id == null ? 0 : lanes.indexOf(id));
+      return lanes.map((_, i) => (i === at ? fallbackLane(id) : IDLE_LANE));
+    }
+    return lanes.map((id) => (id == null ? IDLE_LANE : laneFromStream(id, byId.get(id))));
+  });
+  const grid = $derived(gridShape(laneViews.length));
+  const busyLanes = $derived(laneViews.filter((l) => l.id != null || l.mode !== "idle").length);
+
+  // Aggregate live rates: the sum over the lanes, so two slots decoding at 40
+  // read 80. Total throughput is what the operator is sizing --parallel for.
+  const liveGen = $derived(laneViews.reduce((s, l) => s + (l.mode === "generating" ? l.tps : 0), 0));
+  const livePromptTps = $derived(laneViews.reduce((s, l) => s + (l.mode === "prefill" ? l.promptTps : 0), 0));
+  const anyGenerating = $derived(laneViews.some((l) => l.mode === "generating"));
+  // A phase is KNOWN once a stream or a log line says so; a non-streamed
+  // request reads "Inferencing" until then.
+  const prefillKnown = $derived(laneViews.some((l) => l.mode === "prefill" && (l.progress >= 0 || hasStreamData(byId.get(l.id ?? -1)))) || (fallback && timing?.phase === "prefill"));
+  // Determinate prefill progress for the header; only meaningful for one lane.
+  const promptProgress = $derived(busy && laneN === 1 && laneViews[0]?.mode === "prefill" ? laneViews[0].progress : -1);
+
+  // The idle readout is the last burst's aggregate when it served more than
+  // one request; a lone request keeps the backend's own final numbers.
+  const showBurst = $derived(!busy && !loading && lastBurst != null && lastBurst.requests > 1);
 
   // Unified stat readout: the six stats are fixed and always rendered, only
-  // their values and colour change. While busy, each reads live (the token
-  // stream, else llama-server's timing lines) and glows accent; one not known yet
-  // shows "-", never a stale value from the previous request. Idle => all
-  // neutral, all from the last completed request.
-  // Time-to-first-token: live = the measured TTFT pushed once the first token
-  // lands; final = the backend's prompt-eval time (prefill finishes right before
-  // the first token, so it's the accurate TTFT). -1 => not yet known.
-  const liveTtftMs = $derived($liveTokens && $liveTokens.first_token_ms >= 0 ? $liveTokens.first_token_ms : -1);
-
+  // their values and colour change. While busy, each reads live and glows
+  // accent; one not known yet shows "-", never a stale value from the previous
+  // burst. Idle => all neutral.
   // Each readout is a value and its unit, kept apart so the unit can sit small
   // beside a large number. "-" with no unit = not known yet.
   type Stat = { value: string; unit: string };
@@ -290,39 +408,48 @@
   }
   function dur(ms: number): Stat {
     if (ms < 0) return NONE;
-    const [v, u] = fmtDur(ms).match(/^([\d.]+)(\D+)$/)!.slice(1);
+    const [v, u] = fmtDur(Math.round(ms)).match(/^([\d.]+)(\D+)$/)!.slice(1);
     return { value: v, unit: u };
   }
-  // Live figures: the streamed counts where there are any, else the timing lines.
-  // The timing line's tg is decode-only like liveTps; its prefill t is the
-  // prompt's processing time, which is all of TTFT but the queue wait.
-  const liveOut = $derived(($liveTokens?.output_tokens ?? 0) || (timing?.gen?.tokens ?? 0));
-  const liveGenTps = $derived(liveTps || (timing?.gen?.tps ?? 0));
   const stats = $derived.by(() => {
+    if (busy) {
+      const tp = fallback ? livePrompt : null;
+      // TTFT: the mean over the burst's requests that have a first token. A
+      // lone non-streamed request has none, but its prompt's processing time
+      // (from the log) is all of its TTFT but the queue wait.
+      const ttft = bv.ttftMs >= 0 ? dur(bv.ttftMs) : fallback && decodingByLog && tp ? dur(tp.ms) : NONE;
+      const input = bv.inputTokens || tp?.tokens || activeBackend?.prompt_tokens || 0;
+      const output = bv.outputTokens + (fallback ? (timing?.gen?.tokens ?? 0) : 0);
+      return {
+        gen: speed(liveGen || heldGen),
+        ttft,
+        prompt: speed(livePromptTps || heldPrompt || (activeBackend?.prompt_tokens_seconds ?? -1)),
+        duration: elapsedMs > 0 ? fmtDur(elapsedMs) : "-",
+        input: input > 0 ? input.toLocaleString() : "-",
+        output: output.toLocaleString(),
+      };
+    }
+    if (showBurst && lastBurst) {
+      const b = lastBurst;
+      return {
+        gen: speed(b.genTps),
+        ttft: dur(b.ttftMs),
+        prompt: speed(b.promptTps),
+        duration: fmtDur(b.wallMs),
+        input: b.inputTokens.toLocaleString(),
+        output: b.outputTokens.toLocaleString(),
+      };
+    }
     const t = last?.tokens;
-    const tp = livePrompt;
     return {
-      // The three the operator watches: decode rate (the hero), TTFT, prefill rate.
-      gen: speed(busy ? liveGenTps : (t?.tokens_per_second ?? -1)),
-      ttft: busy ? (liveTtftMs >= 0 ? dur(liveTtftMs) : decoding && tp ? dur(Math.round(tp.ms)) : NONE) : t ? dur(t.time_to_first_ms) : NONE,
-      prompt: speed(busy ? (tp && tp.tps > 0 ? tp.tps : (activeBackend?.prompt_tokens_seconds ?? -1)) : (t?.prompt_per_second ?? -1)),
-      duration: busy ? (elapsedMs > 0 ? fmtDur(elapsedMs) : "-") : last ? fmtDur(last.duration_ms) : "-",
-      input: busy
-        ? tp
-          ? tp.tokens.toLocaleString()
-          : activeBackend?.prompt_tokens
-            ? activeBackend.prompt_tokens.toLocaleString()
-            : "-"
-        : (t?.input_tokens ?? 0).toLocaleString(),
-      output: (busy ? liveOut : (t?.output_tokens ?? 0)).toLocaleString(),
+      gen: speed(t?.tokens_per_second ?? -1),
+      ttft: t ? dur(t.time_to_first_ms) : NONE,
+      prompt: speed(t?.prompt_per_second ?? -1),
+      duration: last ? fmtDur(last.duration_ms) : "-",
+      input: (t?.input_tokens ?? 0).toLocaleString(),
+      output: (t?.output_tokens ?? 0).toLocaleString(),
     };
   });
-
-  // What the fire is doing. Prefill ends at the first token (streamed) or at the
-  // first decode timing line (not streamed).
-  const decoding = $derived(($liveTokens?.output_tokens ?? 0) > 0 || timing?.phase === "decode");
-  const fireMode = $derived<FireMode>(loading ? "loading" : !busy ? "idle" : decoding ? "generating" : "prefill");
-  const fireProgress = $derived(loading ? (loadPct >= 0 ? loadPct / 100 : -1) : promptProgress);
 
   // Most recent completed request for any active model (highest id = newest).
   const last = $derived.by<ActivityLogEntry | null>(() => {
@@ -357,9 +484,10 @@
   }
 
   // Header status + animated ellipsis (0–3 dots, 450ms/step) for active states.
-  // "Inferencing" only until the first timing line or token says which phase.
+  // "Inferencing" only until a token, a progress frame or a timing line says
+  // which phase. Across lanes, any decoding wins: it is the phase that ends.
   const statusText = $derived(
-    loading ? "Loading" : !busy ? "Idle" : decoding ? "Generating" : timing?.phase === "prefill" ? "Processing prompt" : "Inferencing",
+    loading ? "Loading" : !busy ? "Idle" : anyGenerating ? "Generating" : prefillKnown ? "Processing prompt" : "Inferencing",
   );
   const dots = $derived(".".repeat(Math.floor(phase / 2) % 4));
 
@@ -393,25 +521,49 @@
       {statusText}{#if busy || loading}<span class="inline-block w-3 text-left text-primary">{dots}</span>{/if}
     </span>
     <!-- Right corner: a determinate percentage while there is one (model load,
-         then prompt processing), otherwise how long ago the last request ended.
-         Decode has no determinate signal, so it shows neither. -->
+         then a lone request's prompt processing), the slot occupancy while
+         several lanes run, otherwise how long ago the last request or burst
+         ended. Decode has no determinate signal, so it shows neither. -->
     {#if loading}
       <span class="ml-auto font-mono text-micro tabular-nums text-primary" use:tip={"Model load, estimated from past load times"}>{loadPct >= 0 ? `${loadPct.toFixed(0)}%` : "loading…"}</span>
     {:else if busy && promptProgress >= 0}
       <span class="ml-auto font-mono text-micro tabular-nums text-primary" use:tip={"Prompt processing"}>prompt {Math.round(promptProgress * 100)}%</span>
+    {:else if busy && laneN > 1}
+      <span class="ml-auto font-mono text-micro tabular-nums text-primary" use:tip={"Slots serving a request"}>{busyLanes}/{laneN} slots</span>
+    {:else if showBurst && lastBurst}
+      <span class="ml-auto text-micro font-medium uppercase tracking-wide text-txtsecondary">Last burst · {lastBurst.requests} requests · {formatRelativeTime(lastBurst.at, now)}</span>
     {:else if !busy && last}
       <span class="ml-auto text-micro font-medium uppercase tracking-wide text-txtsecondary">Last request · {formatRelativeTime(last.timestamp, now)}</span>
     {/if}
   </div>
 
-  <!-- The fire (lib/fireField.ts): takes whatever height the band has left, so
-       the numbers below stay put and the animation absorbs the slack. -->
-  <FireField mode={fireMode} progress={fireProgress} tps={liveGenTps} tokens={liveOut} class="flex-1 min-h-10 my-1" />
-
+  <!-- Aggregates across every slot: the sum of the lanes' rates while busy,
+       the last burst's (or lone request's) figures while idle. -->
   <div class="grid grid-cols-[1.3fr_1fr_1fr] gap-x-4 shrink-0">
-    {@render hero("Generation", stats.gen, "text-3xl", "Decode speed: live while generating, else the last request")}
-    {@render hero("Time to first token", stats.ttft, "text-xl mt-1.5", "Queue + prompt processing, until the first token streamed")}
-    {@render hero("Prompt", stats.prompt, "text-xl mt-1.5", "Prompt processing (prefill) speed")}
+    {@render hero("Generation", stats.gen, "text-3xl", "Decode speed summed across slots: live while generating, else the last burst")}
+    {@render hero("Time to first token", stats.ttft, "text-xl mt-1.5", "Queue + prompt processing until the first token, averaged over the burst's requests")}
+    {@render hero("Prompt", stats.prompt, "text-xl mt-1.5", "Prompt processing (prefill) speed summed across slots")}
+  </div>
+
+  <!-- One fire per slot (lib/fireField.ts, lib/slotLanes.ts): side by side up
+       to 4, then rows of 4. It takes whatever height the band has left, so the
+       numbers stay put and the animation absorbs the slack; past two rows the
+       grid grows to rows x half the band and scrolls. -->
+  <!-- scroll-fade: the only cue that slots 9+ sit below the fold. -->
+  <div class="relative flex-1 min-h-10 my-1 overflow-y-auto pretty-scroll scroll-fade-y" use:scrollFade>
+    <div
+      class="grid gap-x-2 gap-y-1"
+      style="grid-template-columns: repeat({grid.cols}, minmax(0, 1fr)); grid-template-rows: repeat({grid.rows}, minmax(0, 1fr)); height: {grid.rows <= 2 ? 100 : grid.rows * 50}%"
+    >
+      {#each laneViews as lane, i (i)}
+        <div class="relative min-h-0 min-w-0">
+          <FireField mode={lane.mode} progress={lane.progress} tps={lane.tps} tokens={lane.tokens} class="h-full" />
+          {#if laneViews.length > 1}
+            <span class="pointer-events-none absolute top-0 left-0.5 font-mono text-micro tabular-nums text-txtsecondary">{laneCaption(i, lane)}</span>
+          {/if}
+        </div>
+      {/each}
+    </div>
   </div>
 
   <!-- Live backend KV-cache fill (from llama-server /slots): how full the
@@ -424,7 +576,9 @@
         <span class="ml-auto font-mono tabular-nums text-txtmain">
           {fmtK(activeBackend.kv_cache_tokens)}<span class="text-txtsecondary"> / {fmtK(activeBackend.n_ctx)} tok · {Math.round(kvPct)}%</span>
         </span>
-        {#if activeBackend.requests_deferred > 0}<span class="font-mono tabular-nums text-warning">· {activeBackend.requests_deferred} queued</span>{/if}
+        <!-- llama-server's deferred count is scraped between requests only, so
+             while busy the lanes' own overflow is the live figure. -->
+        {#if (busy ? queued : activeBackend.requests_deferred) > 0}<span class="font-mono tabular-nums text-warning">· {busy ? queued : activeBackend.requests_deferred} queued</span>{/if}
       </div>
       <div class="mt-1.5 h-1.5 rounded-full bg-secondary overflow-hidden">
         <div class="h-full rounded-full transition-[width] duration-500 {kvPct >= 90 ? 'bg-warning' : 'bg-primary'}" style="width: {kvPct}%"></div>
