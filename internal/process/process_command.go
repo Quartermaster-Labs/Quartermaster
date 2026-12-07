@@ -630,7 +630,15 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		defer func() {
 			if rec := recover(); rec != nil {
 				if rec == http.ErrAbortHandler {
-					p.proxyLogger.Infof("<%s> recovered from upstream disconnection during streaming", p.id)
+					// The proxy aborts the same way when either end hangs up. A
+					// cancelled request context means the CLIENT left (a stopped
+					// agent turn, a closed tab); otherwise the backend dropped
+					// the stream. Logged apart, because only the second is ours.
+					if r.Context().Err() != nil {
+						p.proxyLogger.Infof("<%s> client disconnected during streaming", p.id)
+					} else {
+						p.proxyLogger.Infof("<%s> recovered from upstream disconnection during streaming", p.id)
+					}
 				} else {
 					p.proxyLogger.Warnf("<%s> recovered from panic: %v", p.id, rec)
 				}
