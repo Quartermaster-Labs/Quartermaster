@@ -297,3 +297,18 @@ func abs(n int) int {
 	}
 	return n
 }
+
+func TestParseStrataLoadLog_KvResident(t *testing.T) {
+	for _, c := range []struct {
+		argv string
+		want int
+	}{
+		{"--max-context 262144 --kv int8 --kv-resident 32768", 32768},
+		{"--max-context 262144 --kv int8", 0},
+	} {
+		l, ok := ParseStrataLoadLog(strataLogFor(c.argv, false, 9000))
+		if !ok || l.KvResident != c.want {
+			t.Errorf("%q: kvResident %d (ok %v), want %d", c.argv, l.KvResident, ok, c.want)
+		}
+	}
+}

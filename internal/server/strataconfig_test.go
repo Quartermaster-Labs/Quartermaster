@@ -665,3 +665,26 @@ func TestDeriveStrataConfig_PleIo(t *testing.T) {
 		}
 	}
 }
+
+// The KV streaming knob: a window sets --kv-resident (replacing the run
+// config's), -1 strips it, 0 leaves the run config's own.
+func TestDeriveStrataConfig_KvResident(t *testing.T) {
+	raw := []byte(`{"model_name":"m","exe":"component:c","args":["--kv","int8","--kv-resident","20480"]}`)
+	for _, c := range []struct {
+		n    int
+		want string
+		ok   bool
+	}{{32768, "32768", true}, {-1, "", false}, {0, "20480", true}} {
+		out, err := deriveStrataConfig(raw, config.StrataConfig{Source: "x", KvResident: c.n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := engineArgs(t, decodeDerived(t, out))
+		if v, ok := flagValue(args, "--kv-resident"); ok != c.ok || v != c.want {
+			t.Errorf("kvResident %d: --kv-resident = %q (%v), want %q (%v): %v", c.n, v, ok, c.want, c.ok, args)
+		}
+		if v, _ := flagValue(args, "--kv"); v != "int8" {
+			t.Errorf("kvResident %d: --kv lost: %v", c.n, args)
+		}
+	}
+}

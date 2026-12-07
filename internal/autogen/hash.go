@@ -424,9 +424,10 @@ const hashCacheSuffix = ".modelhash"
 // file, usually in an ngram/ folder) is no longer listed as a model and gets
 // `--ple <table>` (ngram.go), with the ngramFile / ngramIo knobs; a paired table
 // keeps mmap on so llama's lazy mode streams it from disk.
+// v153: a Strata override's strataKvResident emits strata.kvResident (KV
+// streaming), and a streamed model's estRamGB carries its pinned K/V.
 // v154: ngramIo "ram" charges the whole table to estRamGB (llama and Strata), and
-// on a Strata model it sets --ple-io ram / direct (strata.pleIo). v153 is taken
-// by the KV-streaming branch.
+// on a Strata model it sets --ple-io ram / direct (strata.pleIo).
 const genVersion = "v154"
 
 // hashedInput reports whether a file under a models root can change what

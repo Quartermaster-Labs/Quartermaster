@@ -345,6 +345,11 @@ type StrataConfig struct {
 	// residency policy). Empty leaves the run config's own value, and with it
 	// that policy.
 	PleIo string `yaml:"pleIo"`
+	// KvResident is --kv-resident (KV streaming): N > 0 keeps N cells of each
+	// attention layer in VRAM and the whole K/V in pinned RAM, so the freed
+	// VRAM goes to the expert cache. -1 strips the run config's own flag (the
+	// whole K/V in VRAM). 0 leaves the run config alone.
+	KvResident int `yaml:"kvResident"`
 }
 
 // Empty reports whether this model carries no Strata block.

@@ -727,8 +727,13 @@ type Override struct {
 	StrataPrefill string `yaml:"strataPrefill,omitempty"`
 	// StrataRamKeepGiB => --ram-keep-gib. 0 => the run config's own, else 8.
 	StrataRamKeepGiB float64 `yaml:"strataRamKeepGiB,omitempty"`
-	Spec             string  `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
-	ReasoningFmt     string  `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
+	// StrataKvResident => --kv-resident N (KV streaming: N cells of each
+	// attention layer stay in VRAM, the whole K/V in pinned RAM). 0 => the run
+	// config's own, -1 => off (the whole K/V in VRAM), else N >=
+	// StrataKvResidentMin.
+	StrataKvResident int    `yaml:"strataKvResident,omitempty"`
+	Spec             string `yaml:"spec"`         // "draft-mtp" | "draft-dflash" | "" (=> ngram-mod); chainable with "+"
+	ReasoningFmt     string `yaml:"reasoningFmt"` // "auto" | "off" | "" (=> auto)
 	// ReasoningBudget caps thinking tokens (--reasoning-budget N). 0 => omit (no
 	// cap). Inherited by ctx-tier variants; named variants are standalone.
 	ReasoningBudget int    `yaml:"reasoningBudget"`
@@ -1296,6 +1301,7 @@ type VariantSpec struct {
 	StrataSpec       int     `yaml:"strataSpec,omitempty"`
 	StrataPrefill    string  `yaml:"strataPrefill,omitempty"`
 	StrataRamKeepGiB float64 `yaml:"strataRamKeepGiB,omitempty"`
+	StrataKvResident int     `yaml:"strataKvResident,omitempty"`
 }
 
 // applyDefaults fills zero-valued settings with the PowerShell defaults.

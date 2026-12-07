@@ -290,7 +290,7 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			}
 		}
 	}
-	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 || sc.PleIo != "" {
+	if sc.ReserveMiB > 0 || sc.MaxContext > 0 || sc.RamKeepGiB > 0 || sc.Prefill != "" || sc.MTP != "" || sc.Kv != "" || sc.Spec > 0 || sc.PleIo != "" || sc.KvResident != 0 {
 		var args []string
 		if rawArgs, ok := doc["args"]; ok {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -336,6 +336,14 @@ func deriveStrataConfig(raw []byte, sc config.StrataConfig) ([]byte, error) {
 			args = setEngineFlag(args, "--ple-io", "ram")
 		case "disk":
 			args = setEngineFlag(args, "--ple-io", "direct")
+		}
+		// KV streaming. Off strips the run config's own window, so the whole K/V
+		// goes back to VRAM.
+		switch {
+		case sc.KvResident > 0:
+			args = setEngineFlag(args, "--kv-resident", strconv.Itoa(sc.KvResident))
+		case sc.KvResident < 0:
+			args = dropEngineFlag(args, "--kv-resident")
 		}
 		if err := set("args", args); err != nil {
 			return nil, err

@@ -78,6 +78,10 @@ type StrataLoad struct {
 	// load's slot sessions sit between the budget and the cache, so it is kept
 	// out of the fit (strataFitLoads).
 	Batch int `json:"batch,omitempty"`
+	// KvResident is the engine's --kv-resident, 0 when it had none. A load that
+	// streamed its K/V (a context past the window) is kept out of the fit too:
+	// its KV term is a different line from the one the fit solves.
+	KvResident int `json:"kvResident,omitempty"`
 	// FreeAtSpawnMiB is QM's free-VRAM reading when it spawned the engine, 0
 	// when it had none (then the load fits only the scratch and the slot size).
 	FreeAtSpawnMiB float64 `json:"freeAtSpawnMiB,omitempty"`
@@ -146,6 +150,7 @@ func ParseStrataLoadLog(text string) (StrataLoad, bool) {
 			l.Batch = n
 		}
 	}
+	l.KvResident, _ = strconv.Atoi(strataLineFlag(argv, "--kv-resident"))
 	// The exe sits in a folder named for its version; the session line, when it
 	// has come, says so outright.
 	if exe, _, _ := strings.Cut(argv, " --"); exe != "" {
@@ -224,7 +229,12 @@ func StrataLoadsFor(generatePath string, m StrataModel) []StrataLoad {
 
 // strataLoadBlock is the block a load launched with, as StrataEstimate takes it.
 func strataLoadBlock(l StrataLoad) config.StrataConfig {
-	sc := config.StrataConfig{MaxContext: l.Ctx, Kv: l.Kv, Parallel: l.Batch}
+	sc := config.StrataConfig{MaxContext: l.Ctx, Kv: l.Kv, Parallel: l.Batch, KvResident: l.KvResident}
+	if sc.KvResident <= 0 {
+		// Recorded with the whole K/V in VRAM: say so, so a run config that
+		// streams does not reprice the load.
+		sc.KvResident = -1
+	}
 	if l.Prefill > 0 {
 		sc.Prefill = strconv.Itoa(l.Prefill)
 	}
@@ -266,7 +276,8 @@ func strataLoadBudgetGB(l StrataLoad) float64 {
 // replaces the older in the store rather than weighting the fit twice.
 func strataSameShape(a, b StrataLoad) bool {
 	return a.Engine == b.Engine && a.SizeBytes == b.SizeBytes && a.Ctx == b.Ctx &&
-		a.Kv == b.Kv && a.MTP == b.MTP && a.Prefill == b.Prefill && a.Batch == b.Batch
+		a.Kv == b.Kv && a.MTP == b.MTP && a.Prefill == b.Prefill && a.Batch == b.Batch &&
+		a.KvResident == b.KvResident
 }
 
 // RecordStrataLoad files a load for m (whose Loads are ignored: the store is
@@ -324,7 +335,8 @@ func strataFitLoads(m StrataModel) []StrataLoad {
 	}
 	var out []StrataLoad
 	for _, l := range m.Loads {
-		if l.Engine != newest.Engine || l.Slots <= 0 || l.CacheMiB <= 0 || l.Ctx <= 0 || l.Batch > 1 {
+		if l.Engine != newest.Engine || l.Slots <= 0 || l.CacheMiB <= 0 || l.Ctx <= 0 || l.Batch > 1 ||
+			(l.KvResident > 0 && l.Ctx > l.KvResident) {
 			continue
 		}
 		if m.SizeBytes > 0 && l.SizeBytes > 0 && l.SizeBytes != m.SizeBytes {
