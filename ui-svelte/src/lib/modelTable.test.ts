@@ -334,6 +334,17 @@ describe("sortRows", () => {
     expect(sortRows(rows, "none", "asc", { favorites: new Set(["beta"]) }).map((r) => r.key)).toEqual(["beta", "zeta", "alpha"]);
   });
 
+  it("sorts a multi-quant row on its default quant, so it holds still under a pill click", () => {
+    // qwen4's quants straddle the 27B by size. The row ranks on its largest
+    // quant (pickQuant), whatever pill is showing.
+    const multi = buildRows([
+      mk("qwen4-35b-a3b-IQ3_XXS", { sizeGB: 13 }),
+      mk("qwen4-35b-a3b-IQ4_XS", { sizeGB: 18 }),
+      mk("qwen3.8-27b-IQ4_XS", { sizeGB: 15 }),
+    ]);
+    expect(sortRows(multi, "size", "desc").map((r) => r.label)).toEqual(["qwen4-35b-a3b", "qwen3.8-27b"]);
+  });
+
   it("does not mutate the input", () => {
     const before = rows.map((r) => r.key);
     sortRows(rows, "size", "desc");
