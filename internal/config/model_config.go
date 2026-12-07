@@ -350,6 +350,11 @@ type StrataConfig struct {
 	// VRAM goes to the expert cache. -1 strips the run config's own flag (the
 	// whole K/V in VRAM). 0 leaves the run config alone.
 	KvResident int `yaml:"kvResident"`
+	// ConversationCacheMiB is --conversation-cache-mib: the RAM the engine may
+	// hold parked conversations in. Never read from YAML: the spawn computes it
+	// from the free RAM it measures (strataConvCacheMiB), the way ReserveMiB is
+	// re-read from the free VRAM. 0 leaves the engine's own sizing alone.
+	ConversationCacheMiB int `yaml:"-"`
 }
 
 // Empty reports whether this model carries no Strata block.
