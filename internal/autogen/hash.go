@@ -430,7 +430,9 @@ const hashCacheSuffix = ".modelhash"
 // on a Strata model it sets --ple-io ram / direct (strata.pleIo).
 // v155: a Strata block's Auto prefill is auto:20480 when the launch's KV holds
 // more than 128K cells (window x slots), auto:32768 below (strataPrefillFor).
-const genVersion = "v155"
+// v156: Qwen4 (arch "qwen4*") gets its card's thinking-mode sampler defaults
+// as the arch baseline: --temp 1 --top-k 20 --top-p 0.95 --min-p 0.
+const genVersion = "v156"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

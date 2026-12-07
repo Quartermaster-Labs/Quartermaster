@@ -215,8 +215,8 @@ type overrideDTO struct {
 	DryAllowedLength int     `json:"dryAllowedLength"`
 	// Sampler defaults baked into the launch command (llama-server applies them
 	// only when a request omits the field). null => omit the flag and take
-	// llama's default, except TopK/MinP where an arch baseline may still apply
-	// (autogen.defaultSamplerFor).
+	// llama's default, except where an arch baseline may still apply (TopK/MinP,
+	// and Temp/TopP on Qwen4: autogen.defaultSamplerFor).
 	Temp            *float64 `json:"temp"`
 	TopK            *int     `json:"topK"`
 	TopP            *float64 `json:"topP"`
