@@ -34,3 +34,20 @@ func modelGguf(mc config.ModelConfig) string {
 	}
 	return mc.AudioCpp.Path
 }
+
+// catalogFamily is the catalog's grouping key (apiModel.Family): modelGguf, or a
+// Strata model's run config. A Strata command names no weights (they live in the
+// run config), so modelGguf is "" and every variant of one Strata model became
+// a Models-table row of its own instead of a pill on its base. All of a Strata
+// model's variants run the one run config, so that path is their shared file in
+// exactly the sense the catalog means.
+//
+// Kept apart from modelGguf on purpose: that one answers "which weights file",
+// and the delete route removes what it names, so it must never return a run
+// config. The size column and identity keys keep reading modelGguf too.
+func catalogFamily(mc config.ModelConfig) string {
+	if p := modelGguf(mc); p != "" {
+		return p
+	}
+	return mc.Strata.Source
+}

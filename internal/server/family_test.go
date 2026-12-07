@@ -70,3 +70,27 @@ func TestServer_modelGguf_audioCppBlock(t *testing.T) {
 		t.Fatalf("modelGguf(no model) = %q, want empty", got)
 	}
 }
+
+// A Strata model and its variants share their run config as the catalog family,
+// so the Models table shows the variants as pills on one row. modelGguf must
+// still answer "" for them: the delete route removes what it names.
+func TestServer_catalogFamily_strataRunConfig(t *testing.T) {
+	src := "E:/Strata/install/qwen4.json"
+	base := config.ModelConfig{Cmd: "strata.cmd serve --port 1", Strata: config.StrataConfig{Source: src, MaxContext: 262144}}
+	variant := config.ModelConfig{Cmd: "strata.cmd serve --port 2", Strata: config.StrataConfig{Source: src, MaxContext: 131072}}
+	for _, mc := range []config.ModelConfig{base, variant} {
+		if got := catalogFamily(mc); got != src {
+			t.Fatalf("catalogFamily(strata) = %q, want the run config %q", got, src)
+		}
+		if got := modelGguf(mc); got != "" {
+			t.Fatalf("modelGguf(strata) = %q, want empty (it names a file to delete)", got)
+		}
+	}
+	llama := config.ModelConfig{Cmd: "llama-server -m /models/qwen.gguf"}
+	if got := catalogFamily(llama); got != "/models/qwen.gguf" {
+		t.Fatalf("catalogFamily(llama) = %q, want the -m path", got)
+	}
+	if got := catalogFamily(config.ModelConfig{Cmd: "some-proxy --listen :8080"}); got != "" {
+		t.Fatalf("catalogFamily(no model) = %q, want empty", got)
+	}
+}
