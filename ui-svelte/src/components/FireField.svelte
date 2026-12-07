@@ -2,7 +2,7 @@
   // Canvas host for lib/fireField.ts. Owns sizing, the frame loop and the theme;
   // the simulation itself is pure and lives in the .ts.
   import { onMount } from "svelte";
-  import { FireField, renderFire, paletteRamp, GLOW_REACH, DARK_PALETTE, LIGHT_PALETTE, type FireMode } from "../lib/fireField";
+  import { FireField, renderFire, gridOrigin, paletteRamp, GLOW_REACH, DARK_PALETTE, LIGHT_PALETTE, type FireMode } from "../lib/fireField";
   import { pixelRatio } from "../stores/pixelRatio";
   import { isDarkMode } from "../stores/theme";
   import { cssZoom } from "../lib/uiZoom";
@@ -12,9 +12,14 @@
     progress?: number;
     tps?: number;
     tokens?: number;
+    /** Corner caption, drawn ON the grid: the slot number, then its reading. */
+    slot?: string;
+    reading?: string;
+    /** Draw the reading in the main text colour (the lane is working). */
+    readingLit?: boolean;
     class?: string;
   }
-  let { mode, progress = -1, tps = 0, tokens = 0, class: cls = "" }: Props = $props();
+  let { mode, progress = -1, tps = 0, tokens = 0, slot = "", reading = "", readingLit = false, class: cls = "" }: Props = $props();
 
   const PITCH = 6; // CSS px between dot centres
   const DOT = 1.15; // CSS px, unlit dot radius
@@ -28,6 +33,42 @@
   let w = 0;
   let h = 0;
 
+  // Caption style comes from the canvas's own classes (font-mono text-micro
+  // text-txtsecondary), so theme and type scale stay CSS's business.
+  let capFont = "";
+  let capPx = 11;
+  let capDim = "";
+  let capLit = "";
+  function readCaptionStyle(): void {
+    if (!canvas) return;
+    const cs = getComputedStyle(canvas);
+    capFont = `${cs.fontSize} ${cs.fontFamily}`;
+    capPx = parseFloat(cs.fontSize) || 11;
+    capDim = cs.color;
+    capLit = cs.getPropertyValue("--color-txtmain").trim() || cs.color;
+  }
+
+  // The caption snaps to the dot grid: each piece starts on a dot column, the
+  // text is centred across as many dot rows as its height needs, and the
+  // cells under it (plus a one-gap margin) are not drawn, so no dot shows
+  // through a glyph. Returns the hole for renderFire and paints nothing.
+  function captionLayout(ctx: CanvasRenderingContext2D) {
+    if (!slot) return null;
+    ctx.font = capFont;
+    const { ox, oy } = gridOrigin(field, w, h, PITCH);
+    const x0 = ox - DOT; // left edge of column 0's dots
+    const ws = ctx.measureText(slot).width;
+    const readCol = reading ? Math.ceil((ws + PITCH * 0.8) / PITCH) : 0;
+    const span = reading ? readCol * PITCH + ctx.measureText(reading).width : ws;
+    const rows = Math.max(1, Math.ceil(capPx / PITCH));
+    return {
+      x0,
+      y: oy + ((rows - 1) * PITCH) / 2,
+      readX: x0 + readCol * PITCH,
+      hole: { cols: Math.ceil((span + 3) / PITCH), rows },
+    };
+  }
+
   const palette = $derived($isDarkMode ? DARK_PALETTE : LIGHT_PALETTE);
   const ramp = $derived(paletteRamp(palette));
 
@@ -38,6 +79,7 @@
     if (!canvas) return;
     w = canvas.clientWidth;
     h = canvas.clientHeight;
+    readCaptionStyle();
     const ratio = $pixelRatio * cssZoom(canvas);
     canvas.width = Math.max(1, Math.round(w * ratio));
     canvas.height = Math.max(1, Math.round(h * ratio));
@@ -51,6 +93,11 @@
   $effect(() => {
     void $pixelRatio;
     resize();
+  });
+
+  $effect(() => {
+    void $isDarkMode;
+    readCaptionStyle();
   });
 
   onMount(() => {
@@ -75,7 +122,20 @@
       acc = 0;
       field.step({ mode, progress, tps, tokens }, stepDt, !reduce.matches);
       const ctx = canvas.getContext("2d");
-      if (ctx) renderFire(ctx, field, w, h, { pitch: PITCH, dot: DOT, palette, ramp, idleBand: mode === "idle" && !reduce.matches });
+      if (!ctx) return;
+      const cap = captionLayout(ctx);
+      renderFire(ctx, field, w, h, { pitch: PITCH, dot: DOT, palette, ramp, idleBand: mode === "idle" && !reduce.matches, hole: cap?.hole });
+      if (cap) {
+        ctx.font = capFont;
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        ctx.fillStyle = capDim;
+        ctx.fillText(slot, cap.x0, cap.y);
+        if (reading) {
+          ctx.fillStyle = readingLit ? capLit : capDim;
+          ctx.fillText(reading, cap.readX, cap.y);
+        }
+      }
     };
     raf = requestAnimationFrame(frame);
     return () => {
@@ -85,4 +145,4 @@
   });
 </script>
 
-<canvas bind:this={canvas} class="block w-full {cls}" aria-hidden="true"></canvas>
+<canvas bind:this={canvas} class="block w-full font-mono text-micro text-txtsecondary {cls}" aria-hidden="true"></canvas>

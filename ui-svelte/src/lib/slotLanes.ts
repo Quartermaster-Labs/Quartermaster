@@ -95,12 +95,15 @@ export function laneFromStream(id: number, lt: LiveTokens | undefined): Lane {
   return { id, mode: "prefill", progress, tps: 0, promptTps: prefillTps(lt), tokens: 0 };
 }
 
-/** Short corner caption for a lane: its number plus what it is doing. */
-export function laneCaption(index: number, lane: Lane): string {
-  const n = String(index + 1);
-  if (lane.mode === "generating") return lane.tps > 0 ? `${n} · ${lane.tps.toFixed(0)} t/s` : n;
-  if (lane.mode === "prefill") return lane.progress >= 0 ? `${n} · ${Math.round(lane.progress * 100)}%` : `${n} · prompt`;
-  return n;
+/**
+ * What a lane is doing, for the caption beside its slot number (FireField
+ * draws the two apart, each snapped to a dot column). "" = nothing to say:
+ * idle, or decoding before a rate exists.
+ */
+export function laneReading(lane: Lane): string {
+  if (lane.mode === "generating") return lane.tps > 0 ? `${lane.tps.toFixed(0)} t/s` : "";
+  if (lane.mode === "prefill") return lane.progress >= 0 ? `${Math.round(lane.progress * 100)}%` : "prompt";
+  return "";
 }
 
 export interface BurstSummary {

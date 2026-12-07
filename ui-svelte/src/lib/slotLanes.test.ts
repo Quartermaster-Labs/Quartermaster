@@ -5,7 +5,7 @@ import {
   decodeTps,
   prefillTps,
   laneFromStream,
-  laneCaption,
+  laneReading,
   BurstStats,
   IDLE_LANE,
 } from "./slotLanes";
@@ -104,21 +104,25 @@ describe("laneFromStream", () => {
   });
 });
 
-describe("laneCaption", () => {
-  it("shows the lane number and decode rate while generating", () => {
-    expect(laneCaption(0, { ...IDLE_LANE, id: 1, mode: "generating", tps: 48.4 })).toBe("1 · 48 t/s");
+describe("laneReading", () => {
+  it("shows the decode rate while generating", () => {
+    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 48.4 })).toBe("48 t/s");
+  });
+
+  it("is empty while generating before a rate exists", () => {
+    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 0 })).toBe("");
   });
 
   it("shows prefill percent when progress is known", () => {
-    expect(laneCaption(1, { ...IDLE_LANE, id: 2, mode: "prefill", progress: 0.63 })).toBe("2 · 63%");
+    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: 0.63 })).toBe("63%");
   });
 
   it("shows 'prompt' when prefill progress is unknown", () => {
-    expect(laneCaption(1, { ...IDLE_LANE, id: 2, mode: "prefill", progress: -1 })).toBe("2 · prompt");
+    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: -1 })).toBe("prompt");
   });
 
-  it("shows just the number for an idle lane", () => {
-    expect(laneCaption(2, IDLE_LANE)).toBe("3");
+  it("is empty for an idle lane", () => {
+    expect(laneReading(IDLE_LANE)).toBe("");
   });
 });
 

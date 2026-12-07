@@ -257,6 +257,13 @@ export interface RenderOpts {
   palette: FirePalette;
   ramp: string[];
   idleBand: boolean;
+  /** Top-left block of cells left dark so a caption can sit there; 0x0 = none. */
+  hole?: { cols: number; rows: number };
+}
+
+/** Grid origin: the centre of cell (0, 0), with the grid centred in w x h. */
+export function gridOrigin(f: FireField, w: number, h: number, pitch: number): { ox: number; oy: number } {
+  return { ox: (w - (f.cols - 1) * pitch) / 2, oy: (h - (f.rows - 1) * pitch) / 2 };
 }
 
 /** Draw the field. ctx is expected to be transformed to CSS px already. */
@@ -264,8 +271,10 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   const { cols, rows } = f;
   const { pitch, dot, palette, ramp } = o;
   ctx.clearRect(0, 0, w, h);
-  const ox = (w - (cols - 1) * pitch) / 2;
-  const oy = (h - (rows - 1) * pitch) / 2;
+  const { ox, oy } = gridOrigin(f, w, h, pitch);
+  const hc = o.hole?.cols ?? 0;
+  const hr = o.hole?.rows ?? 0;
+  const inHole = (c: number, r: number) => c < hc && r < hr;
   const [br, bg, bb, ba] = palette.base;
   // Standby band: the old idle scanner, now a soft light drifting over the grid.
   const bandX = ((Math.sin(f.t * 0.55) + 1) / 2) * (cols - 1);
@@ -273,6 +282,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   // Pass 1: unlit grid + lit cores.
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
+      if (inHole(c, r)) continue;
       const heat = f.at(c, r);
       const x = ox + c * pitch;
       const y = oy + r * pitch;
@@ -303,7 +313,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const heat = f.at(c, r);
-      if (heat < 0.5) continue;
+      if (heat < 0.5 || inHole(c, r)) continue;
       const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
       ctx.fillStyle = ramp[lv];
       ctx.globalAlpha = palette.glowAlpha * (heat - 0.4);
@@ -319,7 +329,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
     for (let t = 0; t < 3; t++) {
       const c = Math.round(s.x - (s.vx / Math.abs(s.vy || 1)) * t);
       const r = Math.round(s.y + t);
-      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      if (c < 0 || c >= cols || r < 0 || r >= rows || inHole(c, r)) continue;
       const heat = Math.min(1, 0.55 + 0.45 * k) * (1 - t * 0.35);
       const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
       ctx.fillStyle = ramp[lv];
@@ -336,7 +346,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   for (const s of f.sparks) {
     const c = Math.round(s.x);
     const r = Math.round(s.y);
-    if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+    if (c < 0 || c >= cols || r < 0 || r >= rows || inHole(c, r)) continue;
     ctx.fillStyle = ramp[LEVELS - 1];
     ctx.globalAlpha = Math.min(1, 0.4 + s.life / s.max);
     ctx.beginPath();

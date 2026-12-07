@@ -52,7 +52,10 @@ the backlog.
 **One fire per slot.** A model running `--parallel N` gets N lanes, each its own `FireField`
 (own canvas, own frame loop), laid out by `lib/slotLanes.ts` `gridShape`: side by side up to 4,
 then rows of 4. Two rows share the band; past that the grid grows to `rows x 50%` and scrolls.
-A faint corner caption (`laneCaption`, "2 · 48 t/s", "3 · 63%") shows only with more than one lane.
+With more than one lane, each fire carries a corner caption: the slot number, then `laneReading`
+("48 t/s", "63%", "prompt"). `FireField` draws it ON the canvas, not as an HTML overlay: each
+piece starts on a dot column, the text is centred over as many dot rows as its height needs,
+and `renderFire` skips the cells under it (`hole`), so no dot or spark shows through a glyph.
 The aggregate readouts sit ABOVE the fires.
 
 - **A lane is a request, not a llama-server slot.** `/slots` posts a task onto llama-server's

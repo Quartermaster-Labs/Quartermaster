@@ -17,7 +17,7 @@
   import { persistentStore } from "../stores/persistent";
   import type { Model, ActivityLogEntry } from "../lib/types";
   import { formatRelativeTime } from "../lib/activityFormat";
-  import { assignLanes, BurstStats, gridShape, hasStreamData, IDLE_LANE, laneCaption, laneFromStream, type Lane } from "../lib/slotLanes";
+  import { assignLanes, BurstStats, gridShape, hasStreamData, IDLE_LANE, laneFromStream, laneReading, type Lane } from "../lib/slotLanes";
   import FireField from "./FireField.svelte";
   import { scrollFade } from "../lib/scrollFade";
 
@@ -556,11 +556,18 @@
       style="grid-template-columns: repeat({grid.cols}, minmax(0, 1fr)); grid-template-rows: repeat({grid.rows}, minmax(0, 1fr)); height: {grid.rows <= 2 ? 100 : grid.rows * 50}%"
     >
       {#each laneViews as lane, i (i)}
-        <div class="relative min-h-0 min-w-0">
-          <FireField mode={lane.mode} progress={lane.progress} tps={lane.tps} tokens={lane.tokens} class="h-full" />
-          {#if laneViews.length > 1}
-            <span class="pointer-events-none absolute top-0 left-0.5 font-mono text-micro tabular-nums text-txtsecondary">{laneCaption(i, lane)}</span>
-          {/if}
+        <div class="min-h-0 min-w-0">
+          <!-- The slot caption is drawn on the canvas, snapped to the dot grid. -->
+          <FireField
+            mode={lane.mode}
+            progress={lane.progress}
+            tps={lane.tps}
+            tokens={lane.tokens}
+            slot={laneViews.length > 1 ? String(i + 1) : ""}
+            reading={laneViews.length > 1 ? laneReading(lane) : ""}
+            readingLit={lane.mode === "generating" || lane.mode === "prefill"}
+            class="h-full"
+          />
         </div>
       {/each}
     </div>
