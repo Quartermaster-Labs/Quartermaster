@@ -28,8 +28,15 @@ export const proxyLogs = writable<string>("");
 export const upstreamLogs = writable<string>("");
 export const metrics = writable<ActivityLogEntry[]>([]);
 export const inFlightRequests = writable<number>(0);
-// Live generation progress for the in-flight streaming request (null when idle).
-export const liveTokens = writable<LiveTokens | null>(null);
+// Live progress of every request in flight, keyed by request_id. An entry is
+// added by the request's start event and removed by its done event; the
+// dashboard draws one fire lane per entry.
+export const liveRequests = writable<Record<number, LiveTokens>>({});
+// Safety net for a lost done event: once nothing has been in flight for a
+// moment, drop whatever is left. Delayed rather than immediate because the
+// in-flight count and the live events travel on separate subscriptions, so a
+// stale "0" can land just after the NEXT request's start event.
+let liveSweep: ReturnType<typeof setTimeout> | null = null;
 // Per-running-backend live state scraped from llama-server /metrics + /props,
 // keyed by model id (KV-cache fill, slot/queue saturation, throughput totals).
 export const backendMetrics = writable<Record<string, BackendMetrics>>({});
@@ -85,7 +92,7 @@ export function enableAPIEvents(enabled: boolean): void {
     apiEventSource = null;
     metrics.set([]);
     inFlightRequests.set(0);
-    liveTokens.set(null);
+    liveRequests.set({});
     backendMetrics.set({});
     return;
   }
@@ -105,7 +112,7 @@ export function enableAPIEvents(enabled: boolean): void {
       upstreamLogs.set("");
       metrics.set([]);
       inFlightRequests.set(0);
-      liveTokens.set(null);
+      liveRequests.set({});
       backendMetrics.set({});
       models.set([]);
       prevModelStatus = [];
@@ -137,7 +144,7 @@ export function enableAPIEvents(enabled: boolean): void {
               (m) => m.state === "starting" && !prevStarting.has(m.id),
             );
             if (nowStarting.length > 0) {
-              liveTokens.set(null);
+              liveRequests.set({});
               backendMetrics.set({});
               // Tally EVERY real load edge (button, playground, or API-triggered
               // swap) so the quick-load ranking reflects actual usage, not only
@@ -171,12 +178,33 @@ export function enableAPIEvents(enabled: boolean): void {
             const stats = JSON.parse(message.data) as InFlightStats;
             const total = stats.total ?? 0;
             inFlightRequests.set(total);
-            // No requests in flight => clear any stale live-token readout.
-            if (total <= 0) liveTokens.set(null);
+            if (liveSweep) clearTimeout(liveSweep);
+            liveSweep = null;
+            if (total <= 0) {
+              liveSweep = setTimeout(() => {
+                liveSweep = null;
+                if (get(inFlightRequests) <= 0) liveRequests.set({});
+              }, 1500);
+            }
             break;
           }
           case "liveTokens": {
-            liveTokens.set(JSON.parse(message.data) as LiveTokens);
+            const lt = JSON.parse(message.data) as LiveTokens;
+            // A done entry lingers briefly instead of vanishing: it carries the
+            // request's final counts (the throttle can hold the last ~200 ms of
+            // tokens back), which the dashboard's burst totals need. Lanes
+            // filter it out at once.
+            liveRequests.update((prev) => ({ ...prev, [lt.request_id]: lt }));
+            if (lt.done) {
+              setTimeout(() => {
+                liveRequests.update((prev) => {
+                  if (!prev[lt.request_id]?.done) return prev;
+                  const next = { ...prev };
+                  delete next[lt.request_id];
+                  return next;
+                });
+              }, 3000);
+            }
             break;
           }
           case "backendMetrics": {

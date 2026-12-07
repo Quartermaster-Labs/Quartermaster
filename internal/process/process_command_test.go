@@ -414,6 +414,76 @@ func TestProcessCommand_ReverseProxyPanicIsRecovered(t *testing.T) {
 	t.Errorf("expected proxy log to contain %q; got:\n%s", want, logBuf.String())
 }
 
+// TestProcessCommand_ClientCancelLoggedAsClient pins that a client hanging up
+// mid-stream is not logged as an upstream drop. Both make the reverse proxy
+// panic with http.ErrAbortHandler; only the request context tells them apart,
+// and an agent cancelling turns used to fill the log with "upstream
+// disconnection" lines that pointed at a healthy backend.
+func TestProcessCommand_ClientCancelLoggedAsClient(t *testing.T) {
+	skipIfNoSimpleResponder(t)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		// Stream until the proxy gives up on us.
+		for r.Context().Err() == nil {
+			if _, err := w.Write([]byte("data: tick\n\n")); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	logBuf := &syncBuffer{}
+	cmd, _ := simpleResponderCmd(t, "-silent")
+	p, err := New(context.Background(), t.Name(), config.ModelConfig{
+		Cmd:                cmd,
+		Proxy:              upstream.URL,
+		CheckEndpoint:      "/health",
+		HealthCheckTimeout: 10,
+	}, logmon.NewWriter(io.Discard), logmon.NewWriter(logBuf))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { p.Stop(testStopTimeout) })
+	_ = runAsync(t, p)
+
+	front := httptest.NewServer(p)
+	t.Cleanup(front.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, front.URL+"/stream", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	buf := make([]byte, 16)
+	if _, err := resp.Body.Read(buf); err != nil {
+		t.Fatalf("first chunk: %v", err)
+	}
+	cancel()
+	resp.Body.Close()
+
+	const want = "client disconnected during streaming"
+	deadline := time.Now().Add(testReturnTimeout)
+	for time.Now().Before(deadline) {
+		if strings.Contains(logBuf.String(), want) {
+			if strings.Contains(logBuf.String(), "upstream disconnection") {
+				t.Errorf("client cancel also logged as an upstream drop:\n%s", logBuf.String())
+			}
+			return
+		}
+		time.Sleep(testLogPollInterval)
+	}
+	t.Errorf("expected proxy log to contain %q; got:\n%s", want, logBuf.String())
+}
+
 // TestProcessCommand_ProxyStripsBrowserOrigin pins that a browser's Origin and
 // Referer never reach the upstream. llama-server runs with --cors-origins
 // localhost and 403s any other Origin, so forwarding the playground page's

@@ -193,8 +193,13 @@ export interface InFlightStats {
   total: number;
 }
 
+// One request's live state. Every model-dispatched request gets a start event,
+// throttled progress while it streams, and a final event with done set, all
+// under one request_id, so the dashboard can draw a lane per parallel request.
 export interface LiveTokens {
   model: string;
+  request_id: number;
+  done: boolean;
   output_tokens: number;
   elapsed_ms: number;
   // Measured time-to-first-token (ms); -1 until the first token lands.

@@ -202,6 +202,10 @@ const TRAFFIC = [
 export function buildDemo(models, perf, opts = {}) {
   const tps = opts.tps ?? DEFAULT_TPS;
   const pps = opts.pps ?? DEFAULT_PPS;
+  // --demo-slots N: a --parallel N model caught mid-burst, one live request per
+  // lane but the last (so an idle lane shows too), alternating decode and
+  // prefill. 1 = the idle snapshot this always was.
+  const slots = Math.max(1, Math.floor(opts.slots ?? 1));
   const star = pickModel(models, opts.model);
   const now = Date.now();
 
@@ -283,7 +287,7 @@ export function buildDemo(models, perf, opts = {}) {
       served.reduce((a, r) => a + r.tokens.output_tokens / tps, 0).toFixed(2),
     ),
     n_ctx: ctx,
-    total_slots: 1,
+    total_slots: slots,
     prompt_tokens: 0,
     prompt_tokens_seconds: 0,
     predicted_tokens_seconds: 0,
@@ -301,6 +305,7 @@ export function buildDemo(models, perf, opts = {}) {
     wrap("metrics", rows),
     wrap("backendMetrics", [backend]),
     wrap("inflight", { total: 0 }),
+    ...liveBurst(star.id, slots, tps),
   ];
 
   return {
@@ -359,6 +364,26 @@ function doctorPerf(perf, star) {
     ? { ...perf.gpu_pooled, used_mb: Math.max(0, perf.gpu_pooled.used_mb + after - before) }
     : perf.gpu_pooled;
   return { ...perf, gpu_stats: gpu, gpu_pooled: pooled };
+}
+
+/** Live-request envelopes for --demo-slots: N-1 requests in flight, mixed phases. */
+function liveBurst(model, slots, tps) {
+  if (slots <= 1) return [];
+  const n = slots - 1;
+  const wrap = (type, data) => ({ type, data: JSON.stringify(data) });
+  const reqs = Array.from({ length: n }, (_, i) => {
+    const base = { model, request_id: 900 + i, done: false, prompt_cache: 0 };
+    if (i % 3 === 1) {
+      // Reading its prompt: 63% through 9k tokens.
+      return { ...base, output_tokens: 0, elapsed_ms: 2400, first_token_ms: -1, prompt_total: 9000, prompt_processed: 5670, prompt_ms: 2300 };
+    }
+    // Decoding; parallel slots share the GPU, so each runs below the solo rate.
+    const rate = (tps / Math.min(n, 4)) * (1 - 0.06 * i);
+    const out = 120 + 37 * i;
+    const ttft = 380 + 90 * i;
+    return { ...base, output_tokens: out, elapsed_ms: Math.round(ttft + ((out - 1) / rate) * 1000), first_token_ms: ttft, prompt_total: 1800 + 400 * i, prompt_processed: 1800 + 400 * i, prompt_ms: ttft - 40 };
+  });
+  return [wrap("inflight", { total: n }), ...reqs.map((r) => wrap("liveTokens", r))];
 }
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");

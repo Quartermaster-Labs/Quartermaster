@@ -66,11 +66,26 @@ export class FireField {
     cols = Math.max(1, Math.floor(cols));
     rows = Math.max(1, Math.floor(rows));
     if (cols === this.cols && rows === this.rows) return;
+    // Carry the fire over instead of starting cold: the canvas resizes mid-burst
+    // (the band growing for a second row, a lane joining), and a reset there
+    // read as the fire stuttering out. Bottom-aligned, since it burns upward.
+    const heat = new Float32Array(cols * (rows + 1));
+    const source = new Float32Array(cols);
+    const keepC = Math.min(cols, this.cols);
+    const keepR = Math.min(rows, this.rows) + 1; // + the source row
+    for (let i = 1; i <= keepR; i++) {
+      const from = (this.rows + 1 - i) * this.cols;
+      const to = (rows + 1 - i) * cols;
+      heat.set(this.heat.subarray(from, from + keepC), to);
+    }
+    source.set(this.source.subarray(0, keepC));
+    const dy = rows - this.rows;
+    for (const s of this.sparks) s.y += dy;
+    this.sparks = this.sparks.filter((s) => s.x < cols && s.y >= 0);
     this.cols = cols;
     this.rows = rows;
-    this.heat = new Float32Array(cols * (rows + 1));
-    this.source = new Float32Array(cols);
-    this.sparks = [];
+    this.heat = heat;
+    this.source = source;
   }
 
   /** Fraction of the columns that act as a source, and how hot, for a mode. */
@@ -189,6 +204,9 @@ export interface FirePalette {
   /** Composite for the glow halo: additive on dark, plain on light. */
   glow: GlobalCompositeOperation;
   glowAlpha: number;
+  /** Working lane's slot digit: the fire's own orange. Light needs its own,
+   *  since the light theme's accent is brown and reads as idle grey. */
+  accent: string;
 }
 
 export const DARK_PALETTE: FirePalette = {
@@ -204,6 +222,7 @@ export const DARK_PALETTE: FirePalette = {
   base: [180, 180, 190, 0.1],
   glow: "lighter",
   glowAlpha: 0.22,
+  accent: "rgb(255, 106, 43)",
 };
 
 // On the beige light theme a white-hot core would vanish into the page, so heat
@@ -219,6 +238,7 @@ export const LIGHT_PALETTE: FirePalette = {
   base: [40, 30, 20, 0.1],
   glow: "source-over",
   glowAlpha: 0.1,
+  accent: "rgb(214, 80, 22)",
 };
 
 const LEVELS = 48;
@@ -257,60 +277,98 @@ export interface RenderOpts {
   palette: FirePalette;
   ramp: string[];
   idleBand: boolean;
+  /** Top-left-anchored blocks of cells left dark so a caption can sit there
+   *  (the slot digit's block and the shorter one under its reading). */
+  holes?: readonly { cols: number; rows: number }[];
 }
 
-/** Draw the field. ctx is expected to be transformed to CSS px already. */
+/** Grid origin: the centre of cell (0, 0), with the grid centred in w x h. */
+export function gridOrigin(f: FireField, w: number, h: number, pitch: number): { ox: number; oy: number } {
+  return { ox: (w - (f.cols - 1) * pitch) / 2, oy: (h - (f.rows - 1) * pitch) / 2 };
+}
+
+// Unlit-dot alpha steps for the idle band (its brightening is quantized so the
+// grid draws as a few fills, not one per dot).
+const BAND_LEVELS = 8;
+
+/**
+ * Draw the field. ctx is expected to be transformed to CSS px already.
+ *
+ * Dots are batched: every dot of one colour and alpha goes into one path and
+ * is filled once. A fill per dot was ~8k fill calls and as many fresh colour
+ * strings a step on a wide band, which ran frames long and made the GC stall
+ * the fire. Heat is quantized to the ramp's LEVELS for the batching, which the
+ * ramp already did for colour.
+ */
 export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: number, h: number, o: RenderOpts): void {
   const { cols, rows } = f;
   const { pitch, dot, palette, ramp } = o;
   ctx.clearRect(0, 0, w, h);
-  const ox = (w - (cols - 1) * pitch) / 2;
-  const oy = (h - (rows - 1) * pitch) / 2;
+  const { ox, oy } = gridOrigin(f, w, h, pitch);
+  const holes = o.holes ?? [];
+  const inHole = (c: number, r: number) => {
+    for (const hb of holes) if (c < hb.cols && r < hb.rows) return true;
+    return false;
+  };
   const [br, bg, bb, ba] = palette.base;
   // Standby band: the old idle scanner, now a soft light drifting over the grid.
   const bandX = ((Math.sin(f.t * 0.55) + 1) / 2) * (cols - 1);
 
-  // Pass 1: unlit grid + lit cores.
+  const unlit: (Path2D | undefined)[] = [];
+  const cores: (Path2D | undefined)[] = [];
+  const halos: (Path2D | undefined)[] = [];
+  const dotAt = (bucket: (Path2D | undefined)[], i: number, x: number, y: number, rad: number) => {
+    const p = (bucket[i] ??= new Path2D());
+    p.moveTo(x + rad, y);
+    p.arc(x, y, rad, 0, Math.PI * 2);
+  };
+  const lvHeat = (lv: number) => (lv + 0.5) / (LEVELS - 1);
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
+      if (inHole(c, r)) continue;
       const heat = f.at(c, r);
       const x = ox + c * pitch;
       const y = oy + r * pitch;
       if (heat < 0.05) {
-        let a = ba;
+        let band = 0;
         if (o.idleBand) {
           const d = (c - bandX) / (cols * 0.06);
-          a += ba * 2.2 * Math.exp(-d * d);
+          band = Math.min(BAND_LEVELS - 1, Math.round(Math.exp(-d * d) * (BAND_LEVELS - 1)));
         }
-        ctx.fillStyle = `rgba(${br},${bg},${bb},${a})`;
-        ctx.beginPath();
-        ctx.arc(x, y, dot, 0, Math.PI * 2);
-        ctx.fill();
+        dotAt(unlit, band, x, y, dot);
         continue;
       }
       const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
-      ctx.fillStyle = ramp[lv];
-      ctx.globalAlpha = Math.min(1, 0.35 + heat * 1.1);
-      ctx.beginPath();
-      ctx.arc(x, y, dot * (1 + heat * 0.6), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      dotAt(cores, lv, x, y, dot * (1 + lvHeat(lv) * 0.6));
+      if (heat >= 0.5) dotAt(halos, lv, x, y, pitch * GLOW_REACH);
     }
   }
 
+  // Pass 1: unlit grid + lit cores.
+  for (let i = 0; i < BAND_LEVELS; i++) {
+    const p = unlit[i];
+    if (!p) continue;
+    ctx.fillStyle = `rgba(${br},${bg},${bb},${ba + (ba * 2.2 * i) / (BAND_LEVELS - 1)})`;
+    ctx.fill(p);
+  }
+  for (let lv = 0; lv < LEVELS; lv++) {
+    const p = cores[lv];
+    if (!p) continue;
+    ctx.fillStyle = ramp[lv];
+    ctx.globalAlpha = Math.min(1, 0.35 + lvHeat(lv) * 1.1);
+    ctx.fill(p);
+  }
+  ctx.globalAlpha = 1;
+
   // Pass 2: glow halos on the hot cells, composited as light.
   ctx.globalCompositeOperation = palette.glow;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const heat = f.at(c, r);
-      if (heat < 0.5) continue;
-      const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
-      ctx.fillStyle = ramp[lv];
-      ctx.globalAlpha = palette.glowAlpha * (heat - 0.4);
-      ctx.beginPath();
-      ctx.arc(ox + c * pitch, oy + r * pitch, pitch * GLOW_REACH, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  for (let lv = 0; lv < LEVELS; lv++) {
+    const p = halos[lv];
+    if (!p) continue;
+    ctx.fillStyle = ramp[lv];
+    ctx.globalAlpha = palette.glowAlpha * (lvHeat(lv) - 0.4);
+    ctx.fill(p);
   }
 
   // Sparks: snapped to the grid so they read as LEDs, with a two-cell trail.
@@ -319,7 +377,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
     for (let t = 0; t < 3; t++) {
       const c = Math.round(s.x - (s.vx / Math.abs(s.vy || 1)) * t);
       const r = Math.round(s.y + t);
-      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      if (c < 0 || c >= cols || r < 0 || r >= rows || inHole(c, r)) continue;
       const heat = Math.min(1, 0.55 + 0.45 * k) * (1 - t * 0.35);
       const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
       ctx.fillStyle = ramp[lv];
@@ -336,7 +394,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   for (const s of f.sparks) {
     const c = Math.round(s.x);
     const r = Math.round(s.y);
-    if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+    if (c < 0 || c >= cols || r < 0 || r >= rows || inHole(c, r)) continue;
     ctx.fillStyle = ramp[LEVELS - 1];
     ctx.globalAlpha = Math.min(1, 0.4 + s.life / s.max);
     ctx.beginPath();
@@ -344,4 +402,34 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+// 3x5 dot-matrix digits for the slot number, drawn in the grid's own cells.
+// 3x5 is the smallest that keeps every digit apart: 3x4 has no room for a
+// top, middle and bottom bar with gaps, so 0/8 and 5/6/9 collide.
+const DIGITS: Record<string, string[]> = {
+  "0": ["###", "#.#", "#.#", "#.#", "###"],
+  "1": [".#.", "##.", ".#.", ".#.", "###"],
+  "2": ["###", "..#", "###", "#..", "###"],
+  "3": ["###", "..#", ".##", "..#", "###"],
+  "4": ["#.#", "#.#", "###", "..#", "..#"],
+  "5": ["###", "#..", "###", "..#", "###"],
+  "6": ["###", "#..", "###", "#.#", "###"],
+  "7": ["###", "..#", ".#.", ".#.", ".#."],
+  "8": ["###", "#.#", "###", "#.#", "###"],
+  "9": ["###", "#.#", "###", "..#", "###"],
+};
+export const GLYPH_ROWS = 5;
+
+/** Lit cells of a number in DIGITS, one blank column between digits; cols = its width. */
+export function glyphCells(text: string): { cells: [number, number][]; cols: number } {
+  const cells: [number, number][] = [];
+  let x = 0;
+  for (const ch of text) {
+    const g = DIGITS[ch];
+    if (!g) continue;
+    g.forEach((row, r) => [...row].forEach((px, c) => px === "#" && cells.push([x + c, r])));
+    x += 4;
+  }
+  return { cells, cols: Math.max(0, x - 1) };
 }

@@ -81,7 +81,7 @@ Backend communication is centralized in `src/stores/api.ts`, with shared types i
 - **Live updates use SSE.** `enableAPIEvents()` opens an `EventSource` on `/api/events` with
   auto-reconnect (exponential backoff). The envelope `type` is dispatched to writable stores:
   `modelStatus` → `models`, `logData` → `proxyLogs`/`upstreamLogs`, `metrics` → `metrics`,
-  `inflight` → `inFlightRequests`, `liveTokens` → `liveTokens`, `backendMetrics` → KV-fill /
+  `inflight` → `inFlightRequests`, `liveTokens` → `liveRequests` (one entry per in-flight request, by `request_id`), `backendMetrics` → KV-fill /
   throughput gauges. `connectionState` drives the title-bar status dot.
 - **Polling** covers what SSE doesn't: `startPerfPolling()` (`stores/perf.ts`) calls
   `fetchPerformance()` against `/api/performance` (`stores/vram.ts` derives `vramBreakdown` —

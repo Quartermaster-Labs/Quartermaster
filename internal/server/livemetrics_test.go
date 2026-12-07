@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"runtime"
 	"testing"
 	"time"
@@ -140,5 +141,66 @@ func TestApplyReturnProgress(t *testing.T) {
 	}
 	if isLlamaServerCmd(`strata-server --config x`) {
 		t.Error("isLlamaServerCmd(strata-server) = true, want false")
+	}
+}
+
+// TestLiveLane_StartAndDone: every request gets a start event and exactly one
+// Done event under the same RequestID, streamed or not, and a streamed reply's
+// Done carries the final token count even when the throttle held the last ones
+// back. The dashboard's per-slot lanes open and close on these.
+func TestLiveLane_StartAndDone(t *testing.T) {
+	events := make(chan shared.LiveTokensEvent, 64)
+	off := event.On(func(e shared.LiveTokensEvent) {
+		if e.Model == "lane" {
+			events <- e
+		}
+	})
+	defer off()
+
+	run := func(stream bool) []shared.LiveTokensEvent {
+		rec := newBodyCopier(httptest.NewRecorder())
+		rec.liveModel = "lane"
+		rec.liveID = nextLiveRequestID()
+		emitLiveStart(rec.liveModel, rec.liveID)
+		if stream {
+			rec.Header().Set("Content-Type", "text/event-stream")
+			for range 3 {
+				rec.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n"))
+			}
+		} else {
+			rec.Header().Set("Content-Type", "application/json")
+			rec.Write([]byte(`{"choices":[]}`))
+		}
+		rec.finishLive()
+		var got []shared.LiveTokensEvent
+		for {
+			select {
+			case e := <-events:
+				if e.RequestID != rec.liveID {
+					t.Fatalf("event for request %d, want %d: %+v", e.RequestID, rec.liveID, e)
+				}
+				got = append(got, e)
+				if e.Done {
+					return got
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("stream=%v: no Done event; got %+v", stream, got)
+			}
+		}
+	}
+
+	for _, stream := range []bool{false, true} {
+		got := run(stream)
+		if got[0].Done || got[0].OutputTokens != 0 || got[0].FirstTokenMs != -1 {
+			t.Errorf("stream=%v: first event is not a start: %+v", stream, got[0])
+		}
+		last := got[len(got)-1]
+		want := 0
+		if stream {
+			want = 3
+		}
+		if last.OutputTokens != want {
+			t.Errorf("stream=%v: Done carries %d tokens, want %d", stream, last.OutputTokens, want)
+		}
 	}
 }

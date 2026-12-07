@@ -60,6 +60,13 @@ func CreateMetricsMiddleware(mm *metricsMonitor, cfg config.Config) chain.Middle
 
 			recorder := newBodyCopier(w)
 			recorder.liveModel = data.ModelID
+			// One dashboard lane per request: announced now, freed on the way
+			// out. Deferred because httputil.ReverseProxy panics with
+			// http.ErrAbortHandler when the client goes away mid-stream, and a
+			// lane that never closes would burn on the dashboard forever.
+			recorder.liveID = nextLiveRequestID()
+			emitLiveStart(data.ModelID, recorder.liveID)
+			defer recorder.finishLive()
 			next.ServeHTTP(recorder, r)
 			mm.record(data.ModelID, r, recorder, cf, reqBody, reqHeaders)
 		})

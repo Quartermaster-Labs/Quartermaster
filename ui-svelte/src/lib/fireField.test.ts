@@ -81,6 +81,24 @@ describe("FireField", () => {
     expect(f.sparks.length).toBe(0);
   });
 
+  it("keeps a burning fire across a resize, bottom-aligned", () => {
+    // A layout change (a lane appearing, the window resizing) used to reset
+    // the field, so the fire blinked out and regrew: one of the "laggy" looks.
+    const f = new FireField(mulberry32(7));
+    f.resize(60, 12);
+    run(f, input({ mode: "generating", tps: 60 }), 120);
+    const before = Array.from({ length: 40 }, (_, c) => f.at(c, f.rows - 1));
+    f.resize(40, 16);
+    expect(f.cols).toBe(40);
+    expect(f.rows).toBe(16);
+    expect(Array.from({ length: 40 }, (_, c) => f.at(c, f.rows - 1))).toEqual(before);
+    for (const h of f.heat) expect(Number.isFinite(h)).toBe(true);
+    for (const s of f.sparks) {
+      expect(s.x).toBeLessThan(40);
+      expect(s.y).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it("caps live sparks", () => {
     const f = new FireField(mulberry32(6));
     f.resize(60, 12);
