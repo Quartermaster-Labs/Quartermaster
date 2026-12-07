@@ -138,8 +138,8 @@ export const SECTIONS = {
     icon: "box",
     title: "It works the machine out for you",
     sub:
-      "One endpoint in front of every model you own: llama-server, stable-diffusion.cpp, speech, " +
-      "transcription, rerank, embeddings, upscaling. The sizing is decided for you instead of by " +
+      "One endpoint in front of every model you own: llama-server, Strata, stable-diffusion.cpp, " +
+      "speech, transcription, rerank, embeddings, upscaling. The sizing is decided for you instead of by " +
       "you, and the chat app sits on top of all of it.",
   },
   more: {
@@ -394,6 +394,10 @@ export const SHOWCASE = [
         "to the last one that worked, without reinstalling anything.",
       "Locally compiled binaries coexist with managed ones, and an install never quietly steals the " +
         "default from a backend you set up yourself.",
+      "Strata is built in for mixture-of-experts models bigger than your card: it streams experts from " +
+        "RAM, and a 24 GB GPU runs Qwen4-35B-A3B at a 256K context. Its own scheduler is switched off, " +
+        "so it swaps with everything else, and every setting is shown as VRAM moved between the expert " +
+        "cache and the context.",
     ],
     shots: [
       {
