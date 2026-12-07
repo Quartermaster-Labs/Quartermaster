@@ -212,9 +212,12 @@
   <div class="shrink-0 h-72 min-h-[14rem]" transition:slide={{ duration: 250 }}>
     <!-- No card: this is a BAND on a full-bleed page, so it spans the width and
          is closed off by the next band's hairline rather than by its own border.
-         Two halves, because staging params and live feedback are the same "what
-         is running right now" surface - a divider between them, not a gap. -->
-    <div class="bg-surface h-full grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-card-border-inner">
+         Two parts, because staging params and live feedback are the same "what
+         is running right now" surface - a divider between them, not a gap.
+         40/60: the feedback side holds one fire per parallel slot, up to four
+         across, and the card's fields fit two rows in 40% from xl up.
+         minmax(0, …) so a long unbroken string cannot push the split. -->
+    <div class="bg-surface h-full grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] divide-y lg:divide-y-0 lg:divide-x divide-card-border-inner">
       <!-- Active model settings -->
       <div class="h-full min-h-0 flex flex-col">
         {#if ordered.length > 1}
