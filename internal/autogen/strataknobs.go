@@ -23,8 +23,24 @@ var StrataKvTypes = []string{"fp16", "int8", "fp8", "k8v4", "q4_0"}
 // StrataMtpOff is the Override.StrataMtp value that launches without the head.
 const StrataMtpOff = "off"
 
-// StrataDefaultPrefill is the --prefill QM sets when the run config carries one.
-const StrataDefaultPrefill = strataPrefill
+// StrataDefaultPrefill is the --prefill QM sets when the run config carries one,
+// and StrataLongPrefill the one it sets instead when the launch's KV holds more
+// than StrataLongPrefillCells cells (window x slots; strataPrefillFor).
+const (
+	StrataDefaultPrefill   = strataPrefill
+	StrataLongPrefill      = strataPrefillLong
+	StrataLongPrefillCells = strataPrefillLongCells
+)
+
+// strataPrefillFor is the --prefill Auto launches with for a window of ctx
+// tokens and the given slot count (0 or 1 = one). Every slot reserves a full
+// window of KV, so the cells, not the window, are what the cache loses.
+func strataPrefillFor(ctx, slots int) string {
+	if ctx*max(slots, 1) > strataPrefillLongCells {
+		return strataPrefillLong
+	}
+	return strataPrefill
+}
 
 // StrataDefaultRamKeepGiB is the --ram-keep-gib QM asks for when the run config
 // sets none.
@@ -247,7 +263,14 @@ func StrataBlock(m StrataModel, ov *Override) config.StrataConfig {
 	case m.HasPrefill:
 		// Only replaces a --prefill the run config already carries, since only
 		// those engines are known to take it.
-		sc.Prefill = strataPrefill
+		ctx := sc.MaxContext
+		if ctx <= 0 {
+			ctx = m.MaxContext
+		}
+		if ctx <= 0 {
+			ctx = strataDefaultCtx
+		}
+		sc.Prefill = strataPrefillFor(ctx, sc.Parallel)
 	}
 	if m.MTP != "" && ov.StrataMtp != StrataMtpOff {
 		sc.MTP = filepath.ToSlash(m.MTP)

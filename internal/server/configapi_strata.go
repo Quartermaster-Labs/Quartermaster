@@ -63,10 +63,15 @@ func (s *Server) strataModelConfig(realID, cmd string, mc config.ModelConfig, ex
 	// What each knob left on Auto launches with: the block an empty override
 	// produces.
 	auto := autogen.StrataBlock(m, nil)
+	prefillLong, prefillLongCells := "", 0
+	if auto.Prefill != "" {
+		prefillLong, prefillLongCells = autogen.StrataLongPrefill, autogen.StrataLongPrefillCells
+	}
 	resp.Strata = &strataInfoDTO{
 		Family: m.Family, BaseModel: m.BaseModel,
 		HasMtp: m.MTP != "",
 		Kv:     m.Kv, Spec: m.Spec, MaxContext: m.MaxContext, Prefill: auto.Prefill,
+		PrefillLong: prefillLong, PrefillLongCells: prefillLongCells,
 		MtpSpec: mtpSpec, RamKeepGiB: auto.RamKeepGiB,
 		KvResident: m.KvResident, KvResidentDefault: autogen.StrataKvResidentDefault, KvResidentMin: autogen.StrataKvResidentMin,
 		KvTypes:  autogen.StrataKvTypes,

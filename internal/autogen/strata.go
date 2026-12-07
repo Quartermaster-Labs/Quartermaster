@@ -54,6 +54,15 @@ const (
 	// (fp16 KV) at 32768, and 65536 added nothing. Only replaces a --prefill the
 	// run config already carries, since only those engines are known to take it.
 	strataPrefill = "auto:32768"
+	// strataPrefillLong is the chunk for a launch whose KV holds more than
+	// strataPrefillLongCells cells (window x slots). A chunk borrows its buffers
+	// from the expert cache while a prompt is read, and a long window has already
+	// spent much of that cache on its KV. Measured on Qwen4 IQ4_XS, int8 KV, a
+	// 24 GB 7900 XTX (2026-12-07), auto:20480 against auto:32768 read prompts
+	// -8% at a 32K window, -2% at 64K, even at 128K, and +16% (24k prompt) / +6%
+	// (48k) at 256K.
+	strataPrefillLong      = "auto:20480"
+	strataPrefillLongCells = 131072
 	// strataMTPDir is the folder Strata's converter leaves the MTP draft head in,
 	// under the run config's custom_source; strataMTPMarker is a file it always holds.
 	strataMTPDir    = "mtp-rt"

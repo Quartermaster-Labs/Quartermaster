@@ -672,6 +672,11 @@ export interface StrataInfo {
   spec: number;
   maxContext: number;
   prefill: string;
+  /** What Auto launches with instead once the window times the slots exceeds
+   *  prefillLongCells (a long window leaves the chunk less expert cache to
+   *  borrow). Absent when Auto leaves the run config's --prefill alone. */
+  prefillLong?: string;
+  prefillLongCells?: number;
   /** --spec QM launches with when the MTP head is on. */
   mtpSpec: number;
   ramKeepGiB: number;

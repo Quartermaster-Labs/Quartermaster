@@ -156,7 +156,7 @@ strata:                     # typed block, see config.StrataConfig
   maxContext: <Override.Ctx, when pinned>
   hipOrdinal: <Settings.StrataHipOrdinal, only when set>
   ramKeepGiB: <run config's own --ram-keep-gib, else 8>
-  prefill: "auto:32768"       # only when the run config's args already set --prefill
+  prefill: "auto:32768"       # only when the run config's args already set --prefill; auto:20480 past 128K KV cells
   mtp: <custom_source>/mtp-rt # only when that folder holds dense.bin
   parallel: <Override.Parallel, else the run config's own count; only above 1>
 ```
@@ -214,7 +214,12 @@ without a `strata:` block, or an argv with a hand-written `--config`, passes thr
   (bigger expert cache). The floor 1152 = the engine's 1024 MiB demotion warning plus slack (reserve
   1024 left 997 MiB free at the first request);
 - `--prefill auto:32768` replacing setup's 4096 (Qwen4 pp24k 1917 -> 2883 t/s fp16 KV, 3235 int8;
-  65536 adds nothing);
+  65536 adds nothing), and `auto:20480` once window x slots passes 128K cells (`strataPrefillFor`).
+  A chunk borrows `273 + 0.265 x N` MiB from the expert cache while a prompt is read; at a 256K int8
+  window the cache is ~12 GB and a 32768 chunk took 8.75 GB of it. Measured 2026-12-07 (int8, 24 GB
+  7900 XTX), 20480 vs 32768: -8% at 32K, -2% at 64K, even at 128K, +16% pp24k / +6% pp48k at 256K.
+  The cut is by cells, not by the estimate's leftover cache, because three windows are all that was
+  measured and fp16 KV (twice the bytes per cell) was not swept;
 - with an MTP head: `drafting="mtp"` (setup's default "off" strips `--mtp`), `--mtp <dir>`,
   `--spec 3` (replacing setup's no-head baseline 2) and `--spec-min-p 0.5`. K3/p0.5 was the measured
   best (cap61 tg 105-120, hept 127-139 vs 86 with no head). Speculation is verified: no output change;
