@@ -49,13 +49,13 @@ describe("assignLanes", () => {
 });
 
 describe("gridShape", () => {
-  it("lays lanes out in columns up to four, then rows", () => {
+  it("lays lanes out in columns up to six, then rows", () => {
     expect(gridShape(1)).toEqual({ cols: 1, rows: 1 });
     expect(gridShape(2)).toEqual({ cols: 2, rows: 1 });
-    expect(gridShape(4)).toEqual({ cols: 4, rows: 1 });
-    expect(gridShape(5)).toEqual({ cols: 4, rows: 2 });
-    expect(gridShape(8)).toEqual({ cols: 4, rows: 2 });
-    expect(gridShape(9)).toEqual({ cols: 4, rows: 3 });
+    expect(gridShape(6)).toEqual({ cols: 6, rows: 1 });
+    expect(gridShape(7)).toEqual({ cols: 6, rows: 2 });
+    expect(gridShape(12)).toEqual({ cols: 6, rows: 2 });
+    expect(gridShape(13)).toEqual({ cols: 6, rows: 3 });
     expect(gridShape(0)).toEqual({ cols: 1, rows: 1 });
   });
 });
@@ -106,23 +106,23 @@ describe("laneFromStream", () => {
 
 describe("laneReading", () => {
   it("shows the decode rate while generating", () => {
-    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 48.4 })).toBe("48 t/s");
+    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 48.4 })).toEqual({ value: "48", unit: "t/s" });
   });
 
   it("is empty while generating before a rate exists", () => {
-    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 0 })).toBe("");
+    expect(laneReading({ ...IDLE_LANE, id: 1, mode: "generating", tps: 0 })).toEqual({ value: "", unit: "" });
   });
 
   it("shows prefill percent when progress is known", () => {
-    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: 0.63 })).toBe("63%");
+    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: 0.63 })).toEqual({ value: "63", unit: "%" });
   });
 
   it("shows 'prompt' when prefill progress is unknown", () => {
-    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: -1 })).toBe("prompt");
+    expect(laneReading({ ...IDLE_LANE, id: 2, mode: "prefill", progress: -1 })).toEqual({ value: "prompt", unit: "" });
   });
 
   it("is empty for an idle lane", () => {
-    expect(laneReading(IDLE_LANE)).toBe("");
+    expect(laneReading(IDLE_LANE)).toEqual({ value: "", unit: "" });
   });
 });
 

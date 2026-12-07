@@ -355,3 +355,33 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
   }
   ctx.globalAlpha = 1;
 }
+
+// 3x5 dot-matrix digits for the slot number, drawn in the grid's own cells.
+// 3x5 is the smallest that keeps every digit apart: 3x4 has no room for a
+// top, middle and bottom bar with gaps, so 0/8 and 5/6/9 collide.
+const DIGITS: Record<string, string[]> = {
+  "0": ["###", "#.#", "#.#", "#.#", "###"],
+  "1": [".#.", "##.", ".#.", ".#.", "###"],
+  "2": ["###", "..#", "###", "#..", "###"],
+  "3": ["###", "..#", ".##", "..#", "###"],
+  "4": ["#.#", "#.#", "###", "..#", "..#"],
+  "5": ["###", "#..", "###", "..#", "###"],
+  "6": ["###", "#..", "###", "#.#", "###"],
+  "7": ["###", "..#", ".#.", ".#.", ".#."],
+  "8": ["###", "#.#", "###", "#.#", "###"],
+  "9": ["###", "#.#", "###", "..#", "###"],
+};
+export const GLYPH_ROWS = 5;
+
+/** Lit cells of a number in DIGITS, one blank column between digits; cols = its width. */
+export function glyphCells(text: string): { cells: [number, number][]; cols: number } {
+  const cells: [number, number][] = [];
+  let x = 0;
+  for (const ch of text) {
+    const g = DIGITS[ch];
+    if (!g) continue;
+    g.forEach((row, r) => [...row].forEach((px, c) => px === "#" && cells.push([x + c, r])));
+    x += 4;
+  }
+  return { cells, cols: Math.max(0, x - 1) };
+}

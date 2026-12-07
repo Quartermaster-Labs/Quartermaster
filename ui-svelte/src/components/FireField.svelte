@@ -2,7 +2,7 @@
   // Canvas host for lib/fireField.ts. Owns sizing, the frame loop and the theme;
   // the simulation itself is pure and lives in the .ts.
   import { onMount } from "svelte";
-  import { FireField, renderFire, gridOrigin, paletteRamp, GLOW_REACH, DARK_PALETTE, LIGHT_PALETTE, type FireMode } from "../lib/fireField";
+  import { FireField, renderFire, gridOrigin, glyphCells, GLYPH_ROWS, paletteRamp, GLOW_REACH, DARK_PALETTE, LIGHT_PALETTE, type FireMode } from "../lib/fireField";
   import { pixelRatio } from "../stores/pixelRatio";
   import { isDarkMode } from "../stores/theme";
   import { cssZoom } from "../lib/uiZoom";
@@ -12,17 +12,22 @@
     progress?: number;
     tps?: number;
     tokens?: number;
-    /** Corner caption, drawn ON the grid: the slot number, then its reading. */
+    /** Corner caption, drawn ON the grid: the slot number, then its reading
+     *  as a value and a unit ("48" "t/s"). */
     slot?: string;
-    reading?: string;
-    /** Draw the reading in the main text colour (the lane is working). */
+    value?: string;
+    unit?: string;
+    /** Draw the value in the main text colour (the lane is working). */
     readingLit?: boolean;
     class?: string;
   }
-  let { mode, progress = -1, tps = 0, tokens = 0, slot = "", reading = "", readingLit = false, class: cls = "" }: Props = $props();
+  let { mode, progress = -1, tps = 0, tokens = 0, slot = "", value = "", unit = "", readingLit = false, class: cls = "" }: Props = $props();
 
   const PITCH = 6; // CSS px between dot centres
   const DOT = 1.15; // CSS px, unlit dot radius
+  // Slot-digit dots: most of a cell, so a 3x5 digit reads as strokes, not as
+  // scattered dots (at 1.4x DOT a 2 or a 3 was noise).
+  const GLYPH_DOT = 2.2;
   // Steps per second. The field is a propagation, so its speed IS the step rate:
   // brisk while working, a slow smoulder at idle (and a cheaper one).
   const ACTIVE_HZ = 32;
@@ -48,25 +53,48 @@
     capLit = cs.getPropertyValue("--color-txtmain").trim() || cs.color;
   }
 
-  // The caption snaps to the dot grid: each piece starts on a dot column, the
-  // text is centred across as many dot rows as its height needs, and the
-  // cells under it (plus a one-gap margin) are not drawn, so no dot shows
-  // through a glyph. Returns the hole for renderFire and paints nothing.
+  // The caption snaps to the dot grid and the cells under it (plus a one-gap
+  // margin) are not drawn, so no dot or spark shows through it.
+  //  - The slot number is a 3x5 dot-matrix glyph lit in the grid's own cells,
+  //    in the text colour so it never reads as fire.
+  //  - The reading starts on the dot column after a blank one, bottom-aligned
+  //    to the glyph: a bright value and a small dim unit. The unit goes first
+  //    when the lane is too narrow (two-digit slots at 6 lanes per row).
+  //  - A fire too short for a glyph beside room to burn gets the number as
+  //    text instead, centred over the dot rows its height needs.
+  // Returns the plan; paints nothing (renderFire needs the hole first).
+  const UNIT_SCALE = 0.82;
   function captionLayout(ctx: CanvasRenderingContext2D) {
     if (!slot) return null;
-    ctx.font = capFont;
     const { ox, oy } = gridOrigin(field, w, h, PITCH);
     const x0 = ox - DOT; // left edge of column 0's dots
-    const ws = ctx.measureText(slot).width;
-    const readCol = reading ? Math.ceil((ws + PITCH * 0.8) / PITCH) : 0;
-    const span = reading ? readCol * PITCH + ctx.measureText(reading).width : ws;
-    const rows = Math.max(1, Math.ceil(capPx / PITCH));
+    const useGlyph = field.rows >= GLYPH_ROWS + 5;
+    const glyph = useGlyph ? glyphCells(slot) : null;
+    ctx.font = capFont;
+    const slotCols = glyph ? glyph.cols : Math.ceil(ctx.measureText(slot).width / PITCH);
+    const rows = glyph ? GLYPH_ROWS : Math.max(1, Math.ceil(capPx / PITCH));
+    const readX = x0 + (slotCols + 1) * PITCH;
+    const vw = value ? ctx.measureText(value).width : 0;
+    ctx.font = unitFont();
+    const uw = unit ? ctx.measureText(unit).width : 0;
+    const right = w - DOT; // keep the text inside the canvas
+    const showUnit = !!unit && readX + vw + 2 + uw <= right;
+    const end = value ? readX + vw + (showUnit ? 2 + uw : 0) : x0 + slotCols * PITCH;
     return {
       x0,
-      y: oy + ((rows - 1) * PITCH) / 2,
-      readX: x0 + readCol * PITCH,
-      hole: { cols: Math.ceil((span + 3) / PITCH), rows },
+      ox,
+      oy,
+      glyph,
+      // Text: bottom-aligned to the glyph, or centred over its rows.
+      baseline: glyph ? oy + (GLYPH_ROWS - 1) * PITCH + 1.5 : oy + ((rows - 1) * PITCH) / 2 + capPx * 0.36,
+      readX,
+      unitX: readX + vw + 2,
+      showUnit,
+      hole: { cols: Math.ceil((end - x0 + 3) / PITCH), rows },
     };
+  }
+  function unitFont(): string {
+    return capFont.replace(/^[\d.]+px/, `${(capPx * UNIT_SCALE).toFixed(1)}px`);
   }
 
   const palette = $derived($isDarkMode ? DARK_PALETTE : LIGHT_PALETTE);
@@ -125,15 +153,26 @@
       if (!ctx) return;
       const cap = captionLayout(ctx);
       renderFire(ctx, field, w, h, { pitch: PITCH, dot: DOT, palette, ramp, idleBand: mode === "idle" && !reduce.matches, hole: cap?.hole });
-      if (cap) {
-        ctx.font = capFont;
-        ctx.textBaseline = "middle";
-        ctx.textAlign = "left";
-        ctx.fillStyle = capDim;
-        ctx.fillText(slot, cap.x0, cap.y);
-        if (reading) {
-          ctx.fillStyle = readingLit ? capLit : capDim;
-          ctx.fillText(reading, cap.readX, cap.y);
+      if (!cap) return;
+      ctx.fillStyle = capDim;
+      if (cap.glyph) {
+        for (const [c, r] of cap.glyph.cells) {
+          ctx.beginPath();
+          ctx.arc(cap.ox + c * PITCH, cap.oy + r * PITCH, GLYPH_DOT, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
+      ctx.font = capFont;
+      if (!cap.glyph) ctx.fillText(slot, cap.x0, cap.baseline);
+      if (value) {
+        ctx.fillStyle = readingLit ? capLit : capDim;
+        ctx.fillText(value, cap.readX, cap.baseline);
+        if (cap.showUnit) {
+          ctx.font = unitFont();
+          ctx.fillStyle = capDim;
+          ctx.fillText(unit, cap.unitX, cap.baseline);
         }
       }
     };

@@ -16,8 +16,12 @@
 import type { FireMode } from "./fireField";
 import type { LiveTokens } from "./types";
 
-/** Lanes visible side by side before a new row starts. */
-export const LANES_PER_ROW = 4;
+/**
+ * Lanes visible side by side before a new row starts. Six keeps 1-6 slots on
+ * one row of full-height fires; the band grows for a second row (7-12), so
+ * a fire is about the same height at any slot count.
+ */
+export const LANES_PER_ROW = 6;
 
 /**
  * Sticky lane assignment. A request keeps its lane for its whole life, so a
@@ -95,15 +99,20 @@ export function laneFromStream(id: number, lt: LiveTokens | undefined): Lane {
   return { id, mode: "prefill", progress, tps: 0, promptTps: prefillTps(lt), tokens: 0 };
 }
 
+/** A lane's reading: a value and its unit, drawn apart (bright value, dim unit). */
+export interface LaneReading {
+  value: string;
+  unit: string;
+}
+
 /**
- * What a lane is doing, for the caption beside its slot number (FireField
- * draws the two apart, each snapped to a dot column). "" = nothing to say:
- * idle, or decoding before a rate exists.
+ * What a lane is doing, for the caption beside its slot number. Empty value =
+ * nothing to say: idle, or decoding before a rate exists.
  */
-export function laneReading(lane: Lane): string {
-  if (lane.mode === "generating") return lane.tps > 0 ? `${lane.tps.toFixed(0)} t/s` : "";
-  if (lane.mode === "prefill") return lane.progress >= 0 ? `${Math.round(lane.progress * 100)}%` : "prompt";
-  return "";
+export function laneReading(lane: Lane): LaneReading {
+  if (lane.mode === "generating") return lane.tps > 0 ? { value: lane.tps.toFixed(0), unit: "t/s" } : { value: "", unit: "" };
+  if (lane.mode === "prefill") return lane.progress >= 0 ? { value: String(Math.round(lane.progress * 100)), unit: "%" } : { value: "prompt", unit: "" };
+  return { value: "", unit: "" };
 }
 
 export interface BurstSummary {

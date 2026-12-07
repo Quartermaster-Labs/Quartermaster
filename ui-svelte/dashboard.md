@@ -50,12 +50,19 @@ next interval rather than on one frame, and a token count that goes backwards (n
 the backlog.
 
 **One fire per slot.** A model running `--parallel N` gets N lanes, each its own `FireField`
-(own canvas, own frame loop), laid out by `lib/slotLanes.ts` `gridShape`: side by side up to 4,
-then rows of 4. Two rows share the band; past that the grid grows to `rows x 50%` and scrolls.
-With more than one lane, each fire carries a corner caption: the slot number, then `laneReading`
-("48 t/s", "63%", "prompt"). `FireField` draws it ON the canvas, not as an HTML overlay: each
-piece starts on a dot column, the text is centred over as many dot rows as its height needs,
-and `renderFire` skips the cells under it (`hole`), so no dot or spark shows through a glyph.
+(own canvas, own frame loop), laid out by `lib/slotLanes.ts` `gridShape`: side by side up to 6,
+then rows of 6. Two rows share the band, and the band grows `h-72` -> `h-96` for the second row
+(`InferenceFeedback` binds `fireRows` up to `ActiveModelsPanel`), so a fire is ~14 dot rows tall
+at any slot count from 1 to 12; past two rows the grid grows to `rows x 50%` and scrolls. For
+Strata (no `/props`) the lane count is the peak seen, so the band can grow once mid-burst.
+With more than one lane, each fire carries a corner caption drawn ON the canvas, not as an HTML
+overlay, and `renderFire` skips the cells under it (`hole`), so no dot or spark shows through:
+- the slot number is a 3x5 dot-matrix digit (`glyphCells`) lit in the grid's own cells in the
+  text colour, with big dots (`GLYPH_DOT`) so it reads as strokes. 3x4 is too small: no room
+  for three bars with gaps, so 0/8 and 5/6/9 collide. A fire under ~10 rows gets it as text;
+- the reading (`laneReading`) starts on the dot column after a blank one, bottom-aligned to the
+  digit: a bright value and a small dim unit ("48" "t/s"); the unit drops first when the lane is
+  too narrow (two-digit slots at 1280 px).
 The aggregate readouts sit ABOVE the fires.
 
 - **A lane is a request, not a llama-server slot.** `/slots` posts a task onto llama-server's

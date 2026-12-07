@@ -25,8 +25,10 @@
     // The active (loaded/staged) models shown in the top panel. Used to pick the
     // most recent completed request for an idle readout.
     models: Model[];
+    /** Out: rows of fires, so the band can grow for a second row. */
+    fireRows?: number;
   }
-  let { models }: Props = $props();
+  let { models, fireRows = $bindable(1) }: Props = $props();
 
   // This fork serves one model on the GPU at a time (exclusive groups), so the
   // global in-flight count maps cleanly to "the active model is thinking".
@@ -378,6 +380,9 @@
     return lanes.map((id) => (id == null ? IDLE_LANE : laneFromStream(id, byId.get(id))));
   });
   const grid = $derived(gridShape(laneViews.length));
+  $effect(() => {
+    fireRows = grid.rows;
+  });
   const busyLanes = $derived(laneViews.filter((l) => l.id != null || l.mode !== "idle").length);
 
   // Aggregate live rates: the sum over the lanes, so two slots decoding at 40
@@ -546,9 +551,10 @@
   </div>
 
   <!-- One fire per slot (lib/fireField.ts, lib/slotLanes.ts): side by side up
-       to 4, then rows of 4. It takes whatever height the band has left, so the
-       numbers stay put and the animation absorbs the slack; past two rows the
-       grid grows to rows x half the band and scrolls. -->
+       to 6, then rows of 6. It takes whatever height the band has left, so the
+       numbers stay put and the animation absorbs the slack. The band grows for
+       a second row (fireRows -> ActiveModelsPanel); past two rows the grid
+       grows to rows x half the band and scrolls. -->
   <!-- scroll-fade: the only cue that slots 9+ sit below the fold. -->
   <div class="relative flex-1 min-h-10 my-1 overflow-y-auto pretty-scroll scroll-fade-y" use:scrollFade>
     <div
@@ -564,7 +570,8 @@
             tps={lane.tps}
             tokens={lane.tokens}
             slot={laneViews.length > 1 ? String(i + 1) : ""}
-            reading={laneViews.length > 1 ? laneReading(lane) : ""}
+            value={laneViews.length > 1 ? laneReading(lane).value : ""}
+            unit={laneReading(lane).unit}
             readingLit={lane.mode === "generating" || lane.mode === "prefill"}
             class="h-full"
           />
