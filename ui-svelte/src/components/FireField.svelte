@@ -28,6 +28,7 @@
   // Slot-digit dots: most of a cell, so a 3x5 digit reads as strokes, not as
   // scattered dots (at 1.4x DOT a 2 or a 3 was noise).
   const GLYPH_DOT = 2.2;
+  const PREFILL_ALPHA = 0.5; // slot digit strength while reading the prompt
   // Steps per second. The field is a propagation, so its speed IS the step rate:
   // brisk while working, a slow smoulder at idle (and a cheaper one).
   const ACTIVE_HZ = 32;
@@ -154,7 +155,11 @@
       const cap = captionLayout(ctx);
       renderFire(ctx, field, w, h, { pitch: PITCH, dot: DOT, palette, ramp, idleBand: mode === "idle" && !reduce.matches, hole: cap?.hole });
       if (!cap) return;
-      ctx.fillStyle = capDim;
+      // The slot digit is colour-coded by what the lane is doing: the fire's
+      // orange while decoding, the same at half strength while reading the
+      // prompt, the text grey when idle or loading.
+      ctx.fillStyle = mode === "generating" || mode === "prefill" ? palette.accent : capDim;
+      ctx.globalAlpha = mode === "prefill" ? PREFILL_ALPHA : 1;
       if (cap.glyph) {
         for (const [c, r] of cap.glyph.cells) {
           ctx.beginPath();
@@ -166,6 +171,7 @@
       ctx.textAlign = "left";
       ctx.font = capFont;
       if (!cap.glyph) ctx.fillText(slot, cap.x0, cap.baseline);
+      ctx.globalAlpha = 1;
       if (value) {
         ctx.fillStyle = readingLit ? capLit : capDim;
         ctx.fillText(value, cap.readX, cap.baseline);

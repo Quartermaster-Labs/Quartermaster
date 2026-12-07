@@ -59,7 +59,10 @@ With more than one lane, each fire carries a corner caption drawn ON the canvas,
 overlay, and `renderFire` skips the cells under it (`hole`), so no dot or spark shows through:
 - the slot number is a 3x5 dot-matrix digit (`glyphCells`) lit in the grid's own cells in the
   text colour, with big dots (`GLYPH_DOT`) so it reads as strokes. 3x4 is too small: no room
-  for three bars with gaps, so 0/8 and 5/6/9 collide. A fire under ~10 rows gets it as text;
+  for three bars with gaps, so 0/8 and 5/6/9 collide. A fire under ~10 rows gets it as text.
+  Colour-coded by the lane: the fire palette's `accent` while decoding, the same at half
+  strength in prefill, text grey when idle. `accent`, not `--color-primary`: the light
+  theme's accent is brown and a decoding digit was indistinguishable from an idle grey one;
 - the reading (`laneReading`) starts on the dot column after a blank one, bottom-aligned to the
   digit: a bright value and a small dim unit ("48" "t/s"); the unit drops first when the lane is
   too narrow (two-digit slots at 1280 px).

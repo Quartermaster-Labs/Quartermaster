@@ -189,6 +189,9 @@ export interface FirePalette {
   /** Composite for the glow halo: additive on dark, plain on light. */
   glow: GlobalCompositeOperation;
   glowAlpha: number;
+  /** Working lane's slot digit: the fire's own orange. Light needs its own,
+   *  since the light theme's accent is brown and reads as idle grey. */
+  accent: string;
 }
 
 export const DARK_PALETTE: FirePalette = {
@@ -204,6 +207,7 @@ export const DARK_PALETTE: FirePalette = {
   base: [180, 180, 190, 0.1],
   glow: "lighter",
   glowAlpha: 0.22,
+  accent: "rgb(255, 106, 43)",
 };
 
 // On the beige light theme a white-hot core would vanish into the page, so heat
@@ -219,6 +223,7 @@ export const LIGHT_PALETTE: FirePalette = {
   base: [40, 30, 20, 0.1],
   glow: "source-over",
   glowAlpha: 0.1,
+  accent: "rgb(214, 80, 22)",
 };
 
 const LEVELS = 48;
