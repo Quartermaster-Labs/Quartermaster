@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
@@ -320,9 +321,40 @@ func TestStrataRowNeverTakesTheStar(t *testing.T) {
 
 func pinAvailRAM(t *testing.T, gb float64, ok bool) {
 	t.Helper()
-	old := availRAMGB
+	old, oldSettle := availRAMGB, strataRAMSettle
 	availRAMGB = func() (float64, bool) { return gb, ok }
-	t.Cleanup(func() { availRAMGB = old })
+	strataRAMSettle = 0 // a pinned figure never rises: refuse at once
+	t.Cleanup(func() { availRAMGB, strataRAMSettle = old, oldSettle })
+}
+
+// Stopping a Strata engine returns before its expert arena is released, so a
+// swap to another Strata model (its own variant) read 5.5 GB free that was
+// 16.8 GB seconds later. The check re-reads a short figure instead of failing
+// the load on it, and still refuses when the RAM never comes back.
+func TestStrataRAMCheck_WaitsForEvictedArena(t *testing.T) {
+	oldAvail, oldSettle, oldPoll := availRAMGB, strataRAMSettle, strataRAMPoll
+	t.Cleanup(func() { availRAMGB, strataRAMSettle, strataRAMPoll = oldAvail, oldSettle, oldPoll })
+	strataRAMSettle, strataRAMPoll = 2*time.Second, time.Millisecond
+
+	readings := []float64{5.5, 6.1, 6.7, 7.4, 16.8} // the log of the failed swap, then settled
+	n := 0
+	availRAMGB = func() (float64, bool) {
+		v := readings[min(n, len(readings)-1)]
+		n++
+		return v, true
+	}
+	if err := strataRAMCheck(20.5, 8); err != nil {
+		t.Fatalf("refused while the evicted arena was still coming back: %v", err)
+	}
+	if n != len(readings) {
+		t.Errorf("read free RAM %d times, want %d (stop as soon as it fits)", n, len(readings))
+	}
+
+	strataRAMSettle = 20 * time.Millisecond
+	availRAMGB = func() (float64, bool) { return 5.5, true }
+	if err := strataRAMCheck(20.5, 8); err == nil || !strings.Contains(err.Error(), "only 5.5 GB") {
+		t.Errorf("RAM that never came back: err = %v, want a refusal quoting the last reading", err)
+	}
 }
 
 // A Strata load copies its experts into RAM and cannot shed pages, so a spawn
