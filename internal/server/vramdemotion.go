@@ -35,11 +35,25 @@ import (
 // the 27B read 19032 MB in VRAM and 823 MB shared 3 s after ready, and 19789 /
 // 922 after one 16-token reply. Measured at ready, that unfinished footprint
 // against the full estimate looked like 0.8 GB demoted when nothing was.
+//
+// And not after ANY request: after one that processed a real prompt
+// (demotionMinPromptTokens). How much host memory llama-server pins depends on
+// how much the first request touched. Qwen4-35B-A3B 2 x 168k read 468 MB shared
+// after a 23-token "hi" and 1767 to 1811 MB after pi's 25k-token first turn,
+// same plan, same card, prefill at full speed (2026-12-07). Checked on "hi", the
+// shallow figure was learned as the model's pinned baseline; every later load
+// opened by a real prompt then read ~1.3 GB over it and was flagged as demoted,
+// and each flag held back more VRAM (0.6, then 1.1 GB) from a load that had not
+// spilled.
 
 const (
 	// demotionCheckDelay lets PDH publish the allocations the first generating
 	// request just committed.
 	demotionCheckDelay = 2 * time.Second
+	// demotionMinPromptTokens is the prompt a request must have processed (not
+	// served from cache) before the process is checked. Below it the footprint
+	// is not the one the model runs at: see above.
+	demotionMinPromptTokens = 4096
 	// demotionFloorMB is the smallest demotion worth reporting. Per-process
 	// counters wobble by tens of MB, and the estimate is a model, not a meter.
 	demotionFloorMB = 512
@@ -129,7 +143,7 @@ type demotionTracker struct {
 	plans   map[string]spawnPlan // model -> placement of the last spawn
 	penalty map[string]demotionPenalty
 	live    map[string]int  // model -> demoted MB of the process running now
-	armed   map[string]bool // model -> ready, its first generating request not seen yet
+	armed   map[string]bool // model -> ready, its first deep-enough request not seen yet
 }
 
 func newDemotionTracker() *demotionTracker {
@@ -240,7 +254,7 @@ func (d *demotionTracker) arm(model string) {
 }
 
 // take reports whether model's process is owed its check, and disarms it, so
-// only the first generating request of each process runs one.
+// only the first deep-enough request of each process runs one.
 func (d *demotionTracker) take(model string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -298,11 +312,13 @@ func (d *demotionTracker) liveFixed(model string) bool {
 // that process's first generating request, and clears the figure of every
 // model that stops. It runs for the server's lifetime.
 //
-// Two signals, whichever comes first: a streamed reply's first token
-// (LiveTokensEvent), so a long digest is checked seconds in rather than when it
-// ends, and any completed request (ActivityLogEvent), which covers non-streamed
-// calls. Both come from the metrics path, which every inference route and the
-// playground's loopback calls pass through.
+// The signal is a completed request (ActivityLogEvent) whose prompt was deep
+// enough (deepEnoughForDemotionCheck); a shorter one leaves the check owed. It
+// comes from the metrics path, which every inference route and the
+// playground's loopback calls pass through. It used to fire on a streamed
+// reply's first token as well, so a long digest was checked seconds in, but
+// that event carries no prompt size, and the check reads the footprint the
+// request left behind, which only grows until it ends.
 func (s *Server) watchDemotion(ctx context.Context) {
 	fire := func(model string) {
 		if s.demotion.take(model) {
@@ -319,12 +335,11 @@ func (s *Server) watchDemotion(ctx context.Context) {
 				event.Emit(shared.ModelStatusChangedEvent{Model: e.ProcessName})
 			}
 		}),
-		event.On(func(e shared.LiveTokensEvent) {
-			if e.OutputTokens > 0 {
-				fire(e.Model)
+		event.On(func(e ActivityLogEvent) {
+			if deepEnoughForDemotionCheck(e.Metrics.Tokens) {
+				fire(e.Metrics.Model)
 			}
 		}),
-		event.On(func(e ActivityLogEvent) { fire(e.Metrics.Model) }),
 	}
 	go func() {
 		<-ctx.Done()
@@ -332,6 +347,14 @@ func (s *Server) watchDemotion(ctx context.Context) {
 			u()
 		}
 	}()
+}
+
+// deepEnoughForDemotionCheck reports whether a completed request processed
+// enough prompt to leave the footprint the check and the pinned baseline must
+// see. InputTokens is llama-server's prompt_n: the tokens evaluated, cache hits
+// excluded.
+func deepEnoughForDemotionCheck(t TokenMetrics) bool {
+	return t.InputTokens >= demotionMinPromptTokens
 }
 
 func (s *Server) checkDemotion(ctx context.Context, model string) {

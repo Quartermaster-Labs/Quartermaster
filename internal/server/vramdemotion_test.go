@@ -300,3 +300,22 @@ func TestDemotion_LearnedPinnedBaselineCatchesHiddenSpill(t *testing.T) {
 		t.Fatal("partial load used the whole-GPU baseline")
 	}
 }
+
+// The check waits for a request that processed a real prompt: a warm-up "hi"
+// leaves a shallow footprint (468 MB shared on the IQ3 2-slot, against 1.8 GB
+// after a 25k-token turn), and a turn served from cache touched little more.
+func TestDemotion_OnlyDeepRequestsTrigger(t *testing.T) {
+	for _, c := range []struct {
+		tok  TokenMetrics
+		want bool
+	}{
+		{TokenMetrics{InputTokens: 23, OutputTokens: 40}, false},
+		{TokenMetrics{InputTokens: 900, CachedTokens: 80000, OutputTokens: 300}, false},
+		{TokenMetrics{InputTokens: demotionMinPromptTokens}, true},
+		{TokenMetrics{InputTokens: 25000, OutputTokens: 1}, true},
+	} {
+		if got := deepEnoughForDemotionCheck(c.tok); got != c.want {
+			t.Errorf("%+v: got %v, want %v", c.tok, got, c.want)
+		}
+	}
+}

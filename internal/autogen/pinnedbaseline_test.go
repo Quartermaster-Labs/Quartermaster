@@ -1,6 +1,7 @@
 package autogen
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -87,5 +88,26 @@ func TestPinnedBaseline_NoKeyNoLearning(t *testing.T) {
 	}
 	if PinnedBaselineKey("", "x.gguf") != "" || PinnedBaselineKey("srv", "") != "" {
 		t.Fatal("key from a missing part")
+	}
+}
+
+// A store written before the deep-request rule holds shallow readings (the IQ3
+// 2-slot's 373 to 469 MB after "hi", against 1.8 GB at work). It must read as
+// nothing learned, and the next record must replace it, not merge into it: the
+// minimum would keep the shallow point forever.
+func TestPinnedBaseline_UnversionedStoreDiscarded(t *testing.T) {
+	gen := filepath.Join(t.TempDir(), "generate.yaml")
+	old := `{"m": {"key": "k", "points": [{"formulaGB": 1.71, "sharedMB": 373, "measuredAt": "2026-12-07T14:37:21Z"}]}}`
+	if err := os.WriteFile(PinnedBaselinePath(gen), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := PinnedExcuseMB(gen, "m", "k", 1.71); ok {
+		t.Fatal("pre-rule points still excused")
+	}
+	if _, err := RecordPinnedBaseline(gen, "m", "k", 1.71, 1500); err != nil {
+		t.Fatal(err)
+	}
+	if mb, ok := PinnedExcuseMB(gen, "m", "k", 1.71); !ok || mb != 1500 {
+		t.Fatalf("excuse = %d, %v; want the new 1500 reading alone", mb, ok)
 	}
 }
