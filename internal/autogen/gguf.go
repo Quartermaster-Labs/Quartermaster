@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -219,6 +220,18 @@ type Metadata struct {
 	// alone put the table in a separate file; llama.cpp loads it with --ple, and
 	// it is never a model of its own (see ngram.go).
 	NgramTable bool
+
+	// NgramLayout fingerprints the n-gram hash a model's table is indexed by:
+	// every "<arch>.ple.*" KV plus "<arch>.embedding_length_per_layer_input",
+	// sorted, as text. Two builds with the same layout (and SplitTensors) look
+	// up the same table rows, which is what lets one borrow a family sibling's
+	// table (family.go). "" for a model without an n-gram embedding.
+	NgramLayout string
+
+	// SplitTensors is "split.tensors.count": the tensors of the whole split set,
+	// so a shard 1 whose table ships elsewhere still states that it is owed one.
+	// 0 when absent (not a split build).
+	SplitTensors int64
 
 	// VocabSize is the token vocabulary size, derived from the token_embd.weight
 	// (or output.weight) tensor shape / embedding_length. 0 when unsizable. Used
@@ -584,6 +597,63 @@ func (r *ggufReader) readScalar(t uint32) (i int64, f float64, s string, err err
 	return 0, 0, "", fmt.Errorf("scalar requested but type=%d (array or unknown)", t)
 }
 
+// kvText renders a scalar or a flat array value as text, for fingerprints that
+// compare KVs without caring what each one means. A nested array is skipped and
+// stands in as its element count.
+func (r *ggufReader) kvText(t uint32) (string, error) {
+	scalar := func(t uint32) (string, error) {
+		i, f, s, err := r.readScalar(t)
+		switch {
+		case err != nil:
+			return "", err
+		case t == ggufString:
+			return strconv.Quote(s), nil
+		case t == ggufF32 || t == ggufF64:
+			return strconv.FormatFloat(f, 'g', -1, 64), nil
+		}
+		return strconv.FormatInt(i, 10), nil
+	}
+	if t != ggufArray {
+		return scalar(t)
+	}
+	elemType, err := r.u32()
+	if err != nil {
+		return "", err
+	}
+	count, err := r.u64()
+	if err != nil {
+		return "", err
+	}
+	if elemType == ggufArray {
+		for i := uint64(0); i < count; i++ {
+			if err := r.skipValue(ggufArray); err != nil {
+				return "", err
+			}
+		}
+		return fmt.Sprintf("[nested x%d]", count), nil
+	}
+	parts := make([]string, 0, min(count, 1<<16))
+	for i := uint64(0); i < count; i++ {
+		v, err := scalar(elemType)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, v)
+	}
+	return "[" + strings.Join(parts, ",") + "]", nil
+}
+
+// ngramLayout joins the n-gram KVs into Metadata.NgramLayout: sorted, so the
+// order a converter wrote them in does not matter. "" when there are none.
+func ngramLayout(kvs []string) string {
+	if len(kvs) == 0 {
+		return ""
+	}
+	sorted := append([]string(nil), kvs...)
+	sort.Strings(sorted)
+	return strings.Join(sorted, ";")
+}
+
 // skipValue advances past a value of type t without decoding it. Arrays of
 // fixed-width elements seek past the whole block in one move.
 func (r *ggufReader) skipValue(t uint32) error {
@@ -830,7 +900,8 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 	var fullAttnInterval, ssmInnerSize, ssmConvKernel, ssmStateSize *int64
 	var nextnLayers, poolingType *int64
 	var decisionType string
-	var splitNo int64
+	var splitNo, splitTensors int64
+	var pleKVs []string
 	var nonCausal, classifierHead bool
 	var visImageSize, visPatchSize, visEmbd, visFFN, visBlocks, visHeads, visMerge, visProj *int64
 
@@ -919,6 +990,13 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 			}
 			splitNo = v
 			matched = true
+		} else if key == "split.tensors.count" && isIntType(t) {
+			v, _, _, err := r.readScalar(t)
+			if err != nil {
+				return Metadata{}, err
+			}
+			splitTensors = v
+			matched = true
 		} else if dst, ok := idKVs[key]; ok && t == ggufString {
 			_, _, s, err := r.readScalar(t)
 			if err != nil {
@@ -933,6 +1011,13 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 			readStr := func() (string, error) { _, _, v, err := r.readScalar(t); return v, err }
 
 			switch {
+			case strings.HasPrefix(key, pfx+"ple.") || key == pfx+"embedding_length_per_layer_input":
+				v, err := r.kvText(t)
+				if err != nil {
+					return Metadata{}, err
+				}
+				pleKVs = append(pleKVs, strings.TrimPrefix(key, pfx)+"="+v)
+				matched = true
 			case key == pfx+"block_count" && isIntType(t):
 				v, err := readInt()
 				if err != nil {
@@ -1325,6 +1410,8 @@ func ReadGgufMetadataFrom(rs io.ReadSeeker, path string, sizeBytes int64) (Metad
 		TokenEmbdGB:         round(float64(scan.embdBytes)/gib, 3),
 		HostWeightsGB:       round(float64(scan.hostBytes)/gib, 3),
 		NgramTable:          arch == "" && splitNo >= 1 && tensorCount == 1 && scan.hostBytes > 0,
+		NgramLayout:         ngramLayout(pleKVs),
+		SplitTensors:        splitTensors,
 		Architecture:        arch,
 		GeneralType:         genType,
 		BlockCount:          deref(blockCount),

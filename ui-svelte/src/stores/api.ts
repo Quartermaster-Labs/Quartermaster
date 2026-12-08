@@ -663,6 +663,7 @@ export interface ModelConfig {
   ngramRelevant?: boolean;
   ngramPath?: string; // the table --ple points at (paired or pinned), "" when none
   ngramSizeGB?: number; // its size on disk
+  ngramInherited?: boolean; // the table was borrowed from a family sibling, not found beside the model
   isImage: boolean; // diffusion model => image config form
   isVideo?: boolean; // ...and specifically a video DiT: same form, but the video-only knobs apply
   isAudio: boolean; // TTS or ASR model => audio config form

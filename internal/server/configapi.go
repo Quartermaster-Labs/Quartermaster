@@ -371,7 +371,7 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 		// The projector the "-vision" twin loads, and whether it came from this
 		// model's folder. Same roots, so the index behind it is already warm.
 		resp.MmprojPath, _, resp.MmprojInherited = autogen.MmprojSidecarFor(roots, gguf)
-		resp.NgramRelevant, resp.NgramPath, resp.NgramSizeGB = autogen.NgramInfoFor(gguf, meta)
+		resp.NgramRelevant, resp.NgramPath, resp.NgramSizeGB, resp.NgramInherited = autogen.NgramInfoFor(roots, gguf, meta)
 	}
 	// Fleet-wide default variants (e.g. game) + the backend registry so the editor
 	// can surface + edit them.

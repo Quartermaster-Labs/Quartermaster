@@ -435,7 +435,10 @@ const hashCacheSuffix = ".modelhash"
 // v157: a chatTemplateFile whose file is missing is dropped from the launch (the
 // baked template runs) instead of emitted for llama-server to exit on; whether
 // each referenced template exists is part of the inputs hash.
-const genVersion = "v157"
+// v158: a Qwen4 shard 1 with no n-gram table of its own borrows the one a family
+// sibling loads (inheritNgramTables: name tier + header + NgramLayout gate), so
+// it gets --ple instead of a launch that exits on the missing shard 2.
+const genVersion = "v158"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -26,7 +26,7 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
 |---|---|
 | `gguf.go` | GGUF header parser (`ReadGgufMetadata`): metadata KV section + tensor section → `Metadata`, plus `scanChatTemplate`. Package doc lives here. |
 | `discover.go` | Walks the models root(s) for `.gguf`, derives model IDs/quants/publishers, collapses split shards, skips mmproj projectors and diffusion encoders/VAEs. `DiscoverGgufModels` (single root) + `DiscoverGgufModelsMulti` (main root + per-UI-category `categoryRoots`). |
-| `family.go` | Sidecar inheritance across a model's family: `ModelBaseKey`/`FamilyKey` (Go twins of `baseKey`/`familyOf` in `ui-svelte/src/lib/modelTable.ts`), the header compatibility gate, `inheritSidecars` (fills blank `DraftPath`/`MmprojPath` from a compatible sibling) and `DraftSidecarFor` (the roots-aware `DraftSidecarForDir`). |
+| `family.go` | Sidecar inheritance across a model's family: `ModelBaseKey`/`FamilyKey` (Go twins of `baseKey`/`familyOf` in `ui-svelte/src/lib/modelTable.ts`), the header compatibility gate, `inheritSidecars` (fills blank `DraftPath`/`MmprojPath`, and `NgramPath` via `inheritNgramTables`, from a compatible sibling) and `DraftSidecarFor` (the roots-aware `DraftSidecarForDir`). |
 | `identity.go` | `IdentityOf`/`identityFrom` — the gguf's OWN identity (header `general.basename`/`size_label`/`finetune`) folded into the Models table's two grouping keys, with junk (commit hashes, "source") filtered out. Empty keys = this file identifies nothing; the caller falls back to `ModelBaseKey`/`FamilyKey`. |
 | `quantlabel.go` | `quantLabelFrom` — how a file is ACTUALLY quantized, from the byte-weighted tensor-type histogram (`"Q4_K"`, `"IQ4_XS mix"`), plus `ggmlTypeName` and the `tensorScan` struct the tensor walk returns. |
 | `metacache.go` | In-memory metadata cache keyed by file size+mtime (`ReadGgufMetadataCached`). |
@@ -492,6 +492,17 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   never `--no-mmap`. Known gap: `HostWeightsGB` is 0 when shard 2 is absent, so the RAM
   estimate does not count a paired table, and does not reflect `ngramIo: ram` either (estimate
   math left alone). genVersion v152.
+  **Family fallback (v158, `inheritNgramTables` in `family.go`):** when the folder and `ngram/`
+  hold no table, the shard 1 borrows the table a family sibling loads: another build's paired
+  table, or a complete set's own last shard (unsloth's `-00002-of-00002` is the same one-tensor
+  file). Gates: the drafter's name tier and `sidecarCompatible`, plus `Metadata.NgramLayout`
+  (every `<arch>.ple.*` KV and `embedding_length_per_layer_input`, sorted) and
+  `Metadata.SplitTensors` equal, and the donor file's own header must be `NgramTable`. Order:
+  tier, then BF16 > Q8_0 > other, then path. Why: SC117's abliterated IQ3_XXS ships file 1 only and
+  its README says to use ISTA-DASLab's table; before this it 500'd until hand-given an
+  `ngramFile`. A layout match proves the rows index the same way, not that the weights are the
+  base's: a tune that retrained the table ships its own (dir-local wins) or gets `ngramFile`.
+  `NgramInfoFor(roots, ...)` reports `inherited` so the editor can say where it came from.
 - **`settings.encoders` is now a PIN, not the source.** Diffusion component paths are
   discovered structurally (`encoderpool.go`, see `classes.md`), and `fillEncoderSet` fills only
   the roles left blank, so a declared path always wins and no existing config changes behaviour.

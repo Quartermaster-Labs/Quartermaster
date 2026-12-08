@@ -1,9 +1,11 @@
 package autogen
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -167,10 +169,6 @@ func inheritSidecarsWith(rows []GgufRow, readMeta func(string) (Metadata, error)
 			mmprojDonors = append(mmprojDonors, i)
 		}
 	}
-	if len(draftDonors) == 0 && len(mmprojDonors) == 0 {
-		return
-	}
-
 	// Headers were already parsed by the walk (clip detection), so these are
 	// cache hits; the local map only avoids re-deriving the cache key per pair.
 	metaOf := map[int]*Metadata{}
@@ -239,20 +237,138 @@ func inheritSidecarsWith(rows []GgufRow, readMeta func(string) (Metadata, error)
 		if rows[i].skipsGgufPipeline() {
 			continue
 		}
-		if rows[i].DraftPath == "" {
+		if rows[i].DraftPath == "" && len(draftDonors) > 0 {
 			if d := choose(i, draftDonors); d >= 0 {
 				rows[i].DraftPath = rows[d].DraftPath
 				rows[i].DraftKind = rows[d].DraftKind
 				rows[i].DraftSizeGB = rows[d].DraftSizeGB
 			}
 		}
-		if rows[i].MmprojPath == "" {
+		if rows[i].MmprojPath == "" && len(mmprojDonors) > 0 {
 			if d := choose(i, mmprojDonors); d >= 0 {
 				rows[i].MmprojPath = rows[d].MmprojPath
 				rows[i].MmprojSizeGB = rows[d].MmprojSizeGB
 			}
 		}
 	}
+	inheritNgramTables(rows, meta, readMeta)
+}
+
+// inheritNgramTables gives a Qwen4 shard 1 that ships without its n-gram table
+// (nothing beside it, nothing in its ngram/ folder) the table a family sibling
+// loads: another publisher's standalone table, or a complete build's own shard
+// 2, which is the same one-tensor file under a split name. The SC117 abliterated
+// IQ3_XXS is the case in point: file 1 only, and a README that says "use
+// ISTA-DASLab's table".
+//
+// Same two gates as a drafter (name tier + sidecarCompatible), plus the one that
+// is specific to a table: the n-gram layout KVs (hash heads, their vocab sizes,
+// multipliers, per-layer width) and split.tensors.count must be equal, which is
+// what makes the borrowed rows the ones this model hashes to. A finetune that
+// retrained the table would have shipped its own; one that ships none is, by
+// its publisher's word, meant to run on the base's. Closest tier wins, then the
+// lossless table (BF16, Q8_0, other), then the lowest path.
+func inheritNgramTables(rows []GgufRow, meta func(int) *Metadata, readMeta func(string) (Metadata, error)) {
+	var want []int
+	for i := range rows {
+		if !rows[i].skipsGgufPipeline() && rows[i].NgramPath == "" && shard2Missing(rows[i].FullPath) {
+			want = append(want, i)
+		}
+	}
+	if len(want) == 0 {
+		return
+	}
+	type donor struct {
+		row   int
+		table ngramSidecar
+	}
+	var donors []donor
+	for i := range rows {
+		if rows[i].skipsGgufPipeline() {
+			continue
+		}
+		t := ngramSidecar{path: rows[i].NgramPath, sizeGB: rows[i].NgramSizeGB}
+		if t.path == "" {
+			t = ownNgramShard(rows[i].FullPath)
+		}
+		if t.path == "" {
+			continue
+		}
+		// The table's own header must say it is one (a shard 2 of a model whose
+		// table sits elsewhere is not), and for the same tensor count.
+		tm, err := readMeta(t.path)
+		if err != nil || !tm.NgramTable {
+			continue
+		}
+		if dm := meta(i); dm == nil || (tm.SplitTensors > 0 && tm.SplitTensors != dm.SplitTensors) {
+			continue
+		}
+		donors = append(donors, donor{row: i, table: t})
+	}
+	for _, w := range want {
+		wm := meta(w)
+		if wm == nil || wm.NgramLayout == "" || wm.SplitTensors == 0 {
+			continue
+		}
+		best, bestTier := -1, 0
+		for k, d := range donors {
+			if d.row == w {
+				continue
+			}
+			tier := inheritTier(&rows[w], &rows[d.row])
+			if tier < 0 {
+				continue
+			}
+			dm := meta(d.row)
+			if dm == nil || !sidecarCompatible(*wm, *dm) || dm.NgramLayout != wm.NgramLayout || dm.SplitTensors != wm.SplitTensors {
+				continue
+			}
+			if best >= 0 {
+				b := donors[best].table.path
+				rk, rb := ngramRank(filepath.Base(d.table.path)), ngramRank(filepath.Base(b))
+				switch {
+				case tier != bestTier:
+					if tier > bestTier {
+						continue
+					}
+				case rk != rb:
+					if rk > rb {
+						continue
+					}
+				default:
+					if d.table.path >= b {
+						continue
+					}
+				}
+			}
+			best, bestTier = k, tier
+		}
+		if best >= 0 {
+			rows[w].NgramPath, rows[w].NgramSizeGB = donors[best].table.path, donors[best].table.sizeGB
+		}
+	}
+}
+
+// ownNgramShard returns the n-gram table shard of a complete split set (shard 2
+// of 2 in unsloth's layout), so the set can lend it to a sibling that has none.
+// Only the path and size: whether the file IS a table is the caller's header
+// check. Zero for a set missing that shard or a path that is not a shard 1.
+func ownNgramShard(path string) ngramSidecar {
+	loc := shardRe.FindStringSubmatchIndex(path)
+	if loc == nil {
+		return ngramSidecar{}
+	}
+	idx, e1 := strconv.Atoi(path[loc[2]:loc[3]])
+	count, e2 := strconv.Atoi(path[loc[4]:loc[5]])
+	if e1 != nil || e2 != nil || idx != 1 || count < 2 {
+		return ngramSidecar{}
+	}
+	p := fmt.Sprintf("%s-%05d-of-%05d.gguf", path[:loc[0]], count, count)
+	fi, err := os.Stat(p)
+	if err != nil || fi.IsDir() {
+		return ngramSidecar{}
+	}
+	return ngramSidecar{path: p, sizeGB: round(float64(fi.Size())/gib, 2)}
 }
 
 // sidecarIndexTTL bounds how stale an inherited answer may be. The config editor
@@ -265,6 +381,7 @@ const sidecarIndexTTL = 30 * time.Second
 type inheritedSidecars struct {
 	draft  draftSidecar
 	mmproj mmprojSidecar
+	ngram  ngramSidecar
 }
 
 type sidecarIndexEntry struct {
@@ -302,12 +419,13 @@ func sidecarIndexFor(roots []string) map[string]inheritedSidecars {
 	}
 	byKey := map[string]inheritedSidecars{}
 	for _, row := range rows {
-		if row.DraftPath == "" && row.MmprojPath == "" {
+		if row.DraftPath == "" && row.MmprojPath == "" && row.NgramPath == "" {
 			continue
 		}
 		byKey[config.PathKey(row.FullPath)] = inheritedSidecars{
 			draft:  draftSidecar{path: row.DraftPath, kind: row.DraftKind, sizeGB: row.DraftSizeGB},
 			mmproj: mmprojSidecar{path: row.MmprojPath, sizeGB: row.MmprojSizeGB},
+			ngram:  ngramSidecar{path: row.NgramPath, sizeGB: row.NgramSizeGB},
 		}
 	}
 	sidecarIndexMu.Lock()
