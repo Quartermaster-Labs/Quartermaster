@@ -432,7 +432,10 @@ const hashCacheSuffix = ".modelhash"
 // more than 128K cells (window x slots), auto:32768 below (strataPrefillFor).
 // v156: Qwen4 (arch "qwen4*") gets its card's thinking-mode sampler defaults
 // as the arch baseline: --temp 1 --top-k 20 --top-p 0.95 --min-p 0.
-const genVersion = "v156"
+// v157: a chatTemplateFile whose file is missing is dropped from the launch (the
+// baked template runs) instead of emitted for llama-server to exit on; whether
+// each referenced template exists is part of the inputs hash.
+const genVersion = "v157"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
@@ -571,7 +574,7 @@ func CurrentInputsHash(generatePath, modelsDirOverride string) (string, error) {
 	}
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	return InputsHashRoots(roots, buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings))
+	return InputsHashRoots(roots, append(buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings), chatTemplateHashInput(gf)...))
 }
 
 // CachedConfigHash returns the inputs hash recorded alongside the last generated
@@ -614,7 +617,7 @@ func EnsureConfig(generatePath, outConfigPath, modelsDirOverride string, logf fu
 	// UI-owned sidecar so editing an override there forces a regen.
 	sidecarBytes, _ := os.ReadFile(SidecarPath(generatePath))
 	roots := gf.Settings.RootList()
-	hashInput := buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings)
+	hashInput := append(buildHashInput(roots, rawGenerate, sidecarBytes, gf.Settings), chatTemplateHashInput(gf)...)
 	hash, err := InputsHashRoots(roots, hashInput)
 	if err != nil {
 		return false, fmt.Errorf("hashing models: %w", err)
@@ -623,6 +626,12 @@ func EnsureConfig(generatePath, outConfigPath, modelsDirOverride string, logf fu
 	// AutoVram bakes a live VRAM snapshot into the config, which the inputs hash
 	// can't see — so never short-circuit on the hash when it's enabled; always
 	// regen so each boot re-measures available VRAM.
+	if logf != nil {
+		for _, w := range missingChatTemplateWarnings(gf) {
+			logf("warning: " + w)
+		}
+	}
+
 	cachePath := outConfigPath + hashCacheSuffix
 	_, statErr := os.Stat(outConfigPath)
 	if statErr == nil && !gf.Settings.AutoVram && readHashCache(cachePath) == hash {

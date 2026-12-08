@@ -104,7 +104,9 @@ func TestEffortLevelsFromOverrideTemplate(t *testing.T) {
 		{"no override keeps baked ladder", baked, nil, []string{"xhigh", "medium", "low"}},
 		{"override template with a ladder", baked, &Override{ChatTemplateFile: tolerant}, []string{"medium", "low", "xhigh"}},
 		{"override template without one", baked, &Override{ChatTemplateFile: plain}, nil},
-		{"unreadable override advertises nothing", baked, &Override{ChatTemplateFile: filepath.Join(dir, "gone.jinja")}, nil},
+		// A missing file is dropped from the launch, so the baked template runs
+		// and its ladder is the one to advertise.
+		{"missing override file keeps baked ladder", baked, &Override{ChatTemplateFile: filepath.Join(dir, "gone.jinja")}, []string{"xhigh", "medium", "low"}},
 		// No override => the model runs its own template, ladder and all, even
 		// for the archs whose template re-renders history.
 		{"history-mutating template keeps its ladder", Metadata{Architecture: "qwen35", ChatTemplateEffortLevels: []string{"xhigh"}}, nil, []string{"xhigh"}},
@@ -137,7 +139,17 @@ func TestBuildCmdLines_ChatTemplateOnlyWhenUserSet(t *testing.T) {
 			t.Errorf("no override set, so no template flag; got:%s%s", "\n", got)
 		}
 	}
-	if got := build(mutating, &Override{ChatTemplateFile: "C:/my/tmpl.jinja"}); !strings.Contains(got, `--chat-template-file "C:/my/tmpl.jinja"`) {
+	tmpl := filepath.ToSlash(filepath.Join(t.TempDir(), "tmpl.jinja"))
+	if err := os.WriteFile(tmpl, []byte("{{ messages }}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := build(mutating, &Override{ChatTemplateFile: tmpl}); !strings.Contains(got, `--chat-template-file "`+tmpl+`"`) {
 		t.Errorf("user template must be emitted, got:%s%s", "\n", got)
+	}
+	// A template deleted after it was set must not reach llama-server, which
+	// exits on a --chat-template-file it cannot open.
+	gone := filepath.ToSlash(filepath.Join(t.TempDir(), "gone.jinja"))
+	if got := build(mutating, &Override{ChatTemplateFile: gone}); strings.Contains(got, "--chat-template-file") {
+		t.Errorf("missing template must be dropped, got:%s%s", "\n", got)
 	}
 }

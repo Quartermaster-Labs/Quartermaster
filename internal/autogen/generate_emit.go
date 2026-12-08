@@ -704,13 +704,14 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 // templates are where effort support most often lives (llama.cpp ships no way
 // to ask the running server what kwargs its template reads), and the two Qwen
 // 3.8 templates in circulation both support the ladder while only one of them
-// declares it in a guard. An unreadable file advertises nothing, as before.
+// declares it in a guard.
 //
-// With no override set the model runs its own baked template, so whatever the
+// With no override set, or one whose file is missing (the launch drops it, see
+// liveChatTemplate), the model runs its own baked template, so whatever the
 // gguf declared is what it accepts.
 func effortLevels(meta Metadata, ov *Override) []string {
-	if ov != nil && strings.TrimSpace(ov.ChatTemplateFile) != "" {
-		return chatTemplateFileEffortLevels(strings.TrimSpace(ov.ChatTemplateFile))
+	if tmpl := liveChatTemplate(ov); tmpl != "" {
+		return chatTemplateFileEffortLevels(tmpl)
 	}
 	return meta.ChatTemplateEffortLevels
 }
@@ -729,10 +730,11 @@ func chatTemplateFileEffortLevels(path string) []string {
 	if v, ok := chatTemplateEffortCache.Load(key); ok {
 		return v.([]string)
 	}
-	var levels []string
-	if b, err := os.ReadFile(path); err == nil {
-		_, levels = scanChatTemplate(string(b))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil // not cached: a file restored later is read then
 	}
+	_, levels := scanChatTemplate(string(b))
 	chatTemplateEffortCache.Store(key, levels)
 	return levels
 }
