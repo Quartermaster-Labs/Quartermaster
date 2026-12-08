@@ -40,34 +40,63 @@
   const pct = $derived(totalMb > 0 ? Math.min(100, (usedMb / totalMb) * 100) : 0);
   const gb = (mb: number): string => (mb / 1024).toFixed(1);
   const barColor = $derived(pct >= 95 ? "bg-error" : pct >= 85 ? "bg-warning" : "bg-primary");
-  const segPct = (mb: number): number => (totalMb > 0 ? Math.min(100, (mb / totalMb) * 100) : 0);
-  // Where the hatch sits: from the end of the corrected fill to the end of the
-  // segments' raw sum, both clamped to the track.
+  const corrMb = $derived(correction && correction.mb > 0 ? correction.mb : 0);
   const rawMb = $derived((segments ?? []).reduce((a, s) => a + Math.max(0, s.mb), 0));
-  const corrLeft = $derived(correction && correction.mb > 0 ? segPct(Math.max(0, rawMb - correction.mb)) : 0);
-  const corrWidth = $derived(correction && correction.mb > 0 ? Math.max(0, segPct(rawMb) - corrLeft) : 0);
+  // With a correction the parts can sum past the track (a 22.6 GB raw estimate
+  // on a 21.8 GB budget whose corrected 21.1 fits). Squeezing them into the
+  // track would misplace the hatch, so the bar is scaled to the raw sum and a
+  // tick marks where the budget ends.
+  const scaleMb = $derived(corrMb > 0 ? Math.max(totalMb, rawMb) : totalMb);
+  const segPct = (mb: number): number => (scaleMb > 0 ? Math.min(100, (mb / scaleMb) * 100) : 0);
+  const budgetTick = $derived(scaleMb > totalMb && totalMb > 0 ? (totalMb / scaleMb) * 100 : 0);
+  const shown = $derived((segments ?? []).filter((s) => s.mb > 0));
+  // How much of each segment the correction covers, walking back from the end
+  // of the fill. Drawn INSIDE each segment so the hatch follows the flex
+  // layout (gaps, shrink) exactly instead of a %-positioned overlay drifting
+  // past the fill's end.
+  // The fill reaches the track's rounded end only when nothing is left over.
+  const fillsTrack = $derived(scaleMb > 0 && rawMb >= scaleMb);
+  const covered = $derived.by(() => {
+    const out = new Array<number>(shown.length).fill(0);
+    let left = corrMb;
+    for (let i = shown.length - 1; i >= 0 && left > 0; i--) {
+      out[i] = Math.min(shown[i].mb, left);
+      left -= out[i];
+    }
+    return out;
+  });
 </script>
 
 <div class="w-full">
   <div class="relative flex w-full gap-0.5 rounded-full bg-secondary overflow-hidden" style="height: {height}">
     {#if segments && segments.length}
-      {#each segments.filter((s) => s.mb > 0) as seg (seg.label)}
+      {#each shown as seg, i (seg.label)}
         <!-- flex-basis, shrinkable: the gaps come out of the segments instead of
              pushing the last one past the track's end. -->
         <div
-          class="h-full min-w-0.5 {seg.class} transition-all duration-500"
+          class="relative h-full min-w-0.5 {seg.class} transition-all duration-500"
           style="flex: 0 1 {segPct(seg.mb)}%"
           use:tip={`${seg.label}: ${gb(seg.mb)} GB - ${seg.detail ?? ''}`}
-        ></div>
+        >
+          {#if correction && covered[i] > 0}
+            <div
+              class="vram-correction absolute inset-y-0 right-0"
+              class:rounded-r-full={fillsTrack && i === shown.length - 1}
+              class:rounded-l-full={i === 0 && covered[i] >= seg.mb}
+              style="width: {(covered[i] / seg.mb) * 100}%"
+              use:tip={`${correction.label}: -${gb(correction.mb)} GB - ${correction.detail ?? ''}`}
+            ></div>
+          {/if}
+        </div>
       {/each}
     {:else}
       <div class="h-full {barColor} transition-all duration-500" style="width: {pct}%"></div>
     {/if}
-    {#if correction && corrWidth > 0}
+    {#if budgetTick > 0}
       <div
-        class="vram-correction absolute inset-y-0 transition-all duration-500"
-        style="left: {corrLeft}%; width: {corrWidth}%"
-        use:tip={`${correction.label}: -${gb(correction.mb)} GB - ${correction.detail ?? ''}`}
+        class="absolute inset-y-0 w-px bg-txtsecondary"
+        style="left: {budgetTick}%"
+        use:tip={`Budget: ${gb(totalMb)} GB`}
       ></div>
     {/if}
   </div>
