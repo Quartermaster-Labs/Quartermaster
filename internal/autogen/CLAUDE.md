@@ -629,6 +629,15 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   download and wire up; shipping a curated replacement for one vendor's family played
   favourites and silently dropped whatever the baked template supported that the replacement
   did not (Qwen 3.8's reasoning-effort ladder, for one).
+- **A missing template file is dropped, not passed through.** llama-server exits on a
+  `--chat-template-file` it cannot open, so one deleted `.jinja` took the whole model down.
+  `liveChatTemplate` (`chattemplatefile.go`) gates both the flag and the effort-ladder scan on the
+  path being an existing regular file; a missing one launches on the gguf's baked template and
+  every `EnsureConfig` logs a `warning:` naming the models that point at it. Each referenced
+  template's existence is folded into the inputs hash (`chatTemplateHashInput`), so deleting or
+  restoring the file regenerates through the watch-models poller like any other input change.
+  Only optional files get this treatment: a required one (`--ple` on ISTA) must still fail loudly.
+  The editor's save-time `chatTemplateErr` check stays; this covers files that vanish later.
 - **A variant can drop an inherited template with `chatTemplateFile: none`.** Empty means
   "inherit the model-wide value" on every free-form string a variant carries, which left no
   way to say "this profile runs on the gguf's baked-in template". `inherit.go` gives the off
@@ -657,7 +666,7 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
 - **The ladder always describes the template that will actually run.** A
   `--chat-template-file` replaces the baked template wholesale, so the gguf's levels say nothing
   about the live renderer — `effortLevels` (`generate_emit.go`) therefore scans the **override
-  file** in the gguf template's place (memoized per path; one file is shared by every ctx variant
+  file** in the gguf template's place (memoized per path, read errors never cached; one file is shared by every ctx variant
   of every model using it). Whatever survives that scan becomes the emitted
   `capabilities.reasoningEffort`. There is no longer a special case forcing `nil` for the old
   bundled Qwen template, so a model with no override now advertises the ladder its own baked

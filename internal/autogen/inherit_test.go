@@ -1,6 +1,8 @@
 package autogen
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,7 +56,15 @@ func TestNormalizeNone(t *testing.T) {
 // The whole point, end to end: a variant of a model that pins a chat template
 // can run on the gguf's baked-in one.
 func TestBuildCmdLines_VariantDropsInheritedChatTemplate(t *testing.T) {
-	model := Override{ChatTemplateFile: "C:/my/tmpl.jinja", ExtraArgs: "--verbose"}
+	dir := t.TempDir()
+	mine := filepath.ToSlash(filepath.Join(dir, "tmpl.jinja"))
+	other := filepath.ToSlash(filepath.Join(dir, "other.jinja"))
+	for _, p := range []string{mine, other} {
+		if err := os.WriteFile(p, []byte("{{ messages }}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := Override{ChatTemplateFile: mine, ExtraArgs: "--verbose"}
 
 	for _, c := range []struct {
 		name         string
@@ -62,10 +72,10 @@ func TestBuildCmdLines_VariantDropsInheritedChatTemplate(t *testing.T) {
 		wantTemplate string // "" => the flag must be absent
 		wantArgs     string
 	}{
-		{"untouched variant inherits", VariantSpec{Name: "v"}, "C:/my/tmpl.jinja", "--verbose"},
-		{"variant pins its own", VariantSpec{Name: "v", ChatTemplateFile: "C:/other.jinja"}, "C:/other.jinja", "--verbose"},
+		{"untouched variant inherits", VariantSpec{Name: "v"}, mine, "--verbose"},
+		{"variant pins its own", VariantSpec{Name: "v", ChatTemplateFile: other}, other, "--verbose"},
 		{"none drops it", VariantSpec{Name: "v", ChatTemplateFile: "none"}, "", "--verbose"},
-		{"none drops extra args independently", VariantSpec{Name: "v", ExtraArgs: "none"}, "C:/my/tmpl.jinja", ""},
+		{"none drops extra args independently", VariantSpec{Name: "v", ExtraArgs: "none"}, mine, ""},
 	} {
 		eff := model
 		v := c.variant

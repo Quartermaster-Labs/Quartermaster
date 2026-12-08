@@ -665,8 +665,10 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 	// template is otherwise left alone: chat templates are the user's to manage,
 	// and substituting one silently drops whatever the baked template supports
 	// that the replacement does not. Quoted: user paths routinely contain spaces.
-	if ov != nil && strings.TrimSpace(ov.ChatTemplateFile) != "" {
-		lines = append(lines, "--chat-template-file "+cmdPath(ov.ChatTemplateFile))
+	// A path whose file is gone is dropped (llama-server would exit on it) and the
+	// model runs its baked template; the regen logs it (chattemplatefile.go).
+	if tmpl := liveChatTemplate(ov); tmpl != "" {
+		lines = append(lines, "--chat-template-file "+cmdPath(tmpl))
 	}
 	// Advanced / power-user knobs. Each is gated on a set override field (zero/
 	// empty => omit), so a model with none of them set emits exactly as before.
