@@ -54,6 +54,8 @@
   // of the fill. Drawn INSIDE each segment so the hatch follows the flex
   // layout (gaps, shrink) exactly instead of a %-positioned overlay drifting
   // past the fill's end.
+  // The fill reaches the track's rounded end only when nothing is left over.
+  const fillsTrack = $derived(scaleMb > 0 && rawMb >= scaleMb);
   const covered = $derived.by(() => {
     const out = new Array<number>(shown.length).fill(0);
     let left = corrMb;
@@ -79,6 +81,8 @@
           {#if correction && covered[i] > 0}
             <div
               class="vram-correction absolute inset-y-0 right-0"
+              class:rounded-r-full={fillsTrack && i === shown.length - 1}
+              class:rounded-l-full={i === 0 && covered[i] >= seg.mb}
               style="width: {(covered[i] / seg.mb) * 100}%"
               use:tip={`${correction.label}: -${gb(correction.mb)} GB - ${correction.detail ?? ''}`}
             ></div>
