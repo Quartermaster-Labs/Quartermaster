@@ -325,10 +325,12 @@ type modelConfigResp struct {
 	// N-gram table (Qwen4): NgramRelevant says whether the editor should show
 	// the knobs, NgramPath is the table discovery pairs for --ple (empty when the
 	// set is complete), NgramSizeGB its size, i.e. the RAM it takes when kept
-	// resident.
-	NgramRelevant bool    `json:"ngramRelevant,omitempty"`
-	NgramPath     string  `json:"ngramPath,omitempty"`
-	NgramSizeGB   float64 `json:"ngramSizeGB,omitempty"`
+	// resident. NgramInherited marks a table borrowed from a family sibling
+	// (autogen/family.go) rather than found beside the model.
+	NgramRelevant  bool    `json:"ngramRelevant,omitempty"`
+	NgramPath      string  `json:"ngramPath,omitempty"`
+	NgramSizeGB    float64 `json:"ngramSizeGB,omitempty"`
+	NgramInherited bool    `json:"ngramInherited,omitempty"`
 
 	IsImage bool `json:"isImage"` // diffusion model (sd-server) => image config form
 	// IsVideo narrows IsImage: a video DiT runs on sd-server and takes the same

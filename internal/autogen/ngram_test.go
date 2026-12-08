@@ -265,3 +265,98 @@ func TestNgram_RamResidentCharged(t *testing.T) {
 		t.Errorf("estRamGB not charged:\n%s", b.String())
 	}
 }
+
+// File 1 of a Qwen4 build that states its n-gram layout, as real ones do:
+// split.tensors.count plus the qwen4exp.ple.* hash parameters.
+func writeQwen4Shard1Ple(t *testing.T, path string, headVocabs []int) {
+	t.Helper()
+	writeGgufKVsTensors(t, path, [][2]any{
+		{"general.architecture", "qwen4exp"},
+		{"qwen4exp.block_count", 4},
+		{"qwen4exp.embedding_length", 128},
+		{"qwen4exp.embedding_length_per_layer_input", 128},
+		{"qwen4exp.ple.ngram_size", 3},
+		{"qwen4exp.ple.head_vocab_sizes", headVocabs},
+		{"split.no", 0},
+		{"split.count", 2},
+		{"split.tensors.count", 912},
+	}, []ggufTensor{{"token_embd.weight", []uint64{128, 1024}}})
+}
+
+func TestNgram_LayoutMetadata(t *testing.T) {
+	model := filepath.Join(t.TempDir(), "m-00001-of-00002.gguf")
+	writeQwen4Shard1Ple(t, model, []int{1009, 1013})
+	m, err := ReadGgufMetadata(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "embedding_length_per_layer_input=128;ple.head_vocab_sizes=[1009,1013];ple.ngram_size=3"
+	if m.NgramLayout != want || m.SplitTensors != 912 {
+		t.Fatalf("NgramLayout=%q SplitTensors=%d, want %q / 912", m.NgramLayout, m.SplitTensors, want)
+	}
+	plain := filepath.Join(t.TempDir(), "plain.gguf")
+	writeQwen4Shard1(t, plain)
+	if m, _ := ReadGgufMetadata(plain); m.NgramLayout != "" {
+		t.Fatalf("model without ple KVs: NgramLayout=%q, want empty", m.NgramLayout)
+	}
+}
+
+// A shard 1 shipped without its table borrows the one a family sibling loads:
+// the same model's other build first (ISTA's standalone BF16 table for SC117's
+// abliterated tune of it), else the base's complete set (unsloth's shard 2).
+// A different hash layout or an unrelated name gets nothing.
+func TestNgram_FamilyFallback(t *testing.T) {
+	root := t.TempDir()
+	hv := []int{1009, 1013}
+	ista := filepath.Join(root, "ISTA-DASLab", "Qwen4-35B-A3B-GSQ-RCO-GGUF")
+	writeQwen4Shard1Ple(t, filepath.Join(ista, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"), hv)
+	istaTable := filepath.Join(ista, ngramSubdir, "Qwen4-35B-A3B-ngram-BF16.gguf")
+	writeNgramTable(t, istaTable)
+	ud := filepath.Join(root, "unsloth", "Qwen4-35B-A3B-GGUF", "UD-IQ4_XS")
+	writeQwen4Shard1Ple(t, filepath.Join(ud, "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"), hv)
+	udShard2 := filepath.Join(ud, "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf")
+	writeNgramTable(t, udShard2)
+	abl := filepath.Join(root, "SC117", "Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF", "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf")
+	writeQwen4Shard1Ple(t, abl, hv)
+	// Same family name, different hash layout: a table indexed differently.
+	odd := filepath.Join(root, "x", "Qwen4-35B-A3B-Odd-IQ3_XXS-00001-of-00002.gguf")
+	writeQwen4Shard1Ple(t, odd, []int{2003, 2011})
+	// Same layout, unrelated name: names gate a donation like a drafter's.
+	stranger := filepath.Join(root, "y", "Stranger-9B-Q4_K_M-00001-of-00002.gguf")
+	writeQwen4Shard1Ple(t, stranger, hv)
+
+	rows, err := DiscoverGgufModels(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rowByBase(t, rows, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated").NgramPath; got != istaTable {
+		t.Fatalf("abliterated NgramPath = %q, want ISTA's table %q (same model, other build)", got, istaTable)
+	}
+	if got := rowByBase(t, rows, "Qwen4-35B-A3B-UD-IQ4_XS").NgramPath; got != "" {
+		t.Fatalf("complete set got NgramPath %q, want none", got)
+	}
+	if got := rowByBase(t, rows, "Qwen4-35B-A3B-Odd").NgramPath; got != "" {
+		t.Fatalf("different layout borrowed %q, want none", got)
+	}
+	if got := rowByBase(t, rows, "Stranger-9B").NgramPath; got != "" {
+		t.Fatalf("unrelated name borrowed %q, want none", got)
+	}
+
+	// The config editor says where it came from.
+	m, err := ReadGgufMetadata(abl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, path, _, inherited := NgramInfoFor([]string{root}, abl, m); path != istaTable || !inherited {
+		t.Fatalf("NgramInfoFor = %q inherited=%v, want %q inherited", path, inherited, istaTable)
+	}
+
+	// Without ISTA's build the base's complete set lends its shard 2.
+	if err := os.RemoveAll(filepath.Join(root, "ISTA-DASLab")); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = DiscoverGgufModels(root)
+	if got := rowByBase(t, rows, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated").NgramPath; got != udShard2 {
+		t.Fatalf("abliterated NgramPath = %q, want unsloth's shard 2 %q", got, udShard2)
+	}
+}

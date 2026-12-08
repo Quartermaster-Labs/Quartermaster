@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
 )
 
 // N-gram table pairing.
@@ -107,7 +109,8 @@ func pickNgram(cands []ngramSidecar) (string, float64) {
 // pairNgramTable returns the n-gram table a model needs `--ple` for: only when
 // modelPath is shard 1 of a split set that lacks its shard 2, looked up in the
 // model's own folder and its ngram/ subfolder. "" when the set is complete or
-// no table was discovered.
+// no table was discovered there; inheritNgramTables (family.go) then tries the
+// tables the model's family siblings load.
 func pairNgramTable(modelPath string, byDir map[string][]ngramSidecar) (string, float64) {
 	if len(byDir) == 0 || !shard2Missing(modelPath) {
 		return "", 0
@@ -169,9 +172,11 @@ func ngramFor(row GgufRow, ngramFile string) (path string, sizeGB float64) {
 // NgramInfoFor answers the config editor's n-gram questions for one model:
 // whether the knobs are worth showing (a Qwen4 build, any model carrying a host
 // table, or shard 1 of a split set), the table discovery would pair for --ple
-// ("" when the set is complete or none was found), and how big the table is
-// (the paired file, else the table inside the model's own shards).
-func NgramInfoFor(ggufPath string, meta Metadata) (relevant bool, path string, sizeGB float64) {
+// ("" when the set is complete or none was found), how big the table is (the
+// paired file, else the table inside the model's own shards), and whether that
+// table was borrowed from a family sibling under roots (family.go) rather than
+// found in the model's own folder.
+func NgramInfoFor(roots []string, ggufPath string, meta Metadata) (relevant bool, path string, sizeGB float64, inherited bool) {
 	loc := shardRe.FindStringSubmatchIndex(ggufPath)
 	split := false
 	if loc != nil {
@@ -182,11 +187,16 @@ func NgramInfoFor(ggufPath string, meta Metadata) (relevant bool, path string, s
 	relevant = split || meta.HostWeightsGB > 0 || strings.EqualFold(meta.Architecture, "qwen4exp")
 	if shard2Missing(ggufPath) {
 		path, sizeGB = NgramSidecarForDir(filepath.Dir(ggufPath))
+		if path == "" && strings.TrimSpace(ggufPath) != "" {
+			if d, hit := sidecarIndexFor(roots)[config.PathKey(ggufPath)]; hit && d.ngram.path != "" {
+				path, sizeGB, inherited = d.ngram.path, d.ngram.sizeGB, true
+			}
+		}
 	}
 	if path == "" {
 		sizeGB = meta.HostWeightsGB
 	}
-	return relevant, path, sizeGB
+	return relevant, path, sizeGB, inherited
 }
 
 // ngramResidentGB is the RAM an n-gram table holds for a load's life: the

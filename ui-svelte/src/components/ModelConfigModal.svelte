@@ -3552,7 +3552,7 @@
                 <Select bind:value={adv.ngramIo} options={NGRAM_IO_OPTS} ariaLabel="N-gram table I/O" class="w-52 shrink-0" />
               </div>
               <span class="text-xs text-txtsecondary">
-                {#if config?.ngramSizeGB}Table: {config.ngramSizeGB.toFixed(1)} GB{config.ngramPath ? ` (${config.ngramPath})` : ""}. {/if}Stream from disk pages rows in as needed and costs almost no RAM. Keep in RAM reads the whole table in (memory-mapping is turned off unless you pin it). VRAM is not an option: the engine keeps this table in host memory.
+                {#if config?.ngramSizeGB}Table: {config.ngramSizeGB.toFixed(1)} GB{config.ngramPath ? ` (${config.ngramPath})` : ""}{config.ngramInherited ? ", borrowed from a family sibling because this build ships without one" : ""}. {/if}Stream from disk pages rows in as needed and costs almost no RAM. Keep in RAM reads the whole table in (memory-mapping is turned off unless you pin it). VRAM is not an option: the engine keeps this table in host memory.
               </span>
             </div>
           {/if}
