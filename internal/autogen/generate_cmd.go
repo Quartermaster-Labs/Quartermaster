@@ -900,6 +900,7 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		Overhead:       s.VramOverheadGB + specOh,
 		Ctx:            ov.Ctx,
 		CpuOffload:     ov.CpuOffload,
+		CpuOffloadSet:  ov.CpuOffloadPinned,
 		KvK:            kvK,
 		KvV:            kvV,
 		IsLong:         ov.Ctx >= longCtxThreshold,

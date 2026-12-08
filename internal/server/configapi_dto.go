@@ -146,6 +146,8 @@ type overrideDTO struct {
 	KvInRam            bool    `json:"kvInRam"`
 	VramTargetGB       float64 `json:"vramTargetGB"`
 	CpuOffload         int     `json:"cpuOffload"`
+	// CpuOffloadPinned: cpuOffload 0 means "every layer on GPU", not auto.
+	CpuOffloadPinned bool `json:"cpuOffloadPinned"`
 	// Device "" or "gpu" runs normally, "cpu" runs on the CPU only. SwapGroup picks the
 	// admission pool: "" follows Device, "gpu" or "cpu". Model-wide, not per variant.
 	Device    string `json:"device,omitempty"`
@@ -501,7 +503,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		Backend: o.Backend, VllmGpuUtil: o.VllmGpuUtil, VllmTensorParallel: o.VllmTensorParallel,
 		VllmTokenizer: o.VllmTokenizer, VllmToolParser: o.VllmToolParser,
 		Ctx: o.Ctx, KvK: o.KvK, KvV: o.KvV, KvInRam: o.KvInRam,
-		VramTargetGB: o.VramTargetGB, CpuOffload: o.CpuOffload, Mmproj: o.Mmproj,
+		VramTargetGB: o.VramTargetGB, CpuOffload: o.CpuOffload, CpuOffloadPinned: o.CpuOffloadPinned, Mmproj: o.Mmproj,
 		Device: o.Device, SwapGroup: o.SwapGroup,
 		StrataKv: o.StrataKv, StrataMtp: o.StrataMtp, StrataSpec: o.StrataSpec,
 		StrataPrefill: o.StrataPrefill, StrataRamKeepGiB: o.StrataRamKeepGiB, StrataKvResident: o.StrataKvResident,
@@ -619,6 +621,7 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.KvInRam = body.KvInRam
 	ov.VramTargetGB = body.VramTargetGB
 	ov.CpuOffload = body.CpuOffload
+	ov.CpuOffloadPinned = body.CpuOffloadPinned && body.CpuOffload == 0
 	ov.Device = body.Device
 	ov.SwapGroup = body.SwapGroup
 	ov.StrataKv = strings.TrimSpace(body.StrataKv)

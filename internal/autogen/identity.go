@@ -105,7 +105,13 @@ func identityFrom(m Metadata) Identity {
 		// Some converters write only general.name, which is the same string with
 		// the words title-cased and spaced ("Qwen3 4B Instruct 2507"). It carries
 		// the finetune and size inline, so it can only serve as the whole key.
-		if n := normIdentity(m.GeneralName); n != "" {
+		//
+		// It also has to name a parameter count to count as an identity. A
+		// general.name that names none is a converter echoing whatever folder it
+		// read from: nokeepai's Qwen4-35B-A3B-Unbound declares only "Qwen4_Bf16",
+		// which keyed the finetune into a family of its own while its filename,
+		// which the id rules read correctly, said qwen4-35b-a3b all along.
+		if n := normIdentity(m.GeneralName); n != "" && hasParamCount(n) {
 			return Identity{ModelKey: n, FamilyKey: dropSizeLabel(n, size), QuantLabel: m.QuantLabel}
 		}
 		return id

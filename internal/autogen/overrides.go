@@ -750,6 +750,12 @@ type Override struct {
 	// sizer. 0 => auto. MoE models offload expert layers (--n-cpu-moe N); dense
 	// models drop GPU layers (-ngl = blocks-N).
 	CpuOffload int `yaml:"cpuOffload"`
+	// CpuOffloadPinned makes CpuOffload 0 a pin (every layer on the GPU) instead
+	// of auto. A separate flag rather than a *int because every sidecar written
+	// so far already says `cpuOffload: 0` for auto; a pointer would turn all of
+	// those into pins. Without it the editor's slider at 0 saved as auto and the
+	// sizer put its own --n-cpu-moe back.
+	CpuOffloadPinned bool `yaml:"cpuOffloadPinned,omitempty"`
 	// Device is where the model RUNS: "" / "gpu" = the sized placement above,
 	// "cpu" = -ngl 0 --device none, no GPU context at all (llama-server classes
 	// only). Distinct from CpuOffload at max, which still lets llama.cpp borrow

@@ -318,7 +318,7 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		// Pin the actual GPU/CPU layer split from the running argv so EstimatePlan
 		// reports the loaded placement instead of re-sizing it against the budget.
 		if n, ok := forcedOffloadFromCmd(seedCmd, meta); ok {
-			in.CpuOffload = n
+			in.CpuOffload, in.CpuOffloadSet = n, true
 		}
 		in.CpuDevice = cmdDeviceNone(seedCmd)
 	}
@@ -378,7 +378,7 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 	// re-derive the placement. An explicit cpuOffload query param is parsed after
 	// this and still wins, so a deliberate what-if is unaffected.
 	if seededCtx > 0 && in.Ctx != seededCtx {
-		in.CpuOffload = 0
+		in.CpuOffload, in.CpuOffloadSet = 0, false
 	}
 	if v := q.Get("vram"); v != "" {
 		in.TargetVramGB, _ = strconv.ParseFloat(v, 64)
@@ -389,8 +389,11 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		// bigger ctx (e.g. 128k) than the config's actual -c (e.g. 98k).
 		autogen.ResolveAutoVram(&gf.Settings, nil)
 	}
+	// Present means pinned, 0 included (every layer on GPU); auto omits it.
 	if v := q.Get("cpuOffload"); v != "" {
-		in.CpuOffload, _ = strconv.Atoi(v)
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			in.CpuOffload, in.CpuOffloadSet = n, true
+		}
 	}
 	// A paired draft sidecar (an MTP/DFlash gguf in the model's dir, or one
 	// inherited from a family sibling — autogen/family.go) costs real VRAM

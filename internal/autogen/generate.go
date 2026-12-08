@@ -467,6 +467,7 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		// auto ctx (0) is not: the sizer picks the window against the full budget.
 		IsLong:            override.Ctx >= longCtxThreshold,
 		CpuOffload:        override.CpuOffload,
+		CpuOffloadSet:     override.CpuOffloadPinned,
 		CtxCheckpoints:    override.CtxCheckpoints,
 		CheckpointMinStep: override.CheckpointMinStep,
 	}}

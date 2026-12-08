@@ -70,6 +70,13 @@ func TestIdentityFrom(t *testing.T) {
 			Metadata{GeneralName: "Gemma 4 E2B", SizeLabel: "4.6B"},
 			"gemma-4-e2b", "gemma-4-e2b",
 		}, {
+			// nokeepai's Qwen4-35B-A3B-Unbound: general.name is the converter's
+			// source folder. No parameter count = no identity, so the filename
+			// (Qwen4-35B-A3B-Unbound-IQ4_XS) groups it under qwen4-35b-a3b.
+			"sizeless general.name",
+			Metadata{GeneralName: "Qwen4_Bf16", SizeLabel: "256x23B"},
+			"", "",
+		}, {
 			// Nanbeige's general.name is a hex blob, and a size label alone names
 			// nothing - so the file identifies nothing and the caller falls back.
 			"junk name, size only",
