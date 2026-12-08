@@ -203,7 +203,10 @@ Five pieces, the first four surfaced through `/api/performance`:
   (`perf.QueryComputeApps` minus `router.RunningPIDs()`), returned as `"foreign"` so the sizer knows
   about VRAM it can't reclaim.
 - **Idle floor** — `trackSystemVram` (`server.go`) keeps the minimum idle used-VRAM on the largest
-  GPU while no model runs (`"system_mb"`), the baseline the budget must reserve.
+  GPU while no model runs (`"system_mb"`), the baseline the budget must reserve. Stray inference
+  servers (the foreign tally above) are subtracted from each idle reading: an outside llama-server
+  holding 21 GB once pushed the floor to 22.4 GB and the editor's over-card warning told a fitting
+  model it was 19 GB over.
 - **Dynamic offload guard** — `WireDynamicOffload`/`freeVramGB` (`server.go`), the spawn-time argv
   rewriter wired into `autogen.LiveOffloadArgs`: it re-derives GPU/CPU layer placement from live
   free VRAM and **refuses** a spawn that can't fit (see `internal/autogen/liveoffload.md`).

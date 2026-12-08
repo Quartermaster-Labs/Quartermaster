@@ -694,6 +694,16 @@ const idleFloorMinSamples = 2
 // an idle RX 7900 XTX: floor stuck at 616 MB while the card actually idled at
 // 1729 MB, inflating a model's unexplained overhead by 1.1 GB.
 //
+// A stray llama-server / sd-server this instance did not spawn (foreignGPU) is
+// NOT part of the floor, although nothing of ours is running while it holds the
+// card. The floor means "what the desktop costs", and the config editor's
+// over-card warning subtracts it from the card: with an outside llama-server
+// holding 21 GB through an idle stretch, the floor rose to 22.4 GB, the card's
+// room fell to 1.6 GB, and the editor told a model that runs fine at 21.2 GB
+// that it was 19 GB over. Strays are a live pressure, already shown as their
+// own gauge segment and charged by the vramGuard; counting them here as well
+// charged them twice and made a transient look permanent.
+//
 // ponytail: ceiling — if a model stays resident from boot with no idle gap, the
 // floor is never sampled and the UI falls back to its estimate; captured on the
 // first unload. vramGuard.foreignFloorMB is an all-time minimum of the same
@@ -729,7 +739,10 @@ func (s *Server) trackSystemVram(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			used := int64(bestStat.MemUsedMB)
+			used, ok := idleFloorSample(int64(bestStat.MemUsedMB), int64(s.foreignGPU(ctx).MB))
+			if !ok {
+				continue
+			}
 			if stretchMin < 0 || used < stretchMin {
 				stretchMin = used
 			}
@@ -739,6 +752,19 @@ func (s *Server) trackSystemVram(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// idleFloorSample is one idle reading's contribution to the system floor: the
+// adapter's used VRAM less what stray inference servers hold (see
+// trackSystemVram). ok=false when the subtraction leaves nothing, which means
+// the stray tally and the adapter reading disagree (a stray on a card outside
+// the pooled set, or two samples taken at different moments); skipping the
+// reading beats publishing a floor of 0, which callers read as "never seen".
+func idleFloorSample(usedMB, strayMB int64) (int64, bool) {
+	if strayMB > 0 {
+		usedMB -= strayMB
+	}
+	return usedMB, usedMB > 0
 }
 
 // runningProxies maps each READY local model to its resolved upstream base URL

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loadedSegments, estimateSegments, systemFloorMb, systemDetail, llamaSized } from "./vram";
+import { loadedSegments, estimateSegments, estimateCorrection, otherHoldersText, systemFloorMb, systemDetail, llamaSized } from "./vram";
 import type { PlanEstimate } from "./api";
 
 // A plausible estimate: 10 GB total = 6 weights + 2 KV + 0.5 draft + 0.5
@@ -168,5 +168,36 @@ describe("Strata segments", () => {
     expect(mb(segs, "Expert cache")).toBeCloseTo(3.5 * 1024, 6);
     expect(mb(segs, "Prompt chunk")).toBeCloseTo(8.57 * 1024, 6);
     expect(mb(segs, "Weights")).toBeCloseTo((21 - 2.95 - 1.16 - 2.15 - 3.5 - 8.57) * 1024, 6);
+  });
+});
+
+// The measured credit is drawn as a correction, and the warnings name who holds
+// the VRAM a load is short of.
+describe("estimate correction and fit text", () => {
+  const credit = (current: boolean) => ({ gb: 1.5, estGB: 23.54, measuredGB: 20.85, measuredAt: "2026-12-06T17:42:11Z", current });
+
+  it("has no correction without a credit", () => {
+    expect(estimateCorrection(est())).toBeUndefined();
+    expect(estimateCorrection(est({ credit: { ...credit(true), gb: 0 } }))).toBeUndefined();
+  });
+
+  it("explains a current credit with its evidence", () => {
+    const c = estimateCorrection(est({ credit: credit(true) }))!;
+    expect(c.mb).toBeCloseTo(1.5 * 1024, 6);
+    expect(c.detail).toContain("20.9 GB used against 23.5 GB estimated");
+    expect(c.detail).toContain("Re-measured after every load");
+  });
+
+  it("says a stale credit is re-measured on the next load", () => {
+    expect(estimateCorrection(est({ credit: credit(false) }))!.detail).toContain("re-measures it on the next load");
+  });
+
+  it("names one stray server by process", () => {
+    const t = otherHoldersText(est({ otherGB: 20.5, otherProcs: [{ pid: 17676, name: "llama-server.exe", mem_mb: 21025 }] }));
+    expect(t).toBe("Another llama-server (PID 17676, not started by QM) holds 20.5 GB.");
+  });
+
+  it("falls back to the total when no stray is named", () => {
+    expect(otherHoldersText(est({ otherGB: 6 }))).toContain("hold 6.0 GB more than the desktop");
   });
 });

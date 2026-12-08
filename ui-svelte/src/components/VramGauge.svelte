@@ -8,6 +8,10 @@
   //    Segments sit 2px apart on the rounded track, so neighbours with close
   //    colours (weights / draft, both primary) still read as separate slices,
   //    and a floor width keeps a sliver like checkpoints from vanishing.
+  //  - correction: an amount the segments over-state (QM's measured credit).
+  //    Drawn hatched over the END of the fill rather than as one more slice,
+  //    because it is taken off the parts, not added to them: the solid fill up
+  //    to the hatch is what usedMb says the load will hold.
   interface Segment {
     label: string;
     mb: number;
@@ -22,6 +26,7 @@
     showLabel = true,
     segments,
     showLegend = true,
+    correction,
   }: {
     usedMb: number;
     totalMb: number;
@@ -29,16 +34,22 @@
     showLabel?: boolean;
     segments?: Segment[];
     showLegend?: boolean;
+    correction?: Segment;
   } = $props();
 
   const pct = $derived(totalMb > 0 ? Math.min(100, (usedMb / totalMb) * 100) : 0);
   const gb = (mb: number): string => (mb / 1024).toFixed(1);
   const barColor = $derived(pct >= 95 ? "bg-error" : pct >= 85 ? "bg-warning" : "bg-primary");
   const segPct = (mb: number): number => (totalMb > 0 ? Math.min(100, (mb / totalMb) * 100) : 0);
+  // Where the hatch sits: from the end of the corrected fill to the end of the
+  // segments' raw sum, both clamped to the track.
+  const rawMb = $derived((segments ?? []).reduce((a, s) => a + Math.max(0, s.mb), 0));
+  const corrLeft = $derived(correction && correction.mb > 0 ? segPct(Math.max(0, rawMb - correction.mb)) : 0);
+  const corrWidth = $derived(correction && correction.mb > 0 ? Math.max(0, segPct(rawMb) - corrLeft) : 0);
 </script>
 
 <div class="w-full">
-  <div class="flex w-full gap-0.5 rounded-full bg-secondary overflow-hidden" style="height: {height}">
+  <div class="relative flex w-full gap-0.5 rounded-full bg-secondary overflow-hidden" style="height: {height}">
     {#if segments && segments.length}
       {#each segments.filter((s) => s.mb > 0) as seg (seg.label)}
         <!-- flex-basis, shrinkable: the gaps come out of the segments instead of
@@ -51,6 +62,13 @@
       {/each}
     {:else}
       <div class="h-full {barColor} transition-all duration-500" style="width: {pct}%"></div>
+    {/if}
+    {#if correction && corrWidth > 0}
+      <div
+        class="vram-correction absolute inset-y-0 transition-all duration-500"
+        style="left: {corrLeft}%; width: {corrWidth}%"
+        use:tip={`${correction.label}: -${gb(correction.mb)} GB - ${correction.detail ?? ''}`}
+      ></div>
     {/if}
   </div>
 
@@ -70,6 +88,28 @@
           <span class="text-txtmain tabular-nums">{gb(seg.mb)}G</span>
         </span>
       {/each}
+      {#if correction && correction.mb > 0}
+        <span class="flex items-center gap-1" use:tip={correction.detail}>
+          <span class="vram-correction inline-block w-1.5 h-1.5 rounded-sm"></span>
+          <span class="lowercase">{correction.label}</span>
+          <span class="text-txtmain tabular-nums">-{gb(correction.mb)}G</span>
+        </span>
+      {/if}
     </div>
   {/if}
 </div>
+
+<style>
+  /* The page colour striped over the slices it covers, so they show through cut
+     up (--color-secondary is a 10% tint and vanished over the fill). Reads as
+     "taken off" in both themes without a new token. */
+  .vram-correction {
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--color-background) 0 2px,
+      transparent 2px 4px
+    );
+    outline: 1px solid var(--color-txtsecondary);
+    outline-offset: -1px;
+  }
+</style>
