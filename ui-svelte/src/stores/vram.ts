@@ -90,6 +90,45 @@ export function estimateSegments(est: PlanEstimate, kvInRam = false): VramSegmen
   return segs;
 }
 
+// estimateCorrection is the model's measured credit as the gauge's hatched
+// correction: the estimate's parts over-state what this model's loads really
+// hold by that much, and QM takes it off. Undefined when there is none.
+export function estimateCorrection(est: PlanEstimate): VramSegment | undefined {
+  const c = est.credit;
+  if (!c || !(c.gb > 0)) return undefined;
+  const when = c.measuredAt ? new Date(c.measuredAt) : null;
+  const day = when && !isNaN(when.getTime()) ? when.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  const evidence =
+    c.measuredGB && c.estGB
+      ? ` Last load${day ? ` (${day})` : ""}: ${c.measuredGB.toFixed(1)} GB used against ${c.estGB.toFixed(1)} GB estimated.`
+      : "";
+  const freshness = c.current
+    ? " Re-measured after every load."
+    : " Measured under an earlier version of this config; QM re-measures it on the next load.";
+  return {
+    label: "Measured correction",
+    mb: c.gb * 1024,
+    class: "",
+    detail: `QM compares each load's real VRAM use with this estimate and takes off what it over-counts.${evidence}${freshness}`,
+  };
+}
+
+// otherHoldersText names who holds the VRAM a load is short of: the stray
+// inference servers by process when there are any, else the total.
+export function otherHoldersText(est: PlanEstimate): string {
+  const procs = est.otherProcs ?? [];
+  const gb = (mb: number) => (mb / 1024).toFixed(1);
+  if (procs.length === 1) {
+    const p = procs[0];
+    return `Another ${p.name.replace(/\.exe$/i, "")} (PID ${p.pid}, not started by QM) holds ${gb(p.mem_mb)} GB.`;
+  }
+  if (procs.length > 1) {
+    const list = procs.map((p) => `PID ${p.pid} ${gb(p.mem_mb)} GB`).join(", ");
+    return `${procs.length} inference servers QM did not start hold ${(est.otherGB ?? 0).toFixed(1)} GB (${list}).`;
+  }
+  return `Other programs hold ${(est.otherGB ?? 0).toFixed(1)} GB more than the desktop usually does.`;
+}
+
 // Strata's two extra slices. The cache is weights paged in from host RAM, so it
 // sits in the orange family beside Weights; the chunk is a lighter shade of the
 // same colour because it is borrowed out of the cache, not added to it.

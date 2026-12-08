@@ -9,9 +9,11 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
+	"github.com/quartermaster-labs/quartermaster/internal/perf"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -470,8 +472,52 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		shared.SendResponse(w, r, http.StatusInternalServerError, "estimate failed: "+err.Error())
 		return
 	}
-	out.OverCardGB, out.CardRoomGB = s.overCard(realID, out.EstimateResult)
+	credit := out.CreditGB
+	if !out.Strata && credit <= 0 {
+		out.Credit = s.storedCredit(realID)
+		if out.Credit != nil {
+			credit = out.Credit.GB
+		}
+	}
+	s.fillFit(r, &out, credit)
 	writeJSON(w, out)
+}
+
+// estimateCredit is the model's stored measured credit (vramcredit.go), shown
+// by the editor as its own segment so the headline number is explained rather
+// than silently lower than the parts. Set only when the plan itself was sized
+// without it (every editor preview), so the client never subtracts it twice.
+type estimateCredit struct {
+	GB float64 `json:"gb"`
+	// The evidence: the uncredited estimate and what that load really held.
+	EstGB      float64   `json:"estGB,omitempty"`
+	MeasuredGB float64   `json:"measuredGB,omitempty"`
+	MeasuredAt time.Time `json:"measuredAt"`
+	// Current is false when the credit was measured under other inputs (a new
+	// backend build, tuning or generator version): generate ignores it until
+	// the next load re-measures, while the editor and the fit check still use
+	// it, since the error it corrects belongs to the model more than the tuning.
+	Current bool `json:"current"`
+}
+
+// storedCredit looks up the model's credit whatever its key. nil when there is
+// none or no -generate.
+func (s *Server) storedCredit(model string) *estimateCredit {
+	if s.autogen == nil {
+		return nil
+	}
+	m, _ := autogen.LoadVramCredits(s.autogen.GeneratePath)
+	c, ok := m[model]
+	if !ok || c.GB <= 0 {
+		return nil
+	}
+	return &estimateCredit{
+		GB:         c.GB,
+		EstGB:      c.EstGB,
+		MeasuredGB: float64(c.VramMB) / 1024,
+		MeasuredAt: c.MeasuredAt,
+		Current:    c.Key != "" && c.Key == s.config().Models[model].CalibrationKey,
+	}
 }
 
 // overCardSlackGB is how far a plan may run past the card before the editor
@@ -479,41 +525,74 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 // load, and a warning that fires on a config that runs fine is ignored.
 const overCardSlackGB = 0.25
 
-// overCard reports how far est runs past the card itself: its total VRAM less
-// the idle desktop floor (systemVramMB), against the estimate with its safety
-// headroom and the model's measured credit taken off, i.e. what the load is
-// expected to really hold. A plan the sizer placed never gets there (it sizes
-// to a budget below the card); one whose window AND placement are pinned does,
-// because nothing in it can give, and Windows pages the rest into system memory
-// at load. That is how --parallel 2 at a pinned 128k on a pinned --n-cpu-moe 0
-// spilled 3 GB and cost 22% of decode with no word from the editor. The
-// targetVramGB budget is the wrong bar: the healthy 1 x 128k of the same model
-// is over it by 1.6 GB.
+// fillFit answers the editor's two fit questions with the expected footprint
+// (the estimate less its headroom and the credit, i.e. what the load is
+// expected to really hold):
 //
-// The credit is the model's stored one whatever its key, since a preview is by
-// definition not the config it was measured under; the error it corrects is a
-// property of the model's estimate more than of one tuning. Zero, zero when
-// there is no idle floor yet or the plan is Strata (its cache fills the budget).
-func (s *Server) overCard(model string, est autogen.EstimateResult) (overGB, roomGB float64) {
-	if s.perf == nil || est.Strata || est.EstVramGB <= 0 {
-		return 0, 0
+//   - does it fit the card at all (OverCardGB): total VRAM less the idle
+//     desktop floor (systemVramMB). A plan the sizer placed never gets past it
+//     (it sizes to a budget below the card); one whose window AND placement are
+//     pinned can, because nothing in it can give, and Windows pages the rest
+//     into system memory at load. That is how --parallel 2 at a pinned 128k on
+//     a pinned --n-cpu-moe 0 spilled 3 GB and cost 22% of decode with no word
+//     from the editor. The targetVramGB budget is the wrong bar: the healthy
+//     1 x 128k of the same model is over it by 1.6 GB.
+//   - does it fit right now (LiveShortGB): the same room less what other
+//     programs hold beyond the desktop, a stray llama-server from another
+//     session above all. Our own loaded models are not charged: a load evicts
+//     them. Reported only when the card itself has room, since "the card is too
+//     small" is the more useful thing to say when both hold.
+//
+// Nothing is set without an idle floor yet or for Strata (its cache fills the
+// budget).
+func (s *Server) fillFit(r *http.Request, out *modelEstimateResponse, creditGB float64) {
+	if s.perf == nil || out.Strata || out.EstVramGB <= 0 {
+		return
 	}
 	floorMB := s.systemVramMB.Load()
 	if floorMB <= 0 {
-		return 0, 0
+		return
 	}
 	_, gpus := s.perf.Current()
 	st, ok := pooledGPUStat(gpus, s.offloadSettingsVal().MultiGpuEnabled(), s.offloadSettingsVal().DevicePolicy())
 	if !ok {
-		return 0, 0
+		return
 	}
-	credit := est.CreditGB
-	if credit <= 0 && s.autogen != nil {
-		if m, _ := autogen.LoadVramCredits(s.autogen.GeneratePath); m != nil {
-			credit = m[model].GB
+	out.OverCardGB, out.CardRoomGB = overCardGB(out.EstVramGB, out.OverheadGB, creditGB, int64(st.MemTotalMB), floorMB)
+	if out.CardRoomGB <= 0 {
+		return
+	}
+	out.NeedGB = out.EstVramGB - out.OverheadGB - creditGB
+	out.CardTotalGB = float64(st.MemTotalMB) / 1024
+	out.DesktopGB = float64(floorMB) / 1024
+	if out.OverCardGB > 0 {
+		return
+	}
+	stray := s.foreignGPU(r.Context())
+	otherMB := int64(stray.MB)
+	if s.vramGuard != nil {
+		// The guard sees every non-child process, games included; its excess
+		// over the desktop baseline covers pressure the name match misses.
+		if fm, fl, _, ok := s.vramGuard.snapshot(); ok && fm-fl > otherMB {
+			otherMB = fm - fl
 		}
 	}
-	return overCardGB(est.EstVramGB, est.OverheadGB, credit, int64(st.MemTotalMB), floorMB)
+	if short, free := liveShortGB(out.NeedGB, out.CardRoomGB, otherMB); short > 0 {
+		out.LiveShortGB, out.LiveFreeGB = short, free
+		out.OtherGB = float64(otherMB) / 1024
+		out.OtherProcs = stray.Procs
+	}
+}
+
+// liveShortGB is how far need runs past the card's room once other programs'
+// otherMB is taken off, with the same slack as the card check, and that free
+// room (never negative).
+func liveShortGB(needGB, roomGB float64, otherMB int64) (shortGB, freeGB float64) {
+	freeGB = max(0, roomGB-float64(otherMB)/1024)
+	if short := needGB - freeGB; short >= overCardSlackGB {
+		return short, freeGB
+	}
+	return 0, freeGB
 }
 
 // overCardGB is overCard's arithmetic: the expected footprint (estimate less
@@ -540,10 +619,27 @@ type modelEstimateResponse struct {
 	// baked with, before the cap.
 	PlannedCtx    int     `json:"plannedCtx,omitempty"`
 	PlannedVramGB float64 `json:"plannedVramGB,omitempty"`
-	// OverCardGB is how far the plan runs past the card itself (overCard), 0
+	// OverCardGB is how far the plan runs past the card itself (fillFit), 0
 	// when it fits; CardRoomGB is that room: total VRAM less the idle floor.
 	OverCardGB float64 `json:"overCardGB,omitempty"`
 	CardRoomGB float64 `json:"cardRoomGB,omitempty"`
+	// NeedGB is the footprint both checks compare: the estimate less its
+	// headroom and the credit. CardTotalGB and DesktopGB are the two halves
+	// of CardRoomGB, for a warning that shows its sum.
+	NeedGB      float64 `json:"needGB,omitempty"`
+	CardTotalGB float64 `json:"cardTotalGB,omitempty"`
+	DesktopGB   float64 `json:"desktopGB,omitempty"`
+	// LiveShortGB is how far the plan runs past what is free RIGHT NOW (other
+	// programs' VRAM taken off the card's room), 0 when it fits or when the
+	// card itself is the problem. LiveFreeGB is that free room, OtherGB what
+	// the others hold, OtherProcs the stray inference servers among them.
+	LiveShortGB float64        `json:"liveShortGB,omitempty"`
+	LiveFreeGB  float64        `json:"liveFreeGB,omitempty"`
+	OtherGB     float64        `json:"otherGB,omitempty"`
+	OtherProcs  []perf.GpuProc `json:"otherProcs,omitempty"`
+	// Credit is the stored measured credit when the plan was sized without
+	// it; the client shows it as a correction segment.
+	Credit *estimateCredit `json:"credit,omitempty"`
 }
 
 // --- Global settings editor (dashboard GPU-memory card) ---

@@ -1068,6 +1068,23 @@ export interface PlanEstimate {
    * gets there; Windows pages the excess into system memory at load. */
   overCardGB?: number;
   cardRoomGB?: number;
+  /** The footprint both fit checks compare (estimate less headroom and
+   * credit), and the two halves of cardRoomGB. */
+  needGB?: number;
+  cardTotalGB?: number;
+  desktopGB?: number;
+  /** Set when the card has room but other programs hold too much of it right
+   * now (another session's llama-server above all): how far short, what is
+   * free, what the others hold, and the stray inference servers by name. */
+  liveShortGB?: number;
+  liveFreeGB?: number;
+  otherGB?: number;
+  otherProcs?: { pid: number; name: string; mem_mb: number }[];
+  /** The model's stored measured credit, when the plan was sized without it
+   * (every editor preview). The editor takes it off the headline and shows it
+   * as its own correction segment. current=false: measured under an earlier
+   * config, re-measured on the next load. */
+  credit?: { gb: number; estGB?: number; measuredGB?: number; measuredAt: string; current: boolean };
   /** A Strata plan. The expert cache takes whatever the budget leaves after
    * the fixed weights, KV, MTP head and buffers (expertSlots experts), and a
    * prompt chunk borrows promptChunkGB of it while a prompt is read. With

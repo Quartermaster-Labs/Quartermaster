@@ -38,7 +38,7 @@
   import Select, { type SelectOption } from "./Select.svelte";
   import Combobox, { type ComboOption } from "./Combobox.svelte";
   import Toggle from "./Toggle.svelte";
-  import { estimateSegments } from "../stores/vram";
+  import { estimateSegments, estimateCorrection, otherHoldersText } from "../stores/vram";
   import {
     backendServesClass,
     backendPickOptions,
@@ -2001,13 +2001,16 @@
           <div class="flex items-start gap-3">
             <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0 leading-tight pt-0.5">Est.<br />load</span>
             <div class="flex-1 min-w-0">
+              <!-- The headline is the estimate less the measured correction,
+                   which is drawn hatched over the end of the parts. -->
               <VramGauge
-                usedMb={estimate.estVramGB * 1024}
+                usedMb={(estimate.estVramGB - (estimate.credit?.gb ?? 0)) * 1024}
                 totalMb={estimate.targetVramGB * 1024}
                 height="0.55rem"
                 showLabel={true}
                 showLegend={true}
                 segments={estimateSegments(estimate, kvInRam)}
+                correction={estimateCorrection(estimate)}
               />
             </div>
             <div class="flex gap-3 font-mono text-[0.7rem] tabular-nums shrink-0">
@@ -2062,7 +2065,11 @@
           {/if}
           {#if estimate.overCardGB}
             <p class="mt-1 font-mono text-[0.65rem] text-warning">
-              ⚠ About {estimate.overCardGB.toFixed(1)} GB more than the card has room for ({(estimate.cardRoomGB ?? 0).toFixed(1)} GB with the desktop's share taken off). Nothing in this plan can give way, so Windows pages the rest into system memory at load and decode slows. Lower the context{estSlots > 1 ? " or the parallel slots" : ""}, or leave the placement to QM.
+              ⚠ Too big for this card: it needs about {(estimate.needGB ?? 0).toFixed(1)} GB, and the card has {(estimate.cardRoomGB ?? 0).toFixed(1)} GB for models{estimate.cardTotalGB ? ` (${estimate.cardTotalGB.toFixed(1)} GB less the ${(estimate.desktopGB ?? 0).toFixed(1)} GB the desktop uses)` : ""}. The context and the GPU placement are both pinned, so nothing shrinks to fit: Windows pages the rest into system RAM and generation slows. Lower the context{estSlots > 1 ? " or the parallel slots" : ""}, or let QM choose the placement.
+            </p>
+          {:else if estimate.liveShortGB}
+            <p class="mt-1 font-mono text-[0.65rem] text-warning">
+              ⚠ Only {(estimate.liveFreeGB ?? 0).toFixed(1)} GB of VRAM is free right now, and this model needs about {(estimate.needGB ?? 0).toFixed(1)} GB, so it can't load until more is released. {otherHoldersText(estimate)}
             </p>
           {/if}
           {#if estimate.heldBackGB}

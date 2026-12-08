@@ -23,3 +23,24 @@ func TestServer_idleFloorSample(t *testing.T) {
 		}
 	}
 }
+
+func TestServer_liveShortGB(t *testing.T) {
+	// 2026-12-08: a 20.6 GB model, 22.3 GB of card room, another session's
+	// llama-server holding 21025 MB. Free is ~1.8 GB, short by ~18.8.
+	short, free := liveShortGB(20.6, 22.3, 21025)
+	if free < 1.7 || free > 1.9 || short < 18.7 || short > 18.9 {
+		t.Errorf("stray holding the card: short %.2f free %.2f", short, free)
+	}
+	// Nothing else on the card: fits.
+	if short, free := liveShortGB(20.6, 22.3, 0); short != 0 || free != 22.3 {
+		t.Errorf("idle card: short %.2f free %.2f", short, free)
+	}
+	// Within the slack: not reported.
+	if short, _ := liveShortGB(20.6, 22.3, 1800); short != 0 {
+		t.Errorf("0.1 GB over is inside the slack, got short %.2f", short)
+	}
+	// Others hold more than the room: free clamps to 0.
+	if short, free := liveShortGB(5, 22.3, 30000); free != 0 || short != 5 {
+		t.Errorf("over-full card: short %.2f free %.2f", short, free)
+	}
+}
