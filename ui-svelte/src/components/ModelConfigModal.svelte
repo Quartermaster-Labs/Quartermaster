@@ -1118,7 +1118,7 @@
     kvInRam = o?.kvInRam ?? false;
     vramAuto = !o?.vramTargetGB;
     vramTarget = o?.vramTargetGB || globalTargetGB || 0;
-    cpuAuto = !o?.cpuOffload;
+    cpuAuto = !o?.cpuOffload && !o?.cpuOffloadPinned;
     cpuOffload = o?.cpuOffload || 0;
     device = o?.device === "cpu" ? "cpu" : "gpu";
     swapGroup = o?.swapGroup ?? "";
@@ -1590,6 +1590,7 @@
       kvInRam,
       vramTargetGB: vramAuto ? 0 : Number(vramTarget),
       cpuOffload: cpuAuto ? 0 : Number(cpuOffload),
+      cpuOffloadPinned: !cpuAuto && Number(cpuOffload) === 0,
       device: device === "cpu" ? "cpu" : "",
       swapGroup: device === "cpu" || swapGroup !== "cpu" ? swapGroup : "",
       backend,

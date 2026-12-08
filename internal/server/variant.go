@@ -119,7 +119,7 @@ func (s *Server) estVramForCmd(gguf, cmd string) float64 {
 	// Pin the placement the cmd actually launches with; otherwise the sizer
 	// re-derives its own split and reports a footprint this process won't have.
 	if n, ok := forcedOffloadFromCmd(cmd, meta); ok {
-		in.CpuOffload = n
+		in.CpuOffload, in.CpuOffloadSet = n, true
 	}
 	res, err := autogen.EstimatePlan(gf.Settings, meta, in)
 	if err != nil {

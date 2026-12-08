@@ -494,6 +494,8 @@ export interface ModelOverride {
   kvInRam?: boolean;
   vramTargetGB?: number;
   cpuOffload?: number;
+  // cpuOffload 0 is "auto" unless this is set; then it pins every layer on the GPU.
+  cpuOffloadPinned?: boolean;
   device?: string; // "" or "gpu" = normal, "cpu" = CPU only (model-wide)
   swapGroup?: string; // "" follows device, "gpu" or "cpu" (model-wide)
   spec?: string;
@@ -1205,7 +1207,8 @@ export async function estimatePlan(
   if (p.kvInRam) q.set("kvInRam", "true");
   if (p.spec) q.set("spec", p.spec);
   if (p.vram) q.set("vram", String(p.vram));
-  if (p.cpuOffload) q.set("cpuOffload", String(p.cpuOffload));
+  // Present = pinned, so 0 (every layer on GPU) must go out too; auto is undefined.
+  if (p.cpuOffload != null) q.set("cpuOffload", String(p.cpuOffload));
   if (p.device) q.set("device", p.device);
   if (p.ctxCheckpoints != null)
     q.set("ctxCheckpoints", String(p.ctxCheckpoints));

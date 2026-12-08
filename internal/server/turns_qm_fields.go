@@ -67,15 +67,16 @@ func qmTypeLabel(t reflect.Type) string {
 // omission here. Keyed by json tag, shared by overrideDTO and variantDTO.
 var qmFieldDocs = map[string]string{
 	// Sizing / memory
-	"ctx":            "context length in tokens (<= the model's trained max); 0 = auto-size",
-	"vramTargetGB":   "VRAM budget for this model; 0 = the global target",
-	"cpuOffload":     "layers pinned to CPU (--n-cpu-moe); 0 = auto placement",
-	"kvK":            "KV key quant: f32, f16, bf16, q8_0, q5_1, q5_0, q4_1, q4_0 (must match kvV)",
-	"kvV":            "KV value quant, same values as kvK",
-	"kvInRam":        "keep the KV cache in system RAM instead of VRAM",
-	"ub":             "micro-batch size (-ub); prefill throughput knob",
-	"ctxVariants":    "extra context tiers to publish as separate model ids (e.g. [32768, 65536])",
-	"ctxCheckpoints": "--ctx-checkpoints count; null = auto, 0 = disabled",
+	"ctx":              "context length in tokens (<= the model's trained max); 0 = auto-size",
+	"vramTargetGB":     "VRAM budget for this model; 0 = the global target",
+	"cpuOffload":       "layers pinned to CPU (--n-cpu-moe); 0 = auto placement unless cpuOffloadPinned",
+	"cpuOffloadPinned": "true makes cpuOffload 0 a pin: every layer on GPU, the sizer adds no offload",
+	"kvK":              "KV key quant: f32, f16, bf16, q8_0, q5_1, q5_0, q4_1, q4_0 (must match kvV)",
+	"kvV":              "KV value quant, same values as kvK",
+	"kvInRam":          "keep the KV cache in system RAM instead of VRAM",
+	"ub":               "micro-batch size (-ub); prefill throughput knob",
+	"ctxVariants":      "extra context tiers to publish as separate model ids (e.g. [32768, 65536])",
+	"ctxCheckpoints":   "--ctx-checkpoints count; null = auto, 0 = disabled",
 	// Behaviour
 	"reasoningFmt":     "reasoning format; 'off' disables reasoning output",
 	"reasoningBudget":  "max reasoning tokens per turn; 0 = unlimited",
