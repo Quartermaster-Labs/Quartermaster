@@ -27,6 +27,12 @@ package autogen
 // next healthy load at the same or a larger figure, instead of poisoning the
 // baseline. Only WHOLE-GPU loads are learned: a partial placement's host share
 // is dominated by its CPU weights and has its own (deliberately generous) rule.
+//
+// Only loads checked after a DEEP request are learned (the server's
+// demotionMinPromptTokens): pinned usage also grows with how much the first
+// request touched, and the minimum would otherwise lock in the reading of a
+// one-word warm-up (468 MB) under loads that run at 1.8 GB. Points learned
+// before that rule carry no version and are dropped like a stale key.
 
 import (
 	"crypto/sha256"
@@ -48,6 +54,9 @@ const (
 	PinnedBaselineName = "pinned-baseline.json"
 	// pinnedBaselineMaxPoints caps one model's observations; the oldest go first.
 	pinnedBaselineMaxPoints = 8
+	// pinnedBaselineVersion is bumped when what a point means changes; an
+	// entry of another version is discarded. 2: learned after a deep request.
+	pinnedBaselineVersion = 2
 )
 
 // PinnedPoint is one healthy load: the formula's pinned figure for it and the
@@ -62,8 +71,9 @@ type PinnedPoint struct {
 // binary and the model file they were taken with; a new build or a re-downloaded
 // file starts the model over.
 type PinnedBaseline struct {
-	Key    string        `json:"key"`
-	Points []PinnedPoint `json:"points"`
+	Key     string        `json:"key"`
+	Version int           `json:"version,omitempty"`
+	Points  []PinnedPoint `json:"points"`
 }
 
 var pinnedBaselineMu sync.Mutex
@@ -133,7 +143,7 @@ func PinnedExcuseMB(generatePath, model, key string, formulaGB float64) (mb int,
 		return 0, false
 	}
 	e, had := m[model]
-	if !had || e.Key != key {
+	if !had || e.Key != key || e.Version != pinnedBaselineVersion {
 		return 0, false
 	}
 	return pinnedExcuse(e.Points, formulaGB)
@@ -168,8 +178,8 @@ func RecordPinnedBaseline(generatePath, model, key string, formulaGB float64, sh
 		m = map[string]PinnedBaseline{} // start over rather than wedge on a corrupt file
 	}
 	e := m[model]
-	if e.Key != key {
-		e = PinnedBaseline{Key: key}
+	if e.Key != key || e.Version != pinnedBaselineVersion {
+		e = PinnedBaseline{Key: key, Version: pinnedBaselineVersion}
 	}
 	f := math.Round(formulaGB*100) / 100
 	now := time.Now().UTC().Truncate(time.Second)
