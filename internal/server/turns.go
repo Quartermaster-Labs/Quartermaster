@@ -66,11 +66,12 @@ type turnSource struct {
 type turnSearch struct {
 	Query           string       `json:"query"`
 	Results         string       `json:"results"`
-	Kind            string       `json:"kind"` // web | wiki | quartermaster | youtube
+	Kind            string       `json:"kind"` // web | wiki | quartermaster | youtube | file | ...
 	At              int          `json:"at"`
 	ReasoningAt     int          `json:"reasoningAt"`
 	DuringReasoning bool         `json:"duringReasoning"`
 	Sources         []turnSource `json:"sources"`
+	File            *turnFile    `json:"file,omitempty"` // kind "file": a created document (turnsfiles.go)
 }
 
 type turnCitation struct {
@@ -408,6 +409,11 @@ func busyLabel(name, query string) string {
 		return "Remembering that"
 	case "memory_delete":
 		return "Forgetting that"
+	case "create_file":
+		if short == "" {
+			return "Writing the file"
+		}
+		return "Writing " + short
 	}
 	return ""
 }
@@ -894,6 +900,7 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 	// Transcripts are the most expensive tool result by far (up to ytMaxTokens
 	// each), so cap how many one turn may pull into context.
 	wikiCount, searchCount, ytCount, fetchCount, fxCount := 0, 0, 0, 0, 0
+	filesMade := 0 // create_file calls that produced a file (turnsfiles.go)
 	// Local tools (no network, no rate limit); the caps here are runaway-loop
 	// stops, not cost controls.
 	dtCount, calcCount, unitCount, wxCount, feedCount := 0, 0, 0, 0, 0
@@ -1066,11 +1073,15 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 
 			citesBefore := citeOffset
 			query := parseToolQuery(tc.Args)
+			if tc.Name == "create_file" {
+				query = createFileName(tc.Args)
+			}
 			toolStart := time.Now()
 			// Live status for the duration of the call; cleared when it returns.
 			at.setBusy(busyLabel(tc.Name, query))
 			var resultText string
 			var sources []turnSource
+			var file *turnFile
 			kind := "web"
 
 			if tc.Name == "quartermaster_inspect" || tc.Name == "quartermaster_configure" {
@@ -1079,6 +1090,15 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 			} else if tc.Name == "memory_save" || tc.Name == "memory_delete" {
 				kind = "memory"
 				query, resultText = tm.dispatchMemory(at, tc)
+			} else if tc.Name == "create_file" {
+				kind = "file"
+				query, resultText, file = tm.dispatchFile(ctx, at, tc, filesMade)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if file != nil {
+					filesMade++
+				}
 			} else if tc.Name == "wiki_search" {
 				kind = "wiki"
 				if wikiCount >= maxWiki {
@@ -1493,6 +1513,7 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 			at.appendSearch(turnSearch{
 				Query: query, Results: resultText, Kind: kind,
 				At: contentLen, ReasoningAt: reasoningLen, DuringReasoning: during, Sources: sources,
+				File: file,
 			}, citations)
 		}
 		// Hold a label up across the prefill of the tool output. Cleared by the

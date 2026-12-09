@@ -118,6 +118,31 @@ card handler re-fetches (`loadMemories()`) so a save shows up in the panel witho
 `"memory"` does **not** replay into history — the recorded query is the fact, not the call's
 arguments, and a replayed `memory_save` reads as a second save.
 
+## Created files (`lib/files.ts` + `playground/FileAttachments.svelte`)
+
+`create_file` lets the model write a document (md, html, pdf, txt, csv, json). The server writes
+it and records a `"file"` card (see `internal/server/playground.md`, "Created files"). It is
+advertised with `ALWAYS_TOOLS` (`assistantEnabled`). Adding it changed every chat's KV prefix
+once, and its description must stay byte-stable from now on. The description tells the model to
+use it only when a file is asked for or the output is a standalone document. A weak model that
+writes a file for every answer is the failure to watch for.
+
+`ChatMessage` renders the cards as a row under the bubble (`createdFiles`), shown as soon as one
+exists rather than held back like Sources. A successful create is left out of the Sources fold
+(it is not a source). A failed one stays there so its message can be read. In the reasoning
+trail it reads "Created: <name>".
+
+**Actions differ by where the UI runs** (`inApp = isNative || isEmbedded`):
+
+| | App window (or a tab in it) | Browser / phone |
+|---|---|---|
+| Click | `POST /api/files/open`: the OS default app | new tab: PDF/HTML render natively, `.md` via `?render=1` |
+| Corner, text formats | copies the text (`navigator.clipboard`) | same |
+| Corner, PDF | `POST /api/files/clipboard`: the FILE itself, pastes into a chat or a folder | download link instead (a browser cannot put a file on the clipboard) |
+
+A failed open in the app falls back to the browser tab. The corner button is hover-revealed and
+carries `[@media(hover:none)]:opacity-100`.
+
 ## Click-through answer wizard (`lib/askBlock.ts` + `playground/AskWizard.svelte`)
 
 A mode that has to pin down a brief (shopping stage 1) ends its turn with a ```ask fenced JSON block

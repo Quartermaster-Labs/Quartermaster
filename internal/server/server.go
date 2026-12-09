@@ -1100,6 +1100,10 @@ func (s *Server) routes() {
 	mux.Handle("PUT /api/musicscores", apiChain.ThenFunc(s.handlePlaygroundMusicScores))
 	mux.Handle("POST /api/media", apiChain.ThenFunc(s.handlePlaygroundMediaUpload))
 	mux.Handle("GET /api/media/{file...}", apiChain.ThenFunc(s.handlePlaygroundMedia))
+	// Desktop actions on a file the assistant created (filesapi.go): loopback
+	// callers only, checked in the handler.
+	mux.Handle("POST /api/files/open", apiChain.ThenFunc(s.handleFilesOpen))
+	mux.Handle("POST /api/files/clipboard", apiChain.ThenFunc(s.handleFilesClipboard))
 	// Assistant memory is server-owned (model AND browser write it) — per-entry
 	// CRUD, not the whole-blob PUT the other per-user files use. See memories.go.
 	mux.Handle("GET /api/memories", apiChain.ThenFunc(s.handleMemories))

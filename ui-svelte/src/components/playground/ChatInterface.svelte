@@ -47,6 +47,7 @@
   import { FETCH_PAGE_TOOL } from "../../lib/fetchPage";
   import { CONVERT_CURRENCY_TOOL } from "../../lib/currency";
   import { ALWAYS_TOOLS, EXTRA_TOOLS } from "../../lib/assistantTools";
+  import { CREATE_FILE_TOOL } from "../../lib/files";
   import { MEMORY_TOOLS, memoryBlock } from "../../lib/memoryTools";
   import { playgroundStores } from "../../stores/playgroundActivity";
   import { getTextContent, getImageUrls, forModel } from "../../lib/types";
@@ -916,6 +917,7 @@
       // answer, and every advertised tool is prefix the KV cache has to carry.
       ...(!isRewrite && $shoppingStore ? [CONVERT_CURRENCY_TOOL] : []),
       ...(assistantEnabled ? ALWAYS_TOOLS : []),
+      ...(assistantEnabled ? [CREATE_FILE_TOOL] : []),
       ...(extrasEnabled ? EXTRA_TOOLS : []),
       ...(memoryEnabled ? MEMORY_TOOLS : []),
       ...(wikiEnabled ? [WIKI_TOOL] : []),

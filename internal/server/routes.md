@@ -174,5 +174,7 @@ See [`playground.md`](playground.md).
 `GET`/`PUT /api/{chats,imagechats,videochats,speechchats,musicchats,musicscores,prefs}`; `GET /api/media/{file...}`;
 `POST /api/media` (raw audio/image body, returns `{url}`; how the Music tab stores results);
 assistant memory `GET`/`POST /api/memories` + `DELETE /api/memories/{id}` (`memories.go`);
+assistant-created files: `GET /api/media/doc/*` with `?name=`/`?download=1`/`?render=1` (`serveDoc`), and the
+loopback-only, Windows-only `POST /api/files/open` + `/api/files/clipboard` (`filesapi.go`);
 server-run turns `POST /api/chats/turn` + `/stream`, `/state`, `/approve` + `DELETE` (`turns.go`);
 chat compaction `POST /api/chats/compact` (`turnscompact.go`).

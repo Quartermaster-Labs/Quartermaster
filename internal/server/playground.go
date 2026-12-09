@@ -344,6 +344,9 @@ func extMime(ext string) string {
 // video/webm. extMime alone would call a clip audio and browsers would refuse
 // to paint it. Empty means "let http.ServeFile guess".
 func mediaMime(kind, ext string) string {
+	if kind == "doc" {
+		return docFormats[ext] // files the assistant created (turnsfiles.go)
+	}
 	if kind == "video" {
 		switch ext {
 		case "mp4":
@@ -392,6 +395,13 @@ func (p *Playground) gcMedia(user string) {
 			}
 			if !bytes.Contains(refs, []byte("/api/media/"+k.Name()+"/"+f.Name())) {
 				os.Remove(filepath.Join(dir, f.Name()))
+				if k.Name() == "doc" {
+					// Its named copies (filesapi.go) go with it.
+					hash := strings.TrimSuffix(f.Name(), filepath.Ext(f.Name()))
+					if hash != "" && filepath.IsLocal(hash) {
+						os.RemoveAll(filepath.Join(p.filesDir(user), hash))
+					}
+				}
 			}
 		}
 	}
@@ -922,9 +932,15 @@ func (s *Server) handlePlaygroundMedia(w http.ResponseWriter, r *http.Request) {
 	// Name the type ourselves where we can: Go's extension table is
 	// registry-backed on Windows, so .webm/.mp4 can come back as
 	// application/octet-stream and a <video> then refuses to play it.
-	if m := mediaRefRe.FindStringSubmatch("/api/media" + file); m != nil {
+	m := mediaRefRe.FindStringSubmatch("/api/media" + file)
+	if m != nil {
 		if ct := mediaMime(m[1], m[3]); ct != "" {
 			w.Header().Set("Content-Type", ct)
+		}
+	}
+	if m != nil && m[1] == "doc" {
+		if serveDoc(w, r, filepath.Join(p.mediaDir(user), filepath.FromSlash(file)), m[3]) {
+			return
 		}
 	}
 	http.ServeFile(w, r, filepath.Join(p.mediaDir(user), filepath.FromSlash(file)))
