@@ -2,7 +2,6 @@ package autogen
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -125,78 +124,27 @@ func isImageArch(arch string) bool {
 // offload decision, since --max-vram does the fine-grained fitting in sd.cpp.
 const imageComputeOverheadGB = 1.5
 
-// fileGB is a component file's on-disk size in GiB, or 0 when it cannot be
-// stat'd. A missing file is charged nothing on purpose: the emitted config still
-// has to be produced for a box whose components are not downloaded yet, and
-// over-charging a path that does not exist would shrink --max-vram for a model
-// that is about to be reported as broken anyway (see the missing-roles WARNING).
-func fileGB(p string) float64 {
-	p = strings.TrimSpace(p)
-	if p == "" {
-		return 0
-	}
-	fi, err := os.Stat(p)
-	if err != nil {
-		return 0
-	}
-	return float64(fi.Size()) / (1 << 30)
-}
-
-// graphBudget is the number handed to --max-vram, which is NOT a VRAM cap.
+// --max-vram is handed the model's WHOLE budget, because it is a cap on the
+// card, weights included. sd-server's help, every build since at least
+// master-1106: "per-device budget in GiB for managed weights, runner buffers,
+// and idle backend buffers" (1154 added the idle buffers). Its auto-fit places
+// each component's params on the GPU while they fit under that number and parks
+// the rest in RAM, another GPU, or disk.
 //
-// sd-server: "maximum VRAM budget in GiB for graph-cut segmented execution". It
-// is the size one MERGED graph segment may reach, so a larger value fuses more
-// nodes into a single allocation. Handing it the whole card is therefore not the
-// safe direction, it is the dangerous one: the weights are already sitting in
-// that VRAM, so sd.cpp merges against space that does not exist and the
-// allocation fails at sampling, not at load (params load lazily: --eager-load is
-// off by default, so a model reports "ready" seconds before it tries this).
+// v77 to v158 read the flag as the size of one merged graph segment and
+// subtracted the resident weights first. Krea 2 Turbo shows what that cost
+// (master-1154-rocm, RX 7900 XTX): budget 21.3 minus a 12.8GB DiT, the VAE and
+// a GPU-pinned 4.9GB text encoder emitted --max-vram 3.5. The process then held
+// 4.26GB of dedicated VRAM and 13.68GB of GPU-shared system RAM. That was 15.5GB
+// private, kept for the model's whole TTL because the residency TTL defaults to
+// never, while ~17GB of the card sat idle.
 //
-// That is a 24GB card OOMing on a 2.7GiB compute buffer while nominally holding
-// a 22.3GB budget, which is what LTX-2.5 (14.6GB resident + two VAEs) hit.
-//
-// So the budget is what is LEFT once everything we told sd-server to keep on the
-// GPU is paid for:
-//
-//   - offload=false: the diffusion weights are resident, so they come off.
-//   - offload=true: --offload-to-cpu puts them in RAM (an image model's VAE follows),
-//     so the card is free for the graph and the whole budget stands. This is
-//     also the only configuration in which --stream-layers does anything.
-//   - the text encoder is on CPU by default (te=cpu) and charged only when an
-//     override pins it back onto the GPU.
-//
-// When that subtraction leaves less than 1 GiB the answer is NOT a small
-// positive number. A literal --max-vram 1 is a one-gigabyte graph budget, which
-// is both the tightest legal value and an immediate GGML_ASSERT on a video
-// model, and 0 means something else again ("disables graph splitting"). So the
-// floor hands the question to sd-server instead, as --max-vram -1: a negative
-// value is the RESERVE, i.e. "use live free VRAM, sparing 1 GiB".
-//
-// Delegating is not a cop-out here, it is the more accurate answer. The
-// arithmetic above prices every component as GPU-resident, but sd-server's own
-// placement planner routinely parks the text encoder's and the VAE's params in
-// RAM, so `resident` overcharges by several GB and the budget it derives is far
-// below what the card will actually have free. Measured on LTX-2.5 (14.6GB DiT
-// + two VAEs on a 24GB card): the computed floor emitted --max-vram 1 and
-// crashed, while --max-vram -1 yielded a 23386 MiB budget and generated.
-func graphBudget(budget float64, row GgufRow, comp imageComponents, ov *Override, offload bool) float64 {
-	if offload {
-		return budget
-	}
-	resident := row.SizeGB
-	if ov == nil || ov.VaeOnCpu != "on" {
-		resident += fileGB(comp.vae) + fileGB(comp.audioVae)
-	}
-	if ov != nil && ov.TeOnCpu == "off" {
-		resident += fileGB(comp.clipL) + fileGB(comp.clipG) + fileGB(comp.t5) + fileGB(comp.llm) + fileGB(comp.llmVision)
-	}
-	if g := budget - resident; g >= 1 {
-		// One decimal: the YAML comment prints this number too, and a raw
-		// float64 subtraction renders as 7.689999999999999.
-		return float64(int(g*10)) / 10
-	}
-	return -1
-}
+// The LTX-2.5 out-of-memory that motivated the subtraction (a 2.7GiB compute
+// buffer failing under a nominal 22.3GB budget) fits a different cause better:
+// the card never had 22.3GB free beside the desktop. liveMaxVram now covers
+// that at spawn by lowering this number to live free VRAM minus headroom. The
+// same LTX load generated at --max-vram -1, which is "live free minus 1 GiB",
+// i.e. the whole card.
 
 // emitImageModel writes an sd-server YAML entry for a diffusion GGUF. The
 // capabilities in:[text] out:[image] block is what makes /v1/models report
@@ -583,8 +531,7 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	//
 	// Full-checkpoint archs bake their encoders/VAE — wire nothing external.
 	// Split archs draw component files from the shared pool (per-model override
-	// wins). Resolved BEFORE the argv literal because --max-vram is priced off
-	// what these components weigh, not just off the diffusion gguf.
+	// wins).
 	fullCkpt := isFullCheckpointArch(arch)
 	modelFlag := "--diffusion-model"
 	if fullCkpt {
@@ -594,7 +541,10 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	if !fullCkpt {
 		comp, missing = resolveComponents(s.Encoders, ov, arch, name, encoderPoolFor(s.RootList()), condHidden, vid)
 	}
-	graph = graphBudget(budget, row, comp, ov, offload)
+	// The whole budget, weights included: see the --max-vram note above
+	// emitImageModel. graph stays a separate return so the YAML comment keeps
+	// naming the number the launch line carries.
+	graph = budget
 	// Per-model backend pick from the config editor (Override.Backend) or the
 	// ★Default image entry; fall back to the legacy derived exe.
 	sdExe := imageExe(s, ov)
@@ -777,9 +727,9 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 		// CPU it stops being a rounding error and becomes a large share of the
 		// whole render. The premise fails too: the spike was dangerous precisely
 		// because offloading an IMAGE model left ~1.5GB of headroom, but a video
-		// model that offloads hands its ENTIRE budget to the graph (graphBudget
-		// returns the full budget when offload is set), so the decode has room on
-		// the GPU it was being protected from. Override .VaeOnCpu = "on" is still
+		// model that offloads has its weights in RAM and the whole --max-vram
+		// budget on the card, so the decode has room on the GPU it was being
+		// protected from. Override .VaeOnCpu = "on" is still
 		// there for a box that wants it anyway.
 	}
 	// Generation defaults applied when a request omits them. An image model
@@ -1230,11 +1180,9 @@ func emitImageModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
 	writeMissingComponents(b, missing)
 	writeSingleDeviceEnv(b, s, imageExe(s, ov), ov)
-	// Admission estimate = the whole budget this model was sized against, NOT the
-	// --max-vram it launches with: that one is only the graph-cut headroom left
-	// once the resident weights are paid for, so charging the scheduler that
-	// number would book a 14GB model as if it were the 7GB of slack around it.
-	// True peak during sampling/VAE decode runs above it, which is why the
+	// Admission estimate = the whole budget this model was sized against, which
+	// is also the --max-vram it launches with, so the scheduler books exactly
+	// the cap sd-server places its weights and buffers under. True peak during sampling/VAE decode runs above it, which is why the
 	// scheduler additionally refuses to spawn anything while a render is in
 	// flight (see FIFO.imageRenderInFlight) rather than trusting this number
 	// alone.

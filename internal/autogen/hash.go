@@ -438,7 +438,10 @@ const hashCacheSuffix = ".modelhash"
 // v158: a Qwen4 shard 1 with no n-gram table of its own borrows the one a family
 // sibling loads (inheritNgramTables: name tier + header + NgramLayout gate), so
 // it gets --ple instead of a launch that exits on the missing shard 2.
-const genVersion = "v158"
+// v159: sd-server --max-vram is the model's whole budget. It caps weights plus
+// buffers, so subtracting the resident weights (v77) parked most of a resident
+// model's weights in shared system RAM (Krea: 3.5GB cap, 13.7GB in RAM).
+const genVersion = "v159"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -326,29 +326,30 @@ func TestStreamLayers_FollowsOffload(t *testing.T) {
 // rendered argv instead.
 func mustLines(cmd ComposedCmd, _, _ float64, _ bool, _ []string) []string { return cmd.Lines }
 
-// --max-vram is a graph-cut budget, not a VRAM cap, so it prices the headroom
-// left AFTER everything we told sd-server to keep on the card. Handing it the
-// whole budget while the weights sit in that same VRAM is what let a 24GB card
-// fail a 2.7GiB compute-buffer allocation on LTX-2.5.
-func TestGraphBudget_PricesHeadroomNotTheCard(t *testing.T) {
-	row := GgufRow{SizeGB: 14.6}
-	comp := imageComponents{}
-
-	// Resident weights come off the top.
-	if got := graphBudget(22.3, row, comp, nil, false); got != 7.7 {
-		t.Errorf("resident: graphBudget = %v, want 7.7", got)
-	}
-	// Offloaded weights do not: they are in RAM, so the card is the graph's.
-	if got := graphBudget(22.3, row, comp, nil, true); got != 22.3 {
-		t.Errorf("offloaded: graphBudget = %v, want 22.3", got)
-	}
-	// No headroom left hands the question to sd-server rather than guessing a
-	// small positive number: -1 is the RESERVE form ("live free VRAM, sparing
-	// 1 GiB"). Neither 0 (which means "disable graph splitting") nor a literal
-	// 1 (a one-gigabyte graph budget, which GGML_ASSERTs on a video model) is
-	// the answer, and the planner knows where the params actually landed.
-	if got := graphBudget(14.0, row, comp, nil, false); got != -1 {
-		t.Errorf("over budget: graphBudget = %v, want the -1 reserve form", got)
+// --max-vram caps weights plus buffers on the card, so it gets the model's WHOLE
+// budget. Subtracting the resident weights first (v77-v158) handed Krea 2 Turbo
+// 3.5GB of a 21.3GB budget, and sd-server parked 13.7GB of its weights in
+// shared system RAM. Resident or offloaded, GPU-pinned encoder or not, the cap
+// is the budget.
+func TestMaxVram_IsTheWholeBudget(t *testing.T) {
+	s := Settings{SdServerExe: "sd-server", TargetVramGB: 22.3, VramOverheadGB: 1, Threads: 4,
+		Encoders: EncoderSet{QwenLlm: "qwen.gguf"}}
+	for _, c := range []struct {
+		label string
+		size  float64
+		ov    *Override
+	}{
+		{"resident", 12.8, nil},
+		{"resident, encoder pinned to the GPU", 12.8, &Override{TeOnCpu: "off"}},
+		{"offloaded", 28, nil},
+	} {
+		cmd, budget, graph, _, _ := imageCmdLines(s, GgufRow{FullPath: `D:\models\krea.gguf`, SizeGB: c.size}, c.ov, "qwen_image", "krea", 0, videoInfo{})
+		if budget != 21.3 || graph != budget {
+			t.Errorf("%s: budget=%v graph=%v, want both 21.3", c.label, budget, graph)
+		}
+		if j := strings.Join(cmd.Lines, " "); !strings.Contains(j, "--max-vram 21.3") {
+			t.Errorf("%s: launch line lacks --max-vram 21.3: %s", c.label, j)
+		}
 	}
 }
 

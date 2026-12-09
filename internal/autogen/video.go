@@ -84,11 +84,12 @@ func latentFrames(frames, comp int) int {
 //
 // The flat number was wrong in a way that only bites big models. A 22B LTX at
 // Q4 is 14.6GB, and 14.6+4.0 fits inside a 24GB card's ~22.3GB budget, so the
-// sizer concluded "resident", set offload=false, and graphBudget then handed
-// --max-vram whatever was LEFT - 5.9GB - to run a 14k-token joint audio+video
-// graph in. sd.cpp graph-cuts to fit, fails, and the driver backs the
-// allocation with host memory: a silent spill into shared memory rather than an
-// error. It gets worse the longer the clip, and LTX-2.5 is specified to 20s, so
+// sizer concluded "resident" and set offload=false, leaving 14.6GB of weights
+// plus a 14k-token joint audio+video graph to share a card that cannot hold
+// both. The driver backs the overflow with host memory: a silent spill into
+// shared memory rather than an error. (Until v159 --max-vram was also cut to
+// the 5.9GB left over, which made the spill worse; see the --max-vram note in
+// image.go.) It gets worse the longer the clip, and LTX-2.5 is specified to 20s, so
 // the flat constant is off by ~3x at the top of the model's own range.
 //
 // Scaling is RELATIVE to the family's own default profile, deliberately:
@@ -491,10 +492,8 @@ func emitVideoModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 	fmt.Fprintf(b, "    ttl: %d\n", s.TtlSec)
 	writeMissingComponents(b, missing)
 	writeSingleDeviceEnv(b, s, imageExe(s, ov), ov)
-	// Admission estimate = the budget this model was sized against, not the
-	// --max-vram it launches with (that is only the graph headroom left once the
-	// resident weights are paid for),
-	// the same accepted under-charge the image path makes: the true peak during
+	// Admission estimate = the budget this model was sized against, which is
+	// also its --max-vram cap. Same accepted under-charge as the image path: the true peak during
 	// 3D VAE decode runs above it, and the scheduler's in-flight guard is what
 	// actually keeps a second process from spawning underneath a render.
 	writeEstVram(b, budget)

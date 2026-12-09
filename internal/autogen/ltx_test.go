@@ -343,9 +343,9 @@ func TestAutogen_EmbedWidthFallback(t *testing.T) {
 
 // The video compute overhead has to price the profile a model ACTUALLY launches
 // with. The flat constant it replaced put a 22B LTX (14.6GB) under a 24GB card's
-// 22.3GB budget at EVERY clip length, so the model stayed resident and
-// graphBudget handed the sampler only the 5.9GB left over - to run a graph whose
-// token count grows linearly with --video-frames. That is a silent spill into
+// 22.3GB budget at EVERY clip length, so the model stayed resident beside a
+// graph whose token count grows linearly with --video-frames and that the card
+// cannot also hold. That is a silent spill into
 // shared memory, and LTX-2.5 is specified to 20s, so the miss is ~3x at the top
 // of the model's own range.
 func TestAutogen_VideoComputeOverheadScalesWithProfile(t *testing.T) {
