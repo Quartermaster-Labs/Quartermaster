@@ -3,14 +3,15 @@
   import { tip } from "../../lib/tooltip";
   import { renderMarkdown, renderStreamingMarkdown, finalizeStreamingMarkdown, createStreamingCache } from "../../lib/markdown";
   import type { RenderedBlock } from "../../lib/markdown";
-  import { Copy, Check, Pencil, X, Save, RefreshCw, ChevronRight, Search, BookOpen, PenLine, Wrench, Reply, Youtube, FileText, ArrowRightLeft, Clock, Calculator, Ruler, CloudSun, Rss, Captions, Sparkles, Volume2, Volume1, VolumeX, Loader2, Square, BrainCircuit, Gauge } from "lucide-svelte";
+  import { Copy, Check, Pencil, X, Save, RefreshCw, ChevronRight, Search, BookOpen, PenLine, Wrench, Reply, Youtube, FileText, ArrowRightLeft, Clock, Calculator, Ruler, CloudSun, Rss, Captions, FilePlus, Sparkles, Volume2, Volume1, VolumeX, Loader2, Square, BrainCircuit, Gauge } from "lucide-svelte";
   import { speakStreamed } from "../../lib/speechApi";
   import { speechRanges, showSpeechHighlight, clearSpeechHighlight } from "../../lib/speechHighlight";
   import { effectiveTtsModel, chatTtsVoiceStore, chatTtsVolumeStore, chatTtsRateStore } from "../../stores/playground";
   import { getTextContent, getImageUrls } from "../../lib/types";
   import { splitFileBlocks } from "../../lib/attachments";
   import { activityLabel, harmonyToThink, thinkSummary } from "../../lib/reasoning";
-  import type { ContentPart, QmApproval } from "../../lib/types";
+  import type { ContentPart, QmApproval, CreatedFile } from "../../lib/types";
+  import FileAttachments from "./FileAttachments.svelte";
   import RewriteDiff from "./RewriteDiff.svelte";
   import YouTubeEmbed from "./YouTubeEmbed.svelte";
   import { extractYouTubeIds } from "../../lib/youtube";
@@ -40,7 +41,7 @@
     reasoningTitle?: string;
     thinkTitles?: string[];
     genTimeMs?: number;
-    searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[] }[];
+    searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[]; file?: CreatedFile }[];
     citations?: { n: number; title: string; url: string; wikiId?: string }[];
     approval?: QmApproval;
     onApprove?: (id: string, accept: boolean) => void;
@@ -166,7 +167,7 @@
   // Searches are recorded separately with the content offset (`at`) where they
   // ran. Build one ordered timeline so think boxes and search blocks render
   // inline between the surrounding text, not pinned to the top.
-  type SearchHit = { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed"; sources?: { title: string; url: string }[] };
+  type SearchHit = { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file"; sources?: { title: string; url: string }[]; file?: CreatedFile };
   type SubItem = { type: "text"; text: string } | { type: "search"; search: SearchHit };
   type Segment =
     | { kind: "text"; text: string; idx: number }
@@ -284,7 +285,25 @@
   // Answer-phase tool calls (searches/wiki fired outside reasoning). Collected
   // into one collapsible "Sources" header below the answer instead of dotted
   // inline — the in-`Thought` searches still nest in the reasoning trail.
-  let answerSearches = $derived(timeline.filter((s) => s.kind === "search").map((s) => (s as Extract<Segment, { kind: "search" }>).search));
+  // A created file is not a source: it shows in the attachment row below, so
+  // only a FAILED create_file call stays here, where its message can be read.
+  let answerSearches = $derived(
+    timeline
+      .filter((s) => s.kind === "search")
+      .map((s) => (s as Extract<Segment, { kind: "search" }>).search)
+      .filter((s) => !(s.kind === "file" && s.file)),
+  );
+  // Files this turn created (create_file), in the order they were made.
+  let createdFiles = $derived.by(() => {
+    const seen = new Set<string>();
+    const out: CreatedFile[] = [];
+    for (const s of searches ?? []) {
+      if (s.kind !== "file" || !s.file || seen.has(s.file.url)) continue;
+      seen.add(s.file.url);
+      out.push(s.file);
+    }
+    return out;
+  });
 
   // Index of the final text segment — the only one that grows while streaming,
   // so it gets the incremental markdown renderer; earlier ones are static.
@@ -891,6 +910,9 @@
       {:else if search.kind === "feed"}
         <Rss class="w-3 h-3 shrink-0" />
         <span class="font-medium truncate">Read feed: {search.query || "feed"}</span>
+      {:else if search.kind === "file"}
+        <FilePlus class="w-3 h-3 shrink-0" />
+        <span class="font-medium truncate">{search.file ? "Created" : "Could not create"}: {search.query || "file"}</span>
       {:else}
         <Search class="w-3 h-3 shrink-0" />
         <span class="font-medium truncate">Searched: {search.query || "the web"}</span>
@@ -1416,6 +1438,13 @@
       {/if}
     {/if}
   </div>
+  <!-- Files the assistant created this turn. Shown as soon as one exists, not
+       held back like Sources: a file is a result, and it does not shift. -->
+  {#if role === "assistant" && createdFiles.length > 0}
+    <div class="w-full sm:w-4/5 mt-2">
+      <FileAttachments files={createdFiles} />
+    </div>
+  {/if}
   <!-- The ONE Sources section for the whole message: every answer-phase tool call
        (the in-`Thought` ones stay nested in their reasoning trail) followed by the
        deduped source pills. Both used to render their own "Sources" header.

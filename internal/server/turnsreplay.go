@@ -150,6 +150,9 @@ func replayCall(s turnSearch) (name, args string, ok bool) {
 		// arguments, and a replayed memory_save would read as a second save of
 		// something already stored.
 		//
+		// "file": create_file's arguments are the whole document. Rebuilding
+		// the call would resend it as prompt, for a file that already exists.
+		//
 		// "quartermaster" and anything a later version adds: a config action is
 		// not reference data, and guessing which of the two QM tools ran (the
 		// kind does not say) would put a call in the history that never happened.

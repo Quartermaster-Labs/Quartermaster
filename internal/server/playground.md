@@ -444,3 +444,49 @@ fact, not the call's arguments, and a rebuilt `memory_save` reads as a second sa
 the verbatim record replays its real call and its real result, which says the memory was stored.) `time` and `units` are
 skipped for the mirror-image reason: they record a rendered label ("15.6 in → cm") rather than their
 arguments, so replaying them would put a call in the transcript that could not have been made.
+
+## Created files (`turnsfiles.go`, `filesapi.go`, `osfiles_*.go`)
+
+The `create_file` tool (advertised in `ui-svelte/src/lib/files.ts`, always on with the other
+assistant tools) writes a document the user can open, copy or paste into another chat. Formats:
+md, html, pdf, txt, csv, json. PDF is the same HTML a browser would show, printed by headless
+Edge/Chromium (`internal/docrender`); with no such browser the tool tells the model to write html
+or md instead.
+
+- **Storage is the media pipeline.** The file is `media/doc/<hash16>.<ext>` (`storeDoc`, same
+  locking as `POST /api/media`) and the turn records a `"file"` card (`turnSearch.File`, a
+  `turnFile`). Because the ref sits in chats.json, `gcMedia` keeps the file exactly as long as a
+  chat names it, and it persists and replays through the same paths as every other card.
+- **Doc extensions are NOT in `extMime`.** `inlineMedia` would otherwise turn a created PDF into a
+  `data:` URL in the model's history on the next turn. `mediaMime` answers `kind == "doc"` from
+  `docFormats` instead.
+- **The model never sees the URL**, only "Created X, attached under your reply". A
+  model that has the link pastes it into the answer, and the reply then shows the file twice.
+- **The replay fallback skips `"file"`**: rebuilding the call would resend the whole document as
+  prompt for a file that already exists.
+- Limits: 512 KB of content per file, 8 files per turn. Filenames are sanitized
+  (`sanitizeFilename`): base name only, no Windows-reserved characters or device names, max 80
+  runes, extension forced to the format.
+
+**Serving (`serveDoc`).** Every doc gets `nosniff`, and every doc except PDF gets
+`Content-Security-Policy: sandbox allow-scripts allow-popups ...` plus `docrender.LocalCSP`. The
+sandbox is load-bearing: model-written HTML is served from the playground's own origin, and
+without an opaque origin a script in it could call `/api/*` with the user's cookie. PDF is
+exempt because Chromium's PDF viewer cannot load inside a sandboxed document (blank tab), and a
+PDF runs no page script. `?name=` sets the `Content-Disposition` filename, `?download=1` makes it
+an attachment, and `?render=1` on Markdown serves it rendered to HTML (goldmark, raw HTML escaped).
+
+**Desktop actions** (`POST /api/files/open`, `POST /api/files/clipboard`). The app window runs on
+the server's machine, so it can open a file in its default app and copy a PDF as a real FILE.
+These act on the server's desktop, so they have the same gates as `/api/app/quit`: loopback
+`RemoteAddr` only (never a forwarded header), and a JSON body, which needs a CORS preflight that
+nothing answers. The handler copies the file to `%TEMP%/quartermaster/files/<hash>/<name>` so the
+viewer or the target chat sees its real name, and adds a CSP `<meta>` to HTML because a file
+opened from disk is outside the sandbox header. Copies older than a day are swept. Open uses
+`ShellExecute`. `.md` has no default app on a stock Windows, so a failed open of Markdown renders
+an `.html` sibling and opens that. The clipboard is `CF_HDROP` plus "Preferred DropEffect" = copy.
+It needs an owner window, because `OpenClipboard(NULL)` + `EmptyClipboard` makes
+`SetClipboardData` fail, so a message-only STATIC window lives for the call on a locked OS thread.
+`TestOSFiles_ClipboardLive` (opt-in, `QM_CLIPBOARD_LIVE=1`) reads the copy back through
+PowerShell's `FileDropList`. Both endpoints are Windows-only (`osFilesSupported`). Elsewhere they
+501 and the client uses the browser path.
