@@ -2,6 +2,7 @@ package docrender
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -71,10 +72,29 @@ func TestPDF(t *testing.T) {
 		}
 		return
 	}
+	if errors.Is(err, ErrNoSandbox) {
+		t.Skipf("browser present but unsandboxable here: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(string(data), "%PDF-") {
 		t.Fatalf("not a PDF: %q", string(data[:min(20, len(data))]))
+	}
+}
+
+// An abort prints a stack trace after the FATAL line, so the last line says
+// nothing. failureLine must surface the FATAL one, which PDF then classifies.
+func TestFailureLine(t *testing.T) {
+	out := "[1:1:1209/101024.1:ERROR:bus.cc(407)] Failed to connect\n" +
+		"[1:1:1209/101024.2:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! Ubuntu 23.10+ ...\n" +
+		"#0 0x55d4 base::debug::CollectStackTrace()\n" +
+		"[end of stack trace]\n"
+	got := failureLine(out)
+	if !strings.Contains(got, "No usable sandbox!") {
+		t.Fatalf("failureLine = %q, want the FATAL line", got)
+	}
+	if got := failureLine("one\nlast words\n"); got != "last words" {
+		t.Fatalf("no FATAL: got %q, want the last line", got)
 	}
 }

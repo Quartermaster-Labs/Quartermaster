@@ -213,6 +213,9 @@ func (tm *turnManager) dispatchFile(ctx context.Context, at *activeTurn, tc tool
 		if errors.Is(err, docrender.ErrNoBrowser) {
 			return name, "PDF output is unavailable on this server (no Chromium-based browser installed). Create the file as html or md instead.", nil
 		}
+		if errors.Is(err, docrender.ErrNoSandbox) {
+			return name, "PDF output is unavailable on this server (the browser cannot run sandboxed here). Create the file as html or md instead.", nil
+		}
 		if err != nil {
 			// The caller checks ctx.Err() and abandons the turn; this text is
 			// only ever read when the render itself failed.

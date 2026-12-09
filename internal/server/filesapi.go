@@ -162,8 +162,16 @@ func (s *Server) fileAction(w http.ResponseWriter, r *http.Request, act func(pat
 		http.Error(w, "not a created file", http.StatusBadRequest)
 		return
 	}
-	src := filepath.Join(p.mediaDir(user), "doc", m[2]+"."+m[3])
-	path, err := materializeDoc(src, m[2], sanitizeFilename(req.Name, m[3]), m[3])
+	// The regex already pins hash and ext and sanitizeFilename strips every
+	// separator; IsLocal is the belt to those braces (no "..", no absolute
+	// path, no reserved device name), and the check CodeQL recognizes.
+	hash, stored, name := m[2], m[2]+"."+m[3], sanitizeFilename(req.Name, m[3])
+	if !filepath.IsLocal(hash) || !filepath.IsLocal(stored) || !filepath.IsLocal(name) {
+		http.Error(w, "not a created file", http.StatusBadRequest)
+		return
+	}
+	src := filepath.Join(p.mediaDir(user), "doc", stored)
+	path, err := materializeDoc(src, hash, name, m[3])
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
 		return

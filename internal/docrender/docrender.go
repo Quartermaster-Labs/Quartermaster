@@ -33,6 +33,13 @@ import (
 // unavailable on this host (typically a Linux/Docker install without Chromium).
 var ErrNoBrowser = errors.New("PDF output needs Microsoft Edge, Google Chrome or Chromium installed on the server")
 
+// ErrNoSandbox means the browser is installed but aborted because it could not
+// build its sandbox. The usual cause is Ubuntu 24.04+ refusing unprivileged user
+// namespaces to a Chromium that ships no AppArmor profile (a bare download, a
+// CI image). PDF output stays off rather than retry with --no-sandbox: the page
+// is model-written, and the sandbox is the layer under the CSP.
+var ErrNoSandbox = errors.New("the browser could not start its sandbox on this system")
+
 // md is GitHub-flavoured (tables, strikethrough, task lists, autolinks). Raw
 // HTML inside Markdown stays escaped (goldmark's default, no WithUnsafe): a
 // Markdown document that smuggles a <script> should read as text.
@@ -165,7 +172,9 @@ func findBrowser() string {
 			return c
 		}
 	}
-	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge"} {
+	// Vendor packages first: on Ubuntu they ship the AppArmor profile that lets
+	// the sandbox start, where a bare chromium on PATH often has none.
+	for _, name := range []string{"google-chrome-stable", "google-chrome", "microsoft-edge", "chromium", "chromium-browser"} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
 		}
@@ -228,7 +237,11 @@ func PDF(ctx context.Context, doc string) ([]byte, error) {
 		return nil, fmt.Errorf("PDF render timed out after %s", pdfTimeout)
 	}
 	if runErr != nil {
-		return nil, fmt.Errorf("PDF render failed: %v: %s", runErr, strings.TrimSpace(lastLine(string(combined))))
+		why := failureLine(string(combined))
+		if strings.Contains(strings.ToLower(why), "sandbox") {
+			return nil, fmt.Errorf("%w: %s", ErrNoSandbox, why)
+		}
+		return nil, fmt.Errorf("PDF render failed: %v: %s", runErr, why)
 	}
 	return nil, errors.New("PDF render produced no file")
 }
@@ -239,6 +252,22 @@ func fileURL(p string) string {
 		p = "/" + p // C:/x -> /C:/x
 	}
 	return "file://" + p
+}
+
+// failureLine picks the line that says why the browser died: its first FATAL
+// log line when there is one (an abort prints a stack trace after it, so the
+// last line is only "[end of stack trace]"), else the last line.
+func failureLine(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, ":FATAL:") {
+			l = strings.TrimSpace(l)
+			if len(l) > 300 {
+				l = l[:300]
+			}
+			return l
+		}
+	}
+	return strings.TrimSpace(lastLine(out))
 }
 
 func lastLine(s string) string {
