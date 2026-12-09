@@ -119,6 +119,12 @@ there is no single number to size against.
 Emit + its own sizing path (not the LLM one): `--diffusion-model`, VAE / CLIP-L / CLIP-G / T5 /
 text-encoder component paths, `--max-vram`, offload-to-cpu, VAE tiling,
 `imageComputeOverheadGB`. `capabilities in:[text] out:[image]`.
+
+**`--max-vram` is the model's whole budget** (same number as `estVramGB`). sd-server reads it as a
+per-device cap on weights plus buffers and parks whatever does not fit in RAM. v77-v158 subtracted
+the resident weights first, as if it were a graph-segment size, and Krea 2 Turbo ran with 3.5 GB of
+weights on the card and 13.7 GB in shared system RAM. `liveMaxVram` lowers it at spawn to live free
+VRAM minus 1 GB.
 Per-model image knobs live on `Override` (`VaePath`/`ClipLPath`/`ClipGPath`/`T5Path`/
 `TextEncoderPath`/`OffloadToCpu`/`TeOnCpu`/`VaeTiling`/`DiffusionFa`/`DefaultSteps`/`DefaultCfg`/
 `DefaultSampler`/`DefaultWidth`/`DefaultHeight`), merged via `mergeImageVariant`.

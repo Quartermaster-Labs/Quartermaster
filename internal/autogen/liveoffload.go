@@ -498,17 +498,13 @@ const (
 // VRAM, an unparseable value, or a baked budget already under the live ceiling
 // all return args unchanged.
 //
-// What this can and cannot correct for is worth being precise about, because it
-// looks like a safety net and is only half of one. --max-vram is sd.cpp's
-// graph-cut budget, and the baked value already has this model's own resident
-// weights subtracted (see graphBudget). freeGB is measured at LAUNCH, and
-// sd-server loads its params lazily (--eager-load defaults off), so at that
-// moment this model's weights are not in VRAM yet and the reading is flattering.
-//
-// So this corrects for OTHER tenants of the card, and never for the model being
-// launched. A baked budget that forgot its own weights would sail straight past
-// the tighten-only test here and OOM at first sample, which is exactly the shape
-// of the LTX-2.5 failure that put graphBudget in the emitter.
+// --max-vram is sd.cpp's per-device cap on weights plus buffers, and the baked
+// value is the model's whole budget (see the --max-vram note in image.go). That
+// is the right number against an empty card and too much when the desktop or
+// another tenant already holds part of it, which is what this corrects. freeGB
+// is measured at LAUNCH, before this model's lazily loaded params
+// (--eager-load defaults off) are in VRAM, so it is the room the model itself
+// gets to fill, and the cap here is what keeps sd-server's placement inside it.
 func liveMaxVram(args []string, idx int, baked string, freeGB float64, logf func(string)) []string {
 	bakedGB, err := strconv.ParseFloat(baked, 64)
 	if err != nil {

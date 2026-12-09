@@ -46,9 +46,9 @@ var sdFlagTable = []FlagDef{
 	{Name: "--tokenizer", Knob: "tokenizerPath", Value: true},
 	{Name: "--lora-model-dir", Knob: "loraDir", Value: true},
 
-	// Memory placement. --max-vram is NOT a VRAM cap: it is the size one merged
-	// graph segment may reach (see graphBudget in image.go), so a user pinning
-	// it is overriding the generator's arithmetic, not raising a ceiling.
+	// Memory placement. --max-vram is the per-device cap on weights plus
+	// buffers (the --max-vram note in image.go); the generator hands it the
+	// model's whole budget, so a user pin is a lower ceiling or a reserve (-N).
 	{Name: "--max-vram", Knob: "maxVram", Value: true},
 	{Name: "--offload-to-cpu", Knob: "offloadToCpu"},
 	{Name: "--vae-on-cpu", Knob: "vaeOnCpu"},
