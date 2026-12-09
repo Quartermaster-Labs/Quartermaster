@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/docrender"
 )
@@ -171,7 +171,7 @@ func (s *Server) fileAction(w http.ResponseWriter, r *http.Request, act func(pat
 		return
 	}
 	src := filepath.Join(p.mediaDir(user), "doc", stored)
-	path, err := materializeDoc(src, hash, name, m[3])
+	path, err := materializeDoc(src, filepath.Join(p.filesDir(user), hash), name, m[3])
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
 		return
@@ -186,15 +186,21 @@ func (s *Server) fileAction(w http.ResponseWriter, r *http.Request, act func(pat
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// filesTempDir is where named copies go. Under the OS temp dir: they are
-// throwaway, the media dir stays the only real copy.
-func filesTempDir() string { return filepath.Join(os.TempDir(), "quartermaster", "files") }
+// filesDir holds the named copies, beside the user's media dir in the
+// playground's own data folder. It is outside media/ on purpose: gcMedia walks
+// media/ and would delete anything no chat references.
+func (p *Playground) filesDir(user string) string { return filepath.Join(p.userDir(user), "files") }
 
-// materializeDoc copies a stored document to <temp>/<hash>/<name>, so the app
-// it opens in (or the chat it is pasted into) sees "Report.pdf", not a hash.
-// HTML gets a CSP meta on the way out: from disk it runs at a file:// origin,
-// outside the sandbox header the browser path relies on.
-func materializeDoc(src, hash, name, ext string) (string, error) {
+// materializeDoc copies a stored document to <dir>/<name>, so the app it opens
+// in (or the chat it is pasted into) sees "Report.pdf", not a hash. The copy
+// lives as long as its source: gcMedia removes <files>/<hash> together with the
+// media file. HTML gets a CSP meta on the way out: from disk it runs at a
+// file:// origin, outside the sandbox header the browser path relies on.
+//
+// An existing copy with the same bytes is left alone rather than rewritten: a
+// PDF still open in a viewer is locked on Windows, and a second click would
+// otherwise fail.
+func materializeDoc(src, dir, name, ext string) (string, error) {
 	data, err := os.ReadFile(src)
 	if err != nil {
 		return "", err
@@ -202,28 +208,15 @@ func materializeDoc(src, hash, name, ext string) (string, error) {
 	if ext == "html" {
 		data = []byte(docrender.WithCSP(string(data), docrender.LocalCSP))
 	}
-	sweepFilesTemp()
-	dir := filepath.Join(filesTempDir(), hash)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
+	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, data) {
+		return path, nil
+	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
-}
-
-// sweepFilesTemp drops copies older than a day. A copy on the clipboard or open
-// in a viewer has to outlive the request, so nothing is removed right away.
-func sweepFilesTemp() {
-	ents, err := os.ReadDir(filesTempDir())
-	if err != nil {
-		return
-	}
-	for _, e := range ents {
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
-			_ = os.RemoveAll(filepath.Join(filesTempDir(), e.Name()))
-		}
-	}
 }

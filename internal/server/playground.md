@@ -480,9 +480,13 @@ an attachment, and `?render=1` on Markdown serves it rendered to HTML (goldmark,
 the server's machine, so it can open a file in its default app and copy a PDF as a real FILE.
 These act on the server's desktop, so they have the same gates as `/api/app/quit`: loopback
 `RemoteAddr` only (never a forwarded header), and a JSON body, which needs a CORS preflight that
-nothing answers. The handler copies the file to `%TEMP%/quartermaster/files/<hash>/<name>` so the
-viewer or the target chat sees its real name, and adds a CSP `<meta>` to HTML because a file
-opened from disk is outside the sandbox header. Copies older than a day are swept. Open uses
+nothing answers. The handler copies the file to `<DataDir>/users/<user>/files/<hash>/<name>`
+(beside `media/`, never inside it: `gcMedia` deletes whatever no chat references) so the viewer
+or the target chat sees its real name, and adds a CSP `<meta>` to HTML because a file opened
+from disk is outside the sandbox header. A copy lives exactly as long as its source: when
+`gcMedia` collects `media/doc/<hash>.<ext>` it removes `files/<hash>` too, so there is no
+timer. An identical existing copy is reused, not rewritten, because a PDF open in a viewer is
+locked on Windows and a second click would fail. Open uses
 `ShellExecute`. `.md` has no default app on a stock Windows, so a failed open of Markdown renders
 an `.html` sibling and opens that. The clipboard is `CF_HDROP` plus "Preferred DropEffect" = copy.
 It needs an owner window, because `OpenClipboard(NULL)` + `EmptyClipboard` makes

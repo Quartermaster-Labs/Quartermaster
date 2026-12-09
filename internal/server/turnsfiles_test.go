@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCreateFile_SanitizeFilename(t *testing.T) {
@@ -165,5 +166,49 @@ func TestCreateFile_ActionGates(t *testing.T) {
 	}
 	if c := post("[::1]:5000", "application/json", okBody); c != http.StatusOK {
 		t.Errorf("good call: %d", c)
+	}
+}
+
+// The named copy lives in the user's files/ dir beside media/, is reused (not
+// rewritten) on a second click, and goes when gcMedia drops its source.
+func TestCreateFile_CopyLifetime(t *testing.T) {
+	p := testPlayground(t)
+	ref, err := p.storeDoc("bob", []byte("# Hi\n"), "md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := strings.TrimPrefix(ref, "/api/media/doc/")
+	hash := strings.TrimSuffix(stored, ".md")
+	src := filepath.Join(p.mediaDir("bob"), "doc", stored)
+	dir := filepath.Join(p.filesDir("bob"), hash)
+
+	path, err := materializeDoc(src, dir, "Notes.md", "md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(p.userDir("bob"), "files", hash, "Notes.md"); path != want {
+		t.Fatalf("copy at %s, want %s", path, want)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := materializeDoc(src, dir, "Notes.md", "md"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(path); !st.ModTime().Equal(old) {
+		t.Error("identical copy was rewritten; a locked open file would fail here")
+	}
+
+	defer func(g time.Duration) { mediaGCGrace = g }(mediaGCGrace)
+	mediaGCGrace = 0
+	p.mu.Lock()
+	p.gcMedia("bob") // no chat references the doc
+	p.mu.Unlock()
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("source should be collected, stat err %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("copy dir should go with its source, stat err %v", err)
 	}
 }

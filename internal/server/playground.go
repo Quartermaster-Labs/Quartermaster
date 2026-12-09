@@ -395,6 +395,13 @@ func (p *Playground) gcMedia(user string) {
 			}
 			if !bytes.Contains(refs, []byte("/api/media/"+k.Name()+"/"+f.Name())) {
 				os.Remove(filepath.Join(dir, f.Name()))
+				if k.Name() == "doc" {
+					// Its named copies (filesapi.go) go with it.
+					hash := strings.TrimSuffix(f.Name(), filepath.Ext(f.Name()))
+					if hash != "" && filepath.IsLocal(hash) {
+						os.RemoveAll(filepath.Join(p.filesDir(user), hash))
+					}
+				}
 			}
 		}
 	}
