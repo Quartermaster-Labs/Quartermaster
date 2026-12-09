@@ -891,6 +891,44 @@
   .composer-textarea {
     @apply w-full bg-transparent text-[0.8125rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pt-2 transition-[height] duration-200 ease-out;
   }
+  /* The backdrop behind a .composer-textarea that carries underlines (see
+     Composer.svelte). It must lay text out EXACTLY as the textarea does, so the
+     typography (size, line-height, top padding) is the textarea's own set and
+     the wrapping rules are a textarea's UA defaults written out. The text is
+     transparent; only the .composer-ul decoration paints. The scrollbar keeps
+     its gutter (thin, like .pretty-scroll) but is invisible, so the mirror wraps
+     at the same width as the textarea whenever the textarea itself scrolls. */
+  .composer-mirror {
+    @apply text-[0.8125rem] leading-relaxed pt-2 text-transparent pointer-events-none select-none;
+    position: absolute;
+    inset: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .composer-mirror::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .composer-mirror::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
+  .composer-ul {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  .composer-ul--valid {
+    text-decoration-style: solid;
+    text-decoration-color: var(--color-primary);
+  }
+  .composer-ul--pending {
+    text-decoration-style: dotted;
+    text-decoration-color: var(--color-txtsecondary);
+  }
   /* Checkerboard behind an <img>, so a transparent PNG reads as transparent
      instead of as "the same colour as the panel". Painted on the IMG itself,
      not a wrapper: the element box hugs the bitmap there, so object-contain

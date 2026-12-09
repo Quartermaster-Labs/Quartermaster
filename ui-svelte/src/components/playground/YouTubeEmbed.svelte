@@ -9,7 +9,9 @@
   // Rendered INSIDE the message bubble, not next to it: as a sibling with its own
   // filled surface and the same right-alignment it read as a second user turn.
   // `onDark` picks the surface for the user bubble's dark background.
-  let { id, onDark = false }: { id: string; onDark?: boolean } = $props();
+  // `flush` drops the top margin that separates the card from message text, for
+  // a caller (the composer's preview strip) that lays the card out itself.
+  let { id, onDark = false, flush = false }: { id: string; onDark?: boolean; flush?: boolean } = $props();
 
   let meta = $state<YouTubeMeta | null>(null);
   let failed = $state(false);
@@ -39,7 +41,7 @@
     href={meta?.url ?? `https://www.youtube.com/watch?v=${id}`}
     target="_blank"
     rel="noreferrer noopener"
-    class="group/yt mt-2 flex items-stretch gap-2.5 w-full max-w-sm rounded-lg border overflow-hidden transition-colors no-underline
+    class="group/yt {flush ? '' : 'mt-2'} flex items-stretch gap-2.5 w-full max-w-sm rounded-lg border overflow-hidden transition-colors no-underline
       {onDark
       ? 'border-white/10 bg-white/[0.06] hover:bg-white/[0.11]'
       : 'border-card-border bg-surface/60 hover:bg-surface'}"
