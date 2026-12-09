@@ -27,6 +27,7 @@
     category,
     onKeydown,
     onPaste,
+    underlines,
     showSettings = $bindable(false),
     settingsTitle = "Settings",
     settingsExternal = false,
@@ -57,6 +58,12 @@
     category: ModelCategory;
     onKeydown?: (e: KeyboardEvent) => void;
     onPaste?: (e: ClipboardEvent) => void;
+    // Ranges of `value` to underline (character offsets). A native <textarea>
+    // cannot style a substring, so a transparent mirror of the text is laid out
+    // behind it and the ranges are decorated there. Omit the prop (the image and
+    // video tabs) and no mirror is rendered at all. `pending` is dotted and
+    // muted (still being checked), `valid` is solid in the primary colour.
+    underlines?: { start: number; end: number; state: "pending" | "valid" }[];
     showSettings?: boolean;
     settingsTitle?: string;
     // The tab renders its settings somewhere else (chat's config sidebar): the
@@ -87,6 +94,38 @@
   // would be wrong in one of them. bind:clientHeight installs a ResizeObserver,
   // so this follows the row instead of being sampled once on mount.
   let controlsH = $state(0);
+
+  // The mirror's content: `value` cut into plain and underlined runs. Ranges are
+  // clamped and overlaps skipped, so a stale range (the text changed a frame
+  // before the caller recomputed) can never throw or repeat text.
+  const mirror = $derived.by(() => {
+    if (!underlines) return null;
+    const out: { text: string; state: "pending" | "valid" | null }[] = [];
+    let at = 0;
+    for (const u of [...underlines].sort((a, b) => a.start - b.start)) {
+      const start = Math.max(u.start, at);
+      const end = Math.min(u.end, value.length);
+      if (end <= start) continue;
+      if (start > at) out.push({ text: value.slice(at, start), state: null });
+      out.push({ text: value.slice(start, end), state: u.state });
+      at = end;
+    }
+    if (at < value.length) out.push({ text: value.slice(at), state: null });
+    return out;
+  });
+
+  let mirrorEl = $state<HTMLDivElement>();
+  function syncMirror() {
+    if (mirrorEl && textareaEl) mirrorEl.scrollTop = textareaEl.scrollTop;
+  }
+  // After every DOM update: typing can move the textarea's scroll position
+  // (caret following) without a scroll event the mirror would have heard first.
+  $effect(() => {
+    value;
+    mirror;
+    mirrorEl;
+    syncMirror();
+  });
 </script>
 
 {#if showSettings && !settingsExternal}
@@ -127,18 +166,33 @@
 
 <div class="composer-shell">
   {@render topExtra?.()}
-  <textarea
-    bind:this={textareaEl}
-    class="composer-textarea pretty-scroll min-h-[3rem] max-h-[30rem]"
-    rows="2"
-    {placeholder}
-    disabled={textareaDisabled}
-    bind:value
-    onfocus={onFocus}
-    onblur={onBlur}
-    onkeydown={onKeydown}
-    onpaste={onPaste}
-  ></textarea>
+  <div class="relative">
+    {#if mirror}
+      <!-- The mirror sits behind the textarea (the textarea is `relative` and
+           later in the DOM, so it paints on top; its background is transparent).
+           It is sized by `inset-0` against this wrapper, which is exactly as tall
+           as the textarea, so it follows the textarea's auto-grow with no JS.
+           NO whitespace between the tags below: it is pre-wrap, so any template
+           indentation would become text and shift every run. The trailing
+           zero-width space gives a final empty line (value ends in a newline)
+           a line box, which pre-wrap would otherwise collapse. No coordinates are
+           measured anywhere, so the interface `zoom` scales both layers alike. -->
+      <div bind:this={mirrorEl} class="composer-mirror" aria-hidden="true">{#each mirror as seg}{#if seg.state}<span class="composer-ul composer-ul--{seg.state}">{seg.text}</span>{:else}{seg.text}{/if}{/each}{value.endsWith("\n") ? "\u200b" : ""}</div>
+    {/if}
+    <textarea
+      bind:this={textareaEl}
+      class="composer-textarea pretty-scroll relative block min-h-[3rem] max-h-[30rem]"
+      rows="2"
+      {placeholder}
+      disabled={textareaDisabled}
+      bind:value
+      onfocus={onFocus}
+      onblur={onBlur}
+      onkeydown={onKeydown}
+      onpaste={onPaste}
+      onscroll={syncMirror}
+    ></textarea>
+  </div>
 
   <div class="flex items-center justify-between" bind:clientHeight={controlsH}>
     <div class="flex-1 min-w-fit flex items-center gap-1">

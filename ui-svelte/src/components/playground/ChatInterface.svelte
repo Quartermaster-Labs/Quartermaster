@@ -42,7 +42,8 @@
   import { WEB_SEARCH_TOOL, normalizeProviders, providerReady } from "../../lib/webSearch";
   import { WIKI_TOOL } from "../../lib/wiki";
   import { QM_INSPECT_TOOL, QM_CONFIGURE_TOOL } from "../../lib/qmTools";
-  import { YOUTUBE_TOOL, YOUTUBE_SEARCH_TOOL, YOUTUBE_COMMENTS_TOOL } from "../../lib/youtube";
+  import { YOUTUBE_TOOL, YOUTUBE_SEARCH_TOOL, YOUTUBE_COMMENTS_TOOL, extractYouTubeIds, findYouTubeLinks, fetchYouTubeMeta, removeYouTubeLinks } from "../../lib/youtube";
+  import { untrack } from "svelte";
   import { FETCH_PAGE_TOOL } from "../../lib/fetchPage";
   import { CONVERT_CURRENCY_TOOL } from "../../lib/currency";
   import { ALWAYS_TOOLS, EXTRA_TOOLS } from "../../lib/assistantTools";
@@ -69,6 +70,7 @@
   import { transcribeAudio } from "../../lib/audioApi";
   import ChatMessageComponent from "./ChatMessage.svelte";
   import Composer from "./Composer.svelte";
+  import YouTubeEmbed from "./YouTubeEmbed.svelte";
   import PaneHeader from "./PaneHeader.svelte";
   import { newChat } from "../../lib/playgroundThreads";
   import { slide } from "svelte/transition";
@@ -566,6 +568,48 @@
       }
     }
   });
+
+  // YouTube links in the composer: a preview card per distinct video above the
+  // input, and an underline under each link inside it. The ids that drive the
+  // lookups follow the text through a 250 ms debounce so typing does not thrash
+  // the cards; ids that are already shown (a removal, a send) apply at once.
+  let ytIds = $state<string[]>([]);
+  $effect(() => {
+    const next = extractYouTubeIds(userInput);
+    const shown = untrack(() => ytIds);
+    if (next.every((id) => shown.includes(id))) {
+      if (next.length !== shown.length) ytIds = next;
+      return;
+    }
+    const t = setTimeout(() => (ytIds = next), 250);
+    return () => clearTimeout(t);
+  });
+  // Absent = lookup in flight. "failed" (private, deleted, offline) hides both the
+  // card and the underline: a link must NOT look valid on the strength of its
+  // shape alone, so validity is only ever granted by a resolved meta lookup.
+  const ytState = $state<Record<string, "valid" | "failed">>({});
+  const ytAsked = new Set<string>();
+  $effect(() => {
+    for (const id of ytIds) {
+      if (ytAsked.has(id)) continue;
+      ytAsked.add(id);
+      void fetchYouTubeMeta(id).then((m) => (ytState[id] = m ? "valid" : "failed"));
+    }
+  });
+  // Computed from the LIVE text so the ranges always match what the textarea
+  // holds; only the lookup state is debounced. Links past the card cap are not
+  // looked up, so they are not underlined either.
+  const ytUnderlines = $derived.by(() => {
+    const capped = new Set(extractYouTubeIds(userInput));
+    return findYouTubeLinks(userInput).flatMap((l) => {
+      if (!capped.has(l.id) || ytState[l.id] === "failed") return [];
+      return [{ start: l.start, end: l.end, state: ytState[l.id] === "valid" ? ("valid" as const) : ("pending" as const) }];
+    });
+  });
+  function removeYtLink(id: string) {
+    userInput = removeYouTubeLinks(userInput, id);
+    inputEl?.focus();
+  }
 
   // Auto-grow the rewrite-instruction bar the same way (rewrite mode only),
   // collapsing back to one row when the user clicks away.
@@ -2092,6 +2136,32 @@
         </div>
       {/if}
 
+      <!-- YouTube link previews: one card per distinct video id typed or pasted
+           into the composer. A lookup that failed renders no card (and no
+           underline); the X cuts the link's text out of the input. -->
+      {#if ytIds.length > 0}
+        <div class="mb-2 flex flex-wrap gap-2">
+          {#each ytIds as id (id)}
+            {#if ytState[id] !== "failed"}
+              <div class="group relative w-full max-w-sm">
+                <YouTubeEmbed {id} flush />
+                <button
+                  class="absolute right-1 top-1 z-10 inline-flex h-5 w-5 [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-7 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 hover:bg-black/75"
+                  onclick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    removeYtLink(id);
+                  }}
+                  use:tooltip={"Remove link"}
+                >
+                  <X class="h-3 w-3" />
+                </button>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+
       <!-- Error message -->
       {#if imageError}
         <div class="mb-2 p-2 bg-error/10 text-error rounded text-sm">
@@ -2194,6 +2264,7 @@
         bind:textareaEl={inputEl}
         onKeydown={handleKeyDown}
         onPaste={handlePaste}
+        underlines={ytUnderlines}
         bind:modelValue={$selectedModelStore}
         onModelChange={rememberModel}
         modelPlaceholder="Select a model..."

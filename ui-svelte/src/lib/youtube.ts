@@ -124,15 +124,66 @@ const YT_LINK_RE =
 // pastes a whole playlist from rendering a wall of cards.
 export const MAX_UNFURLS = 3;
 
-export function extractYouTubeIds(text: string): string[] {
-  if (!text) return [];
-  const out: string[] = [];
+export interface YouTubeLink {
+  id: string;
+  // Character offsets into the text searched; the span covers the WHOLE url
+  // (query string and fragment included), not just the part the id sits in.
+  start: number;
+  end: number;
+}
+
+// Punctuation that ends a sentence or closes a bracket right after a pasted
+// link ("see https://youtu.be/x)."), which is not part of the url.
+const URL_TRAILING_PUNCT = /[.,;:!?'")\]}>]+$/;
+
+// Every video link in the text, in order, WITH positions and without the
+// MAX_UNFURLS cap or deduping: the composer underlines each occurrence.
+// Shares YT_LINK_RE with extractYouTubeIds so the two cannot disagree about
+// what counts as a link.
+export function findYouTubeLinks(text: string): YouTubeLink[] {
+  const out: YouTubeLink[] = [];
+  if (!text) return out;
   for (const m of text.matchAll(YT_LINK_RE)) {
-    const id = m[1];
+    const start = m.index ?? 0;
+    const idEnd = start + m[0].length;
+    // The regex stops after the id; carry on through the rest of the url token
+    // (&t=42, ?si=..., #fragment), but not into whitespace, into a second link
+    // pasted with nothing between them, or onto trailing sentence punctuation.
+    const rest = /^\S*/.exec(text.slice(idEnd))![0].split(/(?=https?:\/\/)/)[0];
+    out.push({ id: m[1], start, end: idEnd + rest.replace(URL_TRAILING_PUNCT, "").length });
+  }
+  return out;
+}
+
+export function extractYouTubeIds(text: string): string[] {
+  const out: string[] = [];
+  for (const { id } of findYouTubeLinks(text)) {
     if (!out.includes(id)) out.push(id);
     if (out.length >= MAX_UNFURLS) break;
   }
   return out;
+}
+
+// The text with every link to `id` cut out, and the whitespace it leaves behind
+// tidied: removing the link from "a https://youtu.be/x b" gives "a b", not
+// "a  b", and a link on a line of its own takes the line's leftover spaces with it.
+export function removeYouTubeLinks(text: string, id: string): string {
+  const spans = findYouTubeLinks(text).filter((l) => l.id === id);
+  for (let i = spans.length - 1; i >= 0; i--) {
+    let before = text.slice(0, spans[i].start);
+    let after = text.slice(spans[i].end);
+    const spaceBefore = /[ \t]$/.test(before);
+    const spaceAfter = /^[ \t]/.test(after);
+    if (spaceBefore && (after === "" || after.startsWith("\n"))) {
+      before = before.replace(/[ \t]+$/, ""); // the link ended the line
+    } else if (spaceBefore && spaceAfter) {
+      after = after.replace(/^[ \t]+/, ""); // a gap on both sides: keep one
+    } else if ((before === "" || before.endsWith("\n")) && spaceAfter) {
+      after = after.replace(/^[ \t]+/, ""); // the link opened the line
+    }
+    text = before + after;
+  }
+  return text;
 }
 
 // One in-flight/resolved promise per video id, shared by every card on screen:
