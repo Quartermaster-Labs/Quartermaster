@@ -186,6 +186,30 @@ curl http://127.0.0.1:1250/v1/segment \
   -d '{"model":"sam3","image":"<base64>","text":"the dog"}'
 ```
 
+## Video
+
+A clip is a job, not a single response. See *Video* for what the models and parameters are.
+
+**`POST /sdcpp/v1/vid_gen`** - start a render. Takes `model` and the stable-diffusion.cpp video fields (passed through, see *Video*) and answers in milliseconds with a job document containing an `id`. The render then runs for minutes, and Quartermaster keeps the model loaded for as long as the job runs.
+
+```
+curl http://127.0.0.1:1250/sdcpp/v1/vid_gen \
+  -H "Authorization: Bearer qm-..." -H "Content-Type: application/json" \
+  -d '{"model":"wan2.2","prompt":"a paper boat on a rainy street"}'
+```
+
+**`GET /sdcpp/v1/jobs/{id}`** - the job document, with a `status` of `queued`, `generating`, `completed`, `failed` or `cancelled`. It carries no percentage. A finished document carries one encoded clip as base64 (`result.b64_json` with `result.mime_type`) and stays readable here for 10 minutes. No `model` is needed, because the job id says which model owns it.
+
+```
+curl http://127.0.0.1:1250/sdcpp/v1/jobs/job_abc123 -H "Authorization: Bearer qm-..."
+```
+
+**`POST /sdcpp/v1/jobs/{id}/cancel`** - stop a running job and release the model.
+
+```
+curl -X POST http://127.0.0.1:1250/sdcpp/v1/jobs/job_abc123/cancel -H "Authorization: Bearer qm-..."
+```
+
 ## Speech and audio
 
 **`POST /v1/audio/speech`** - text to speech. Returns audio bytes, so redirect them to a file.
@@ -205,13 +229,15 @@ curl http://127.0.0.1:1250/v1/audio/transcriptions \
   -F model=whisper-large -F file=@recording.wav
 ```
 
-**`GET /v1/audio/voices?model=<id>`** - the voices that model can speak with. The model has to be loaded already.
+For word or segment times, add `-F response_format=verbose_json -F "timestamp_granularities[]=word"` (or `segment`). Supported for audio.cpp and parakeet models; with audio.cpp the file must be a WAV, and a Qwen3-ASR model needs its forced-aligner GGUF installed (a `400` says so when it is missing). Without those fields the request is forwarded as sent. See *Speech and transcription*.
+
+**`GET /v1/audio/voices?model=<id>`** - the voices that model can speak with. For audio.cpp models Quartermaster answers from disk without loading the model, and each voice carries a `kind` (`registered` for a cloned voice, `speaker` for one the model ships with). For other engines the model has to be loaded already.
 
 ```
 curl "http://127.0.0.1:1250/v1/audio/voices?model=kokoro" -H "Authorization: Bearer qm-..."
 ```
 
-**`POST /v1/audio/voices`** - register a cloned voice from a WAV, for engines that support cloning. `ref_text` is the transcript of the sample and is optional.
+**`POST /v1/audio/voices`** - register a cloned voice from a WAV, for engines that support cloning. `ref_text` is the transcript of the sample; it is optional in the request, but some models (Qwen3-TTS Base) refuse a voice saved without one. For audio.cpp, Quartermaster writes the voice itself without starting the model, and the sample may be at most 5 MiB.
 
 ```
 curl http://127.0.0.1:1250/v1/audio/voices \
@@ -219,16 +245,54 @@ curl http://127.0.0.1:1250/v1/audio/voices \
   -d '{"model":"qwentts","name":"my-voice","wav_b64":"<base64 wav>","ref_text":"the words in the sample"}'
 ```
 
-**`DELETE /v1/audio/voices/{name}?model=<id>`** - remove a cloned voice.
+**`DELETE /v1/audio/voices/{name}?model=<id>`** - remove a cloned voice. For audio.cpp this deletes the WAV and its saved transcript.
 
 ```
 curl -X DELETE "http://127.0.0.1:1250/v1/audio/voices/my-voice?model=qwentts" \
   -H "Authorization: Bearer qm-..."
 ```
 
+## Music and stems
+
+These routes run on audio.cpp models (see *Music (create, edit, stems, scores)* and *audio.cpp (speech, transcription and music models)*). Send JSON with the audio as base64 WAV (a `data:` prefix is fine), or `multipart/form-data` with the same field names and the audio as a file part named `audio` (or `file`). Audio must be WAV and under 256 MB; ask for anything else and you get a `400`. Unknown fields in `options` are also a `400`, and the error lists what that model accepts.
+
+**`POST /v1/music/generations`** - text to music. `model` and `prompt` are required. Optional: `lyrics`, `score` (ABC text for models that take one, such as YuE2: 64 KiB at most), `duration` in seconds, `seed`, `steps`, `guidance`, `language`, `options` (an object, checked against a per-model whitelist) and `response_format` (`wav`, the default, or `b64_json`). MiniMax Music 3 needs `lyrics`; YuE2 rejects a `duration`, and a `score` sent with its planning option set to `off` is rejected. The reply is the WAV itself. The `seed` used is always sent back in the `X-Seed` header (a random one is picked when you give none), so any result can be reproduced. With `b64_json` the reply is `{audio, format, sample_rate, channels, seed}`.
+
+```
+curl http://127.0.0.1:1250/v1/music/generations \
+  -H "Authorization: Bearer qm-..." -H "Content-Type: application/json" \
+  -d '{"model":"ace-step","prompt":"warm lo-fi piano, rain, slow","duration":30,"seed":7}' \
+  -o song.wav -D -
+```
+
+**`POST /v1/music/edits`** - rework a clip with ACE-Step. Everything above, plus `audio` (the clip) and `task`: `repaint` (regenerate the window between `start` and `end`, in seconds, with `repaint_mode` and `repaint_strength`), `complete` (continue the clip) or `cover` (restyle it at the same length). `prompt` is required. Edits longer than about 24 s fail on AMD Vulkan.
+
+```
+curl http://127.0.0.1:1250/v1/music/edits \
+  -H "Authorization: Bearer qm-..." \
+  -F model=ace-step -F task=repaint -F start=10 -F end=18 \
+  -F prompt="a soaring guitar solo" -F audio=@song.wav -o edited.wav
+```
+
+**`POST /v1/audio/separations`** - split a clip into stems with HTDemucs. Send `model` and `audio` only. The reply is `{"stems": [{name, sample_rate, channels, audio}]}`, each `audio` a base64 WAV. Input is resampled to 44.1 kHz for you.
+
+```
+curl http://127.0.0.1:1250/v1/audio/separations \
+  -H "Authorization: Bearer qm-..." -F model=htdemucs -F audio=@song.wav
+```
+
+**`POST /v1/music/transcriptions`** - read a clip's melody into a written score with SheetSage2. Send `model` and `audio` (no prompt). The reply is `{"score": "<ABC text>", "format": "abc"}`. Pass that text as `score` to a model that takes one.
+
+```
+curl http://127.0.0.1:1250/v1/music/transcriptions \
+  -H "Authorization: Bearer qm-..." -F model=sheetsage2 -F audio=@song.wav
+```
+
+These are long single requests: the reply arrives when the render is done, and disconnecting stops the model.
+
 ## Tools
 
-Web search and YouTube executors, so your own agent does not have to wire up SearXNG or yt-dlp. Any valid key works and model scopes do not apply. Full field reference in *Tools API*.
+Web search, YouTube and page-audio executors, so your own agent does not have to wire up SearXNG or yt-dlp. Any valid key works and model scopes do not apply. Full field reference in *Tools API*.
 
 **`POST /v1/tools/search`** - a web search, provider passed per call.
 
@@ -260,6 +324,14 @@ curl http://127.0.0.1:1250/v1/tools/youtube/search \
 curl http://127.0.0.1:1250/v1/tools/youtube/comments \
   -H "Authorization: Bearer qm-..." -H "Content-Type: application/json" \
   -d '{"url":"https://youtu.be/dQw4w9WgXcQ","limit":20}'
+```
+
+**`POST /v1/tools/media/audio`** - download a page's audio (YouTube, SoundCloud and other sites yt-dlp supports) as base64 in `audio`, with `title`, `uploader`, `duration`, `format` and `mime`. Capped at 15 minutes and 64 MB; needs yt-dlp.
+
+```
+curl http://127.0.0.1:1250/v1/tools/media/audio \
+  -H "Authorization: Bearer qm-..." -H "Content-Type: application/json" \
+  -d '{"url":"https://youtu.be/dQw4w9WgXcQ"}'
 ```
 
 ## Operations

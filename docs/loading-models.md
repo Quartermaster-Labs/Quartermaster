@@ -13,3 +13,5 @@ You don't manually start models most of the time - sending a request to a model 
 - First load of a large model is slow (reading weights from disk); subsequent swaps are faster while the file is warm in OS cache.
 
 Advanced: `config.yaml` can also express coexistence and eviction as named groups. The generated config uses one exclusive group plus the helper groups above; there is no dashboard editor for groups, and with a VRAM budget set you rarely need to touch them.
+
+To get new models, see **Model browser (Hugging Face)**. The Models page itself (names, filters, deleting files) is covered in **The Models page**.

@@ -65,12 +65,12 @@ export const BACKEND_CLASSES: BackendClassDef[] = [
   {
     id: "audio",
     label: "Audio",
-    blurb: "One engine across speech, transcription (and music later).",
+    blurb: "One engine across speech, transcription and music.",
     engines: [
       {
         kind: "audiocpp",
         label: "audio.cpp",
-        hint: "audiocpp_server - 72 model families behind one binary; serves TTS and ASR from the same install.",
+        hint: "audiocpp_server - dozens of model families behind one binary; serves TTS, ASR and music from the same install.",
       },
     ],
   },

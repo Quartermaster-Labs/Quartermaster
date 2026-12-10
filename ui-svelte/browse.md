@@ -75,7 +75,7 @@ so an active filter is never invisible behind a closed menu). It also holds the 
 (Popular / Liked / Newest) — a category of listing belongs beside the knobs deciding which repos
 are listed, and as a toolbar control it was three permanent buttons for a choice made once.
 
-- **Trendy** — **ON by default**. Only repos *published* in the last `TRENDY_DAYS` (14), which
+- **Trendy** — **off by default** (`DEFAULT_FILTERS`). Only repos *published* in the last `TRENDY_DAYS` (14), which
   paired with the sort is "popular releases that are new"; without it the page is a permanent
   all-time chart where a model released this week never appears. Judged on the repo's **creation**
   date, never its last edit (that is what "Updated within" answers). The cost is real and is why

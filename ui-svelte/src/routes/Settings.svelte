@@ -1483,8 +1483,8 @@
           <span class="text-label min-w-0">
             <span class="text-txtmain">Check for new Quartermaster versions</span>
             <span class="block mt-0.5 text-micro text-txtsecondary">
-              Poll the releases page in the background so the sidebar can offer an upgrade of the app
-              itself. Installing one is always a deliberate click; see Software update at the top of
+              Poll the releases page in the background so Settings can flag an upgrade of the app itself.
+              Installing one is always a deliberate click; see the Quartermaster card at the top of
               this tab. Never active in a dev build.
             </span>
           </span>

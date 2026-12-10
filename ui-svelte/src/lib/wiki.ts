@@ -71,18 +71,29 @@ const WIKI_MAX_RESULTS = 3;
 // Score articles by term overlap (title > keywords > body) and return the best
 // few in full. ponytail: naive substring scan — the wiki is ~15 short articles,
 // swap for a real index only if it grows into the hundreds.
+// Question words carry no topic, and under substring matching "a", "i" and
+// "do" hit nearly every title. Mirrors wikiStopwords in turnstools.go.
+const WIKI_STOPWORDS = new Set(
+  "a an and are as at be can could do does for from how i in is it me my of on or should so the to up use using want what when where which why will with you your".split(" "),
+);
+const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+// Word-prefix match: "model" finds "models", "app" does not score inside "happen".
+const hit = (t: string, ws: string[]): boolean => ws.some((w) => w.startsWith(t));
+
 export function searchWiki(query: string): WikiArticle[] {
-  const terms = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const all = words(query);
+  const topical = all.filter((t) => !WIKI_STOPWORDS.has(t));
+  const terms = topical.length > 0 ? topical : all;
   if (terms.length === 0) return [];
   const scored = WIKI_ARTICLES.map((a) => {
-    const title = a.title.toLowerCase();
-    const keys = a.keywords.join(" ").toLowerCase();
-    const body = a.body.toLowerCase();
+    const title = words(a.title);
+    const keys = words(a.keywords.join(" "));
+    const body = words(a.body);
     let score = 0;
     for (const t of terms) {
-      if (title.includes(t)) score += 3;
-      if (keys.includes(t)) score += 2;
-      if (body.includes(t)) score += 1;
+      if (hit(t, title)) score += 3;
+      if (hit(t, keys)) score += 2;
+      if (hit(t, body)) score += 1;
     }
     return { a, score };
   }).filter((s) => s.score > 0);

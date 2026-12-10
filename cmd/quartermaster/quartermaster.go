@@ -107,7 +107,7 @@ func main() {
 	flagWatchModels := flag.Bool("watch-models", true, "periodically re-scan the models folder and hot-reload when it changes (requires -generate); on by default, pass -watch-models=false to disable")
 	flagWatchModelsInterval := flag.Duration("watch-models-interval", 5*time.Second, "poll interval for -watch-models")
 	flagPlaygroundPort := flag.String("playground-port", "", "serve the standalone playground app (per-user login + chat history) on this extra address, e.g. :8081")
-	flagNoUpdateCheck := flag.Bool("no-update-check", false, "disable checking GitHub for new releases (Windows release builds only)")
+	flagNoUpdateCheck := flag.Bool("no-update-check", false, "disable checking GitHub for new releases (release builds only)")
 	flagTray := flag.Bool("tray", false, "start minimised to the system tray: no window until one is asked for, via the tray icon or a second launch (Windows only; no-op elsewhere)")
 	flagQuit := flag.Bool("quit", false, "ask a Quartermaster already running on this port to shut down, wait for it, and exit (what the installer and uninstaller run before touching the files)")
 	flagApp := flag.Bool("app", false, "open the dashboard in a native desktop window instead of a browser tab (implies -tray; Windows only, falls back to the browser elsewhere or when WebView2 is missing)")

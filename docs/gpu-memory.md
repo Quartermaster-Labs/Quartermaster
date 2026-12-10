@@ -9,3 +9,5 @@ Quartermaster tracks GPU memory live; the gauge in the status rail breaks the us
 - **System** is measured from an idle floor. If no idle sample has been seen yet (a model was already resident when the page loaded) the segment says *estimated*.
 - **Foreign**: VRAM held by llama-server/sd-server processes Quartermaster didn't spawn (a stray llama.cpp), listed by process name. It counts these so it won't overcommit.
 - If a model won't load or crashes on load, the usual cause is **not enough free VRAM**. Lower that model's **Target VRAM** (pushing more layers to CPU) or its **context size** in the cogwheel editor, or unload other models. The server-wide **Target VRAM** and **Headroom** live in dashboard Settings - raise Headroom if loads succeed but OOM moments later.
+
+With more than one GPU, the budget is pooled across the cards: see **Multiple GPUs**.

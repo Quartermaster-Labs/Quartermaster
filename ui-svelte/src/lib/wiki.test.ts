@@ -8,6 +8,16 @@ describe("searchWiki", () => {
     expect(searchWiki("blurry images cfg")[0].id).toBe("images");
   });
 
+  it("ignores question words and matches whole-word prefixes (same table as the Go test)", () => {
+    expect(searchWiki("tools api for my own app")[0].id).toBe("tools-api");
+    expect(searchWiki("how do I use a systemone decision model")[0].id).toBe("decision-models");
+    expect(searchWiki("use my second gpu")[0].id).toBe("multi-gpu");
+    expect(searchWiki("connect a remote server")[0].id).toBe("peers");
+    expect(searchWiki("serve several users")[0].id).toBe("parallel-slots");
+    expect(searchWiki("edit config.yaml by hand")[0].id).toBe("config-yaml");
+    expect(searchWiki("save a pdf from chat")[0].id).toBe("chat-extras");
+  });
+
   it("returns nothing for a query with no overlapping terms", () => {
     expect(searchWiki("xyzzy qwerty")).toEqual([]);
     expect(searchWiki("")).toEqual([]);

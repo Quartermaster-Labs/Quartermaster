@@ -55,6 +55,19 @@ func TestTurns_searchWiki(t *testing.T) {
 	if len(res) == 0 || res[0].ID != "decision-models" {
 		t.Errorf("top result = %v, want decision-models", res)
 	}
+	// Question words are stopwords and terms match whole-word prefixes, so a
+	// long article no longer wins on "i"/"a"/"do" alone. Same table as wiki.test.ts.
+	for q, want := range map[string]string{
+		"use my second gpu":        "multi-gpu",
+		"connect a remote server":  "peers",
+		"serve several users":      "parallel-slots",
+		"edit config.yaml by hand": "config-yaml",
+		"save a pdf from chat":     "chat-extras",
+	} {
+		if r := searchWiki(q); len(r) == 0 || r[0].ID != want {
+			t.Errorf("searchWiki(%q) top = %v, want %s", q, r, want)
+		}
+	}
 	// No alphanumeric terms → no results.
 	if r := searchWiki("!!!"); r != nil {
 		t.Errorf("expected nil for term-less query, got %v", r)

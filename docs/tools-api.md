@@ -2,7 +2,7 @@
 
 # Tools API (search & YouTube for your own apps)
 
-Besides chat, Quartermaster exposes the same tool **executors** the playground uses - web search and YouTube - as plain HTTP endpoints, so your own scripts, agents, and apps can call them instead of wiring up SearXNG, DuckDuckGo, or yt-dlp themselves.
+Besides chat, Quartermaster exposes the same tool **executors** the playground uses - web search, YouTube and page-audio download - as plain HTTP endpoints, so your own scripts, agents, and apps can call them instead of wiring up SearXNG, DuckDuckGo, or yt-dlp themselves.
 
 They live on the `/v1` surface, so they are gated by the **same API keys** as inference (see *API keys and access*). Any valid key works; model scopes do not apply.
 
@@ -12,8 +12,9 @@ They live on the `/v1` surface, so they are gated by the **same API keys** as in
 - `POST /v1/tools/youtube/transcript` - `{"url": "https://youtu.be/…"}` (or a bare 11-character video id), optional `lang` → `{id, title, uploader, duration, text}` with `[m:ss]` timestamps. Returns the **full** transcript - long videos come back long.
 - `POST /v1/tools/youtube/search` - `{"query": "…"}` or `{"channel": "@handle"}` (optional `tab`, `limit`) → `{"videos": [{id, title, channel, duration, views, …}]}`.
 - `POST /v1/tools/youtube/comments` - `{"url": "…"}` + `limit` → `{"video": {…}, "comments": [{author, text, likes, pinned, by_owner}]}`.
+- `POST /v1/tools/media/audio` - `{"url": "https://..."}` (the page link; `link` or `video` also work) → `{title, uploader, url, site, duration, format, mime, audio}`, where `audio` is the page's audio-only stream as **base64**, exactly as the site serves it (usually m4a or webm, not converted to WAV). It works for YouTube, SoundCloud and other sites yt-dlp supports. Capped at **15 minutes and 64 MB**; only `http` and `https` links on default ports are accepted. It is how the Music tab pulls a song in; decode the audio to WAV yourself before sending it to the music routes (see *HTTP API reference*).
 
-**Requirements** - the same as chat: the YouTube endpoints need **yt-dlp** (they answer `503` with an install hint when it is missing); transcripts need a video that actually has captions.
+**Requirements** - the same as chat: the YouTube and media endpoints need **yt-dlp** (they answer `503` with an install hint when it is missing); transcripts need a video that actually has captions.
 
 **Errors** are OpenAI-shaped `{"error": {"message": "…"}}`: `400` bad arguments, `502` upstream failure, `503` yt-dlp missing.
 
