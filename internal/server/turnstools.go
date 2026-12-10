@@ -38,10 +38,51 @@ var wikiArticles = func() []wikiArticle {
 
 const wikiMaxResults = 3
 
+var wikiWordRe = regexp.MustCompile(`[a-z0-9]+`)
+
+// wikiStopwords are the question words a model's query is full of ("how do I
+// ..."). They carry no topic, and under substring matching "a", "i" and "do"
+// hit nearly every title, so a long article outranked the one the question was
+// about. Mirrors WIKI_STOPWORDS in wiki.ts.
+var wikiStopwords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields("a an and are as at be can could do does for from how i in is it me my of on or should so the to up use using want what when where which why will with you your") {
+		m[w] = true
+	}
+	return m
+}()
+
+// wikiTerms is the query's topic words; a query of nothing but stopwords keeps
+// them all rather than matching nothing.
+func wikiTerms(query string) []string {
+	all := wikiWordRe.FindAllString(strings.ToLower(query), -1)
+	var terms []string
+	for _, t := range all {
+		if !wikiStopwords[t] {
+			terms = append(terms, t)
+		}
+	}
+	if len(terms) == 0 {
+		return all
+	}
+	return terms
+}
+
+// wikiHit reports whether any word starts with t: "model" finds "models", but
+// "app" no longer scores inside "happen" the way a substring test did.
+func wikiHit(t string, words []string) bool {
+	for _, w := range words {
+		if strings.HasPrefix(w, t) {
+			return true
+		}
+	}
+	return false
+}
+
 // searchWiki scores articles by term overlap (title > keywords > body) and
 // returns the best few. Port of wiki.ts searchWiki.
 func searchWiki(query string) []wikiArticle {
-	terms := regexp.MustCompile(`[a-z0-9]+`).FindAllString(strings.ToLower(query), -1)
+	terms := wikiTerms(query)
 	if len(terms) == 0 {
 		return nil
 	}
@@ -51,18 +92,18 @@ func searchWiki(query string) []wikiArticle {
 	}
 	var out []scored
 	for _, a := range wikiArticles {
-		title := strings.ToLower(a.Title)
-		keys := strings.ToLower(strings.Join(a.Keywords, " "))
-		body := strings.ToLower(a.Body)
+		title := wikiWordRe.FindAllString(strings.ToLower(a.Title), -1)
+		keys := wikiWordRe.FindAllString(strings.ToLower(strings.Join(a.Keywords, " ")), -1)
+		body := wikiWordRe.FindAllString(strings.ToLower(a.Body), -1)
 		score := 0
 		for _, t := range terms {
-			if strings.Contains(title, t) {
+			if wikiHit(t, title) {
 				score += 3
 			}
-			if strings.Contains(keys, t) {
+			if wikiHit(t, keys) {
 				score += 2
 			}
-			if strings.Contains(body, t) {
+			if wikiHit(t, body) {
 				score += 1
 			}
 		}

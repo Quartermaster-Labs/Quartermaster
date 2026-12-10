@@ -25,8 +25,8 @@ search, image generation and voice, with a login per person, reachable from any 
 your network.
 
 It is a single Go binary and one YAML file. It does not run models itself: it orchestrates the
-inference servers you already trust (llama-server, Strata, stable-diffusion.cpp, whisper.cpp, vLLM,
-TabbyAPI and anything else that speaks HTTP), and tears them down when they are idle.
+inference servers you already trust (llama-server, Strata, stable-diffusion.cpp, whisper.cpp,
+audio.cpp, vLLM, TabbyAPI and anything else that speaks HTTP), and tears them down when they are idle.
 
 ![Quartermaster dashboard](docs/assets/dashboard.webp)
 
@@ -131,9 +131,9 @@ about to go wrong is visible before you press load rather than after the driver 
 
 ![Chat](docs/assets/pg-chat.webp)
 
-Quartermaster orchestrates llama-server, stable-diffusion.cpp, TTS and transcription servers, rerank
-and embedding models, upscaling and segmentation, all behind one OpenAI-compatible surface. Then it
-gives you a front end for them, optionally on its own port with per-user login and server-side
+Quartermaster orchestrates llama-server, stable-diffusion.cpp, TTS and transcription servers
+(audio.cpp among them), rerank and embedding models, upscaling, segmentation and image-to-3D, all
+behind one OpenAI-compatible surface. Then it gives you a front end for them, optionally on its own port with per-user login and server-side
 history, so a model is not just reachable the moment it is discovered, it is useful, with nothing
 else installed in front of it.
 
@@ -156,8 +156,11 @@ else installed in front of it.
   diffusion backend. The render outlives the request that started it, so the model stays pinned
   until the clip lands and closing the tab does not kill it; chain a clip's last frame into the
   next to get past what one render can fit in VRAM.
-- **Speech without leaving the tab.** Text to speech against your local voices, and transcription
-  back the other way, with word timestamps when you ask for them.
+- **3D, from one picture.** Drop in an image and get an orbitable textured mesh back (TRELLIS.2),
+  viewed in the tab and downloadable as a GLB. Same studio layout and server-side history as the
+  Images and Video tabs.
+- **Speech without leaving the tab.** Text to speech against your local voices (qwentts, TTS.cpp or
+  audio.cpp), and transcription back the other way, with word timestamps when you ask for them.
 - **Music.** Songs from a description and lyrics (ACE-Step, MiniMax Music 3, YuE2), edits that
   repaint one stretch of a take or cover it in another style, and HTDemucs to split any take into
   vocals, drums, bass and the rest. Every take records the seed it was made with, so it can be made
@@ -243,6 +246,10 @@ Setup and every setting are in the [Strata guide](docs/strata.md).
 | **Observe what it is doing** | Activity, streaming logs, per-model performance and context use on one page, so a slow request is something you can look at rather than guess about. |
 | **Safe to put on your LAN** | API keys can be scoped to individual models. Bind the API to your tailnet and the dashboard and config endpoints answer to localhost only unless you widen them yourself. |
 | **Drivable from the outside** | Prometheus metrics, a log stream you can pipe, ops endpoints to load and unload on demand, and a config file that hot-reloads when you edit it. No plugin system to learn: the surface is HTTP and YAML. |
+| **Native app window** | On Windows the app is its own chrome-less window rather than a browser tab, with browser-style tabs for the playground, a tray icon, and an optional start-with-Windows toggle. |
+| **Peers** | Declare other OpenAI-compatible servers under `peers:` and their models are merged into your catalog and proxied through the same endpoint, with per-peer API key, model list and filters. |
+| **Multi-GPU placement** | On a box with more than one eligible GPU, the generator pools them into one budget and splits a model across the cards (`-sm layer`, `--main-gpu`, `--tensor-split`). On by default, and `multiGpu: false` pins everything to one card. |
+| **Files from chat** | The assistant can write a file for you with its `create_file` tool: Markdown, HTML, PDF, CSV or JSON, saved in your data folder and offered as a download. |
 | **Self-updating** | Release builds poll GitHub, swap the binary in place and relaunch themselves. Local and development builds never phone home. |
 
 ## Installation
@@ -446,7 +453,10 @@ scheduler keeps VRAM accounting honest across all of them.
 | **Anthropic** | `messages`, `count_tokens` |
 | **llama-server** | `rerank`, `infill`, `completion` |
 | **Stable Diffusion** | SDAPI `txt2img`, `img2img`, LoRAs |
-| **Quartermaster** | `/v1/segment`, `/v1/images/upscale`, `/v1/tools/*` |
+| **Video** | `/sdcpp/v1/vid_gen` starts an async render, `/sdcpp/v1/jobs/{id}` polls it, `/sdcpp/v1/jobs/{id}/cancel` stops it |
+| **Music** | `/v1/music/generations`, `/v1/music/edits`, `/v1/audio/separations` (stems), `/v1/music/transcriptions` |
+| **3D** | `/v1/3d/generations` (image in, GLB mesh out) |
+| **Quartermaster** | `/v1/segment`, `/v1/images/upscale`, `/v1/tools/*` (search, YouTube, `/v1/tools/media/audio` for a page's audio track) |
 | **Ops** | `/upstream/:model`, `/running`, unload, `/logs[/stream]`, `/health`, `/metrics` (Prometheus) |
 
 Any OpenAI-compatible server works as a backend: llama.cpp, ik_llama.cpp, vLLM, TabbyAPI,

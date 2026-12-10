@@ -1,7 +1,7 @@
 [
-  { "title": "Getting started", "ids": ["overview", "updating"] },
-  { "title": "Models & config", "ids": ["loading-models", "model-config", "config-variants", "autogen", "backends", "strata", "extra-models", "three-d-generation", "multi-listener"] },
-  { "title": "Playground", "ids": ["playground-chat", "playground-login", "web-search", "youtube", "qm-tools", "images", "video", "upscale", "segmentation", "speech-audio", "decision-models", "rerank-embed", "settings"] },
+  { "title": "Getting started", "ids": ["overview", "installing", "updating", "app-window", "dashboard-settings", "cli-and-env"] },
+  { "title": "Models & config", "ids": ["loading-models", "models-page", "model-browser", "model-config", "config-variants", "config-yaml", "autogen", "speculative-decoding", "parallel-slots", "backends", "strata", "audio-cpp", "extra-models", "three-d-generation", "multi-listener", "multi-gpu", "peers"] },
+  { "title": "Playground", "ids": ["playground-chat", "chat-extras", "playground-login", "web-search", "youtube", "qm-tools", "images", "video", "upscale", "segmentation", "speech-audio", "music", "decision-models", "rerank-embed", "settings"] },
   { "title": "Monitoring & VRAM", "ids": ["observe", "gpu-memory", "slot-kv-cache"] },
   { "title": "API & access", "ids": ["http-api", "api-keys", "tools-api"] },
   { "title": "Troubleshooting", "ids": ["troubleshooting", "known-issues"] }

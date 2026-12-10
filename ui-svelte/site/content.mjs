@@ -110,6 +110,8 @@ export const HOME = {
     "Ask it anything. When the answer needs today's news, prices or weather, it searches the web " +
       "and shows you what it looked at.",
     "Describe a picture and it draws it, or hand it a photo to change.",
+    "Turn a description or a still photo into a short video clip, or a single picture into a 3D model " +
+      "you can spin around.",
     "Talk to it instead of typing, and have answers read out loud.",
     "Describe a song and give it lyrics, and it writes and sings it. Then redo the chorus, or pull " +
       "the vocals and the drums apart.",
@@ -138,8 +140,8 @@ export const SECTIONS = {
     icon: "box",
     title: "It works the machine out for you",
     sub:
-      "One endpoint in front of every model you own: llama-server, Strata, stable-diffusion.cpp, " +
-      "speech, transcription, rerank, embeddings, upscaling. The sizing is decided for you instead of by " +
+      "One endpoint in front of every model you own: llama-server, Strata, vLLM, stable-diffusion.cpp, " +
+      "audio.cpp, speech, transcription, rerank, embeddings, upscaling, video and 3D. The sizing is decided for you instead of by " +
       "you, and the chat app sits on top of all of it.",
   },
   more: {
@@ -394,6 +396,9 @@ export const SHOWCASE = [
         "to the last one that worked, without reinstalling anything.",
       "Locally compiled binaries coexist with managed ones, and an install never quietly steals the " +
         "default from a backend you set up yourself.",
+      "vLLM and audio.cpp are in the registry too: vLLM serves full-precision and AWQ/GPTQ models on " +
+        "Linux or WSL2, and audio.cpp runs speech, voice cloning, transcription and music on one " +
+        "runtime. Each is installed from Settings or pointed at, and swaps with everything else.",
       "Strata is built in for mixture-of-experts models bigger than your card: it streams experts from " +
         "RAM, and a 24 GB GPU runs Qwen4-35B-A3B at a 256K context. Its own scheduler is switched off, " +
         "so it swaps with everything else, and every setting is shown as VRAM moved between the expert " +
@@ -435,6 +440,36 @@ export const MORE = [
     body:
       "Bind several listeners on one shared scheduler, each with its own /v1/models view. Loading " +
       "on one port can evict on another: one process, one GPU accounting.",
+  },
+  {
+    icon: "play",
+    title: "Video and 3D in the same catalog",
+    body:
+      "Short clips from a prompt or a starting image run as a job that outlives the request, so " +
+      "closing the tab does not kill a render. A picture becomes an orbitable 3D mesh, downloadable " +
+      "as a GLB. Both swap in and out like any other model.",
+  },
+  {
+    icon: "monitor",
+    title: "More than one GPU",
+    body:
+      "With several eligible cards it pools them into one budget and splits a model across them, " +
+      "instead of sizing everything against the largest card and leaving the rest idle. Turn it off " +
+      "to pin everything to one.",
+  },
+  {
+    icon: "copy",
+    title: "Other servers, same catalog",
+    body:
+      "Declare another machine's OpenAI-compatible server as a peer and its models appear in your " +
+      "catalog, proxied through the same endpoint. The one place a request starts, wherever the model lives.",
+  },
+  {
+    icon: "save",
+    title: "Files from the chat",
+    body:
+      "Ask the assistant for a document and it writes the file: Markdown, HTML, PDF, CSV or JSON, " +
+      "saved on your computer and ready to download.",
   },
   {
     icon: "activity",
@@ -503,7 +538,8 @@ export const CLIENTS = [
     body:
       "It is the same port for everything in the catalog. Image generation, speech, music, transcription, " +
       "embeddings and rerank sit on their usual OpenAI paths, so a request for an image model swaps " +
-      "it in the same way a chat request does.",
+      "it in the same way a chat request does. Video renders and 3D meshes have routes of their own " +
+      "on the same port.",
     label: "shell",
     code:
       "curl http://127.0.0.1:1250/v1/images/generations \\\n" +

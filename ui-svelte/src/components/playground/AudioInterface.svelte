@@ -346,7 +346,7 @@
   {#if !hasModels}
     <div class="flex-1 flex flex-col items-center justify-center gap-3 text-txtsecondary">
       <Mic class="w-10 h-10 opacity-40" strokeWidth={1.5} />
-      <p>No transcription model configured. Add a speech-to-text model (e.g. Whisper) to transcribe audio.</p>
+      <p>No transcription model configured. Add a speech-to-text model (e.g. Parakeet, or one from audio.cpp) to transcribe audio.</p>
     </div>
   {:else}
     <div class="flex-1 flex flex-col md:flex-row gap-4 min-h-0 w-full py-4">

@@ -20,3 +20,5 @@ Playground **Settings** (gear in the side rail) has four sections, all saved to 
 **Temperature** is not here - it's per-chat, in the composer's config popover, because it's a per-conversation choice.
 
 These are the **playground** per-user settings (the assistant's Quartermaster tools can adjust them for you). The **dashboard** has a separate Settings modal for server-wide config - memory budget (Target VRAM / Headroom / Max RAM), idle unload, KV-cache disk save, and Backends - each covered in its own article.
+
+This page is the **playground's** settings. The operator dashboard has its own Settings page (system, memory, backends, appearance): see **Dashboard settings (System, Memory, Appearance)**.
