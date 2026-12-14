@@ -54,8 +54,22 @@
   // of the fill. Drawn INSIDE each segment so the hatch follows the flex
   // layout (gaps, shrink) exactly instead of a %-positioned overlay drifting
   // past the fill's end.
-  // The fill reaches the track's rounded end only when nothing is left over.
-  const fillsTrack = $derived(scaleMb > 0 && rawMb >= scaleMb);
+  // Whether the fill reaches the track's rounded end, where the pill's clip
+  // would shave the corners off a square hatch outline. Not a MB question:
+  // the 2px gaps and the 2px floor are fixed pixels, so on a narrow gauge a
+  // 96% fill already shrinks into the end. Mirrors the flex layout (basis =
+  // segPct, floored at min-w, plus gaps) against the measured track width.
+  // Computed, not read off the DOM: the segments animate their width.
+  const GAP_PX = 2; // gap-0.5
+  const MIN_SEG_PX = 2; // min-w-0.5
+  let trackW = $state(0);
+  const fillsTrack = $derived.by(() => {
+    if (scaleMb <= 0) return false;
+    if (rawMb >= scaleMb) return true;
+    if (trackW <= 0) return false;
+    const used = shown.reduce((a, s) => a + Math.max(MIN_SEG_PX, (segPct(s.mb) / 100) * trackW), 0);
+    return used + GAP_PX * Math.max(0, shown.length - 1) >= trackW - 1;
+  });
   const covered = $derived.by(() => {
     const out = new Array<number>(shown.length).fill(0);
     let left = corrMb;
@@ -68,7 +82,7 @@
 </script>
 
 <div class="w-full">
-  <div class="relative flex w-full gap-0.5 rounded-full bg-secondary overflow-hidden" style="height: {height}">
+  <div class="relative flex w-full gap-0.5 rounded-full bg-secondary overflow-hidden" style="height: {height}" bind:clientWidth={trackW}>
     {#if segments && segments.length}
       {#each shown as seg, i (seg.label)}
         <!-- flex-basis, shrinkable: the gaps come out of the segments instead of
