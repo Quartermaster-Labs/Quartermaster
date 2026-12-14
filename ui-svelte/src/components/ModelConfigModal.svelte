@@ -998,6 +998,13 @@
     { value: "ram", label: "in RAM (slow images, no VRAM)" },
     { value: "none", label: "none (no vision twin)" },
   ];
+  // Any other variant tab: blank inherits the Default tab's pick, whatever it is.
+  const MMPROJ_SEL_VARIANT: SelectOption[] = [
+    { value: "", label: "inherit (Default tab)" },
+    { value: "gpu", label: "on GPU (fast images, costs VRAM)" },
+    { value: "ram", label: "in RAM (slow images, no VRAM)" },
+    { value: "none", label: "none (no image input on this id)" },
+  ];
   const ROPE_SEL_AUTO = optList(["", "none", "linear", "yarn"], "auto");
   const ROPE_SEL_INHERIT = optList(["", "none", "linear", "yarn"], "inherit");
   const SPLIT_SEL_AUTO = optList(["", "none", "layer", "row", "tensor"], "auto");
@@ -1293,7 +1300,7 @@
   // a compact ctxVariants int instead of a full named variant.
   function ctxTierIsPure(v: ModelVariant): boolean {
     return (
-      !v.vramTargetGB && !v.kvK && !v.kvV && !v.spec && !v.ub &&
+      !v.vramTargetGB && !v.kvK && !v.kvV && !v.spec && !v.ub && !v.mmproj &&
       !v.reasoningFmt && !v.unlisted &&
       v.ctxCheckpoints == null && v.dry == null && v.preserveThinking == null && v.slotCache == null && !v.kvInRam && !v.cpuOffload &&
       !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.env && !v.chatTemplateFile && !v.mmprojFile && !v.ngramFile && !v.ngramIo &&
@@ -1526,9 +1533,9 @@
             // (blank inherits, "none" drops it) — same rule as the generator and
             // the panes. Pins in it win over every field above, server-side.
             custom: inheritStr(selectedV.customArgs, customArgsOff ? "" : customArgs) || undefined,
-            // The vision tab places only the twin's projector (blank = GPU);
-            // every other tab inherits the Default tab's pin (blank = RAM).
-            mmproj: selectedV.name === "vision" ? selectedV.mmproj || "gpu" : mmprojMode || "ram",
+            // The vision tab places the twin's projector (blank = GPU); any
+            // other tab its own, blank inheriting the Default tab's (blank = RAM).
+            mmproj: selectedV.name === "vision" ? selectedV.mmproj || "gpu" : selectedV.mmproj || mmprojMode || "ram",
           }
         : {
             ctx: ctxAuto ? undefined : Number(ctx),
@@ -3501,7 +3508,7 @@
             <label class="flex flex-col gap-1 text-sm">
               <span class="text-txtsecondary flex items-center gap-1">
                 Image projector
-                {@render hint("Where this model's CLIP projector lives on its normal ids (default, context tiers, named variants) - every one of them loads it, so any of them takes images. In RAM (--no-mmproj-offload) is the default: no VRAM at all, so the context window and layer placement are exactly what they would be without images, paid for by a one-off CPU encode of each image sent. On GPU pins it in VRAM here too: fastest encode, and every request pays for it in context/offload whether it carries an image or not. None wires no projector anywhere and drops the vision twin. The twin is pinned separately, on its own tab.")}
+                {@render hint("Where this model's CLIP projector lives on its normal ids (default, context tiers, named variants) - every one of them loads it, so any of them takes images. In RAM (--no-mmproj-offload) is the default: no VRAM at all, so the context window and layer placement are exactly what they would be without images, paid for by a one-off CPU encode of each image sent. On GPU pins it in VRAM here too: fastest encode, and every request pays for it in context/offload whether it carries an image or not. None wires no projector anywhere and drops the vision twin. The twin, and any named variant, can pin its own on its tab.")}
                 {@render borrowedMmproj()}
                 {@render knobBadge("mmprojOffload")}
               </span>
@@ -4026,18 +4033,22 @@
               </div>
             </label>
 
-            {#if sv.name === "vision"}
+            {#if sv.name === "vision" || mmprojResolved || sv.mmproj || sv.mmprojFile}
               <label class="flex flex-col gap-1 text-sm col-span-2">
                 <span class="text-txtsecondary flex items-center gap-1">
                   Image projector
-                  {@render hint("Where THIS twin's CLIP projector lives, and only this twin's: the Default tab pins the other ids. Blank keeps the twin on the GPU, which is what it exists for - the fastest image encode, paid for in context/offload on every request. In RAM (--no-mmproj-offload) frees that VRAM and encodes on the CPU: seconds per image, token speed untouched. None drops the twin; the other ids keep taking images.")}
+                  {#if sv.name === "vision"}
+                    {@render hint("Where THIS twin's CLIP projector lives: the Default tab pins the default id and its tiers. Blank keeps the twin on the GPU, which is what it exists for - the fastest image encode, paid for in context/offload on every request. In RAM (--no-mmproj-offload) frees that VRAM and encodes on the CPU: seconds per image, token speed untouched. None drops the twin; the other ids keep taking images.")}
+                  {:else}
+                    {@render hint("Where this variant's CLIP projector lives. Blank inherits the Default tab's pick. On GPU: the fastest image encode, paid for in context/offload on every request. In RAM (--no-mmproj-offload): no VRAM, a CPU encode of seconds per image. None: this id takes no images; the others keep them.")}
+                  {/if}
                 </span>
-                <Select bind:value={sv.mmproj} options={MMPROJ_SEL_INHERIT} ariaLabel="Image projector placement" />
+                <Select bind:value={sv.mmproj} options={sv.name === "vision" ? MMPROJ_SEL_INHERIT : MMPROJ_SEL_VARIANT} ariaLabel="Image projector placement" />
               </label>
               <label class="flex flex-col gap-1 text-sm col-span-2">
                 <span class="text-txtsecondary flex items-center gap-1">
                   Projector file
-                  {@render hint("--mmproj. The projector gguf this twin loads. Empty inherits the Default tab's path; none forces it back to discovery (the projector next to the model, or a family member's).")}
+                  {@render hint("--mmproj. The projector gguf this variant loads. Empty inherits the Default tab's path; none forces it back to discovery (the projector next to the model, or a family member's).")}
                 </span>
                 <div class="flex items-center gap-2">
                   <input type="text" value={sv.mmprojFile ?? ""} oninput={(e) => (sv.mmprojFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
@@ -4048,7 +4059,7 @@
                   ><FolderOpen size={14} /></button>
                   <button
                     type="button"
-                    use:tip={"No pinned projector: this twin goes back to discovery, ignoring the model-wide path"}
+                    use:tip={"No pinned projector: this variant goes back to discovery, ignoring the model-wide path"}
                     aria-pressed={isNone(sv.mmprojFile)}
                     class="shrink-0 px-1.5 py-1 rounded border text-xs transition-colors {isNone(sv.mmprojFile) ? 'border-primary text-primary' : 'border-transparent text-txtsecondary hover:text-primary hover:border-primary'}"
                     onclick={() => (sv.mmprojFile = isNone(sv.mmprojFile) ? "" : NONE_SENTINEL)}

@@ -1220,11 +1220,12 @@ type VariantSpec struct {
 	NgramFile string `yaml:"ngramFile"`
 	// NgramIo mirrors Override; empty => inherit the model-wide value.
 	NgramIo string `yaml:"ngramIo"`
-	// Mmproj pins the image projector's placement, but ONLY on the reserved
-	// "vision" variant - it is the one variant that tunes a profile carrying an
-	// mmproj at all. Same vocabulary as Override.Mmproj ("gpu"/"ram"/"none");
-	// empty inherits the model-wide value, so an untouched variant changes
-	// nothing. Ignored on every other variant, whose profile loads no projector.
+	// Mmproj pins the image projector's placement for this variant. Same
+	// vocabulary as Override.Mmproj ("gpu"/"ram"/"none"). On the reserved
+	// "vision" variant it places the twin's projector and blank keeps the twin's
+	// GPU default; on any other variant blank inherits the Default tab's pin, so
+	// an untouched variant changes nothing, and "none" drops image input from
+	// that one id. A model-wide "none" still opts every id out.
 	Mmproj string `yaml:"mmproj"`
 	// Sampler / speculative sub-knobs mirroring Override; 0/empty => inherit the
 	// model-wide value. (Dry on/off is the *bool field above.)

@@ -131,8 +131,11 @@ pre-generating config variants by hand. Kept deliberately separable for clean up
   VRAM residency there too, `none` opts the whole model out of vision including the twin.
   `VariantSpec.Mmproj` on the reserved `vision` variant places the TWIN's, and is the only
   thing that does; blank keeps the GPU default, `none` there drops the twin alone and leaves
-  the text ids taking images. It is deliberately absent from every other variant tab, since
-  those inherit the model-wide pin. Careful: an image-class model routes through
+  the text ids taking images. On any OTHER named variant it places that variant's projector:
+  blank inherits the model-wide pin, `gpu` charges the projector (the variant's own
+  `MmprojFile` when it names one) to that profile's VRAM, `none` drops image input from that
+  id alone. It used to be vision-only and hidden on every other tab, which left a hand-made
+  "vision 2 slot" variant no way to put its projector on the GPU (2026-12-14). Careful: an image-class model routes through
   `emitImageModel` before the twin gate, so a variant literally named `vision` is an ordinary
   image variant for those — assert on `--mmproj`, not on the `-vision` id.
 - `GetLoadPlan` (`plan.go`) — `-ngl`/`--n-cpu-moe` from a VRAM budget; MoE path uses a 0.5

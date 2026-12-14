@@ -373,7 +373,7 @@ export interface ModelVariant {
   ngramFile?: string;
   // "" (inherit) | "disk" | "ram". Never "vram": the engine keeps the table in host memory.
   ngramIo?: string;
-  // Only read on the reserved "vision" variant: "" (inherit) | "gpu" | "ram" | "none".
+  // Projector placement: "" (inherit; the twin's own default on "vision") | "gpu" | "ram" | "none".
   mmproj?: string;
   // Sampler / speculative sub-knobs (0/empty => inherit model-wide).
   dryMultiplier?: number;

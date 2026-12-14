@@ -56,7 +56,7 @@ type variantDTO struct {
 	// See autogen.Override.
 	NgramFile string `json:"ngramFile"`
 	NgramIo   string `json:"ngramIo"`
-	// Mmproj is meaningful only on the reserved "vision" variant; see
+	// Mmproj places this variant's image projector; see
 	// autogen.VariantSpec.Mmproj.
 	Mmproj string `json:"mmproj"`
 	// Sampler / speculative sub-knobs (Dry on/off is the *bool field above).

@@ -108,7 +108,8 @@ type profile struct {
 	// "ram". Defaults differ by profile: the "-vision" twin is GPU-resident (it
 	// exists to encode images fast), every other profile keeps it in RAM (vision
 	// is the exception there, and the text side must not pay for it). The Default
-	// tab's mmproj override sets the former, the "vision" variant's the latter.
+	// tab's mmproj override sets the latter, the "vision" variant's the former,
+	// and any other named variant's own pin outranks the Default tab for it.
 	MmprojPin string
 	// TensorSplit is the resolved per-device layer ratio for a multi-GPU plan,
 	// one entry per eligible device in Index order, or nil for a single-GPU box
@@ -599,13 +600,31 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		}
 		for i := range profiles {
 			p := &profiles[i]
+			// A named variant may place its own projector (blank inherits the
+			// Default tab's pin), and "none" leaves that one id without image
+			// input. Its own projector FILE is already on its argv (inherit.go),
+			// so a GPU pin is charged that file's size, not the model's.
+			pin, oh := defPin, mmprojOh
+			if v := p.Variant; v != nil {
+				if vp := strings.ToLower(strings.TrimSpace(v.Mmproj)); vp != "" {
+					pin = vp
+				}
+				if strings.TrimSpace(v.MmprojFile) != "" {
+					if vPath, vSize := mmprojFor(row, inheritStr(v.MmprojFile, override.MmprojFile)); vPath != "" {
+						oh = MmprojVramGB(vPath, vSize, s)
+					}
+				}
+			}
+			if pin == "none" {
+				continue
+			}
 			p.Vision = true
-			p.MmprojPin = defPin
-			if defPin == "ram" {
+			p.MmprojPin = pin
+			if pin == "ram" {
 				p.CpuMmproj = true
 			} else {
-				p.MmprojGB = mmprojOh
-				p.Overhead += mmprojOh
+				p.MmprojGB = oh
+				p.Overhead += oh
 			}
 		}
 		// The twin is the id that pays VRAM for the projector, so its default is
