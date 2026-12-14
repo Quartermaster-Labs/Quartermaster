@@ -10,6 +10,7 @@ package autogen
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,15 +113,28 @@ func dropStrataLeftovers(rows []GgufRow, s Settings) []GgufRow {
 	return kept
 }
 
+// stagedSizeSlack is how far a staged file's size may drift from the listed
+// file of the same name and still count as the same model. Staging links the
+// user's file, but editing that file in place afterwards (a tensor re-quant, a
+// grafted MTP head) writes a new file: the link then keeps the OLD bytes, so
+// neither os.SameFile nor an exact size match holds any more (20.52 vs 20.56 GB
+// on the live Qwen4 shard after its hc_ graft). An edit moves the size by well
+// under a percent; a different model that merely shares a generic file name
+// almost never lands within a few.
+const stagedSizeSlack = 0.05
+
 // repeatsRow reports whether r is the same model file as one of rows (infos
-// holds their stats, nil where the stat failed).
+// holds their stats, nil where the stat failed): the same file, or one of the
+// same name and nearly the same size (a copy, or a link left behind by an
+// in-place edit of the original).
 func repeatsRow(r GgufRow, rows []GgufRow, infos []os.FileInfo) bool {
 	ri, _ := os.Stat(r.FullPath)
 	for i, k := range rows {
 		if ri != nil && infos[i] != nil && os.SameFile(ri, infos[i]) {
 			return true
 		}
-		if r.SizeGB > 0 && r.SizeGB == k.SizeGB && strings.EqualFold(r.FileName, k.FileName) {
+		if r.SizeGB > 0 && k.SizeGB > 0 && strings.EqualFold(r.FileName, k.FileName) &&
+			math.Abs(r.SizeGB-k.SizeGB) <= stagedSizeSlack*math.Max(r.SizeGB, k.SizeGB) {
 			return true
 		}
 	}

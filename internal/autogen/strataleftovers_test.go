@@ -104,6 +104,21 @@ func TestDropStrataLeftovers_CopyMatchesByNameAndSize(t *testing.T) {
 	}
 }
 
+// A staged link whose original was later edited in place (the live case: the
+// Qwen4 shard 1 grafted from 20.52 to 20.56 GB, which broke the hardlink) is
+// still the same model. A same-named file of a clearly different size is not.
+func TestDropStrataLeftovers_InPlaceEditedOriginal(t *testing.T) {
+	orig := GgufRow{FullPath: "/m/unsloth/Q-UD-IQ4_XS.gguf", FileName: "Q-UD-IQ4_XS.gguf", SizeGB: 20.56}
+	stale := GgufRow{FullPath: "/m/strata/gguf-src/Q-UD-IQ4_XS.gguf", FileName: "Q-UD-IQ4_XS.gguf", SizeGB: 20.52}
+	if !repeatsRow(stale, []GgufRow{orig}, []os.FileInfo{nil}) {
+		t.Error("a stale link of an in-place edited model was not treated as a repeat")
+	}
+	stale.SizeGB = 18.9 // more than 5% away
+	if repeatsRow(stale, []GgufRow{orig}, []os.FileInfo{nil}) {
+		t.Error("a same-named file 8% smaller was treated as a repeat")
+	}
+}
+
 // End to end: with a Strata row registered, the generated config lists the
 // Strata model, the real gguf once, and neither the trunk nor the staged copy.
 func TestGenerate_StrataLeftoversNotServed(t *testing.T) {

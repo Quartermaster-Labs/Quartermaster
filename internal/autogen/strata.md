@@ -479,8 +479,11 @@ model for its own engine, not something to hand llama.cpp), and the staged shard
 
 - every file named by `--native` / `--native-dense-gguf` (either `--flag value` or `--flag=value`);
 - a gguf in a run config's `custom_source` dir only when it repeats a row kept elsewhere (`os.SameFile`, so
-  hardlinks; or the same file name and size, so copies). `custom_source` may be the user's REAL model
-  folder, and then that model must stay listed.
+  hardlinks; or the same file name and a size within 5%, so copies). `custom_source` may be the user's REAL model
+  folder, and then that model must stay listed. The size slack is for an original edited in place after
+  setup: that writes a new file, so the staged hardlink keeps the old bytes and is no longer `SameFile`
+  (2026-12-14: the hc_ Q8_0 graft took the unsloth Qwen4 shard 1 from 20.52 to 20.56 GB, and the stale
+  link came back as `qwen4-35b-a3b-ud-iq4_xs-strata` with five llama variants under the real model's card).
 
 The run configs are found under every registered Strata row's data dir, plus `strataDataDir` when it is set (no row
 needed). With neither, autogen cannot know where the run configs are and the leftovers stay listed. The pack folder holds no
