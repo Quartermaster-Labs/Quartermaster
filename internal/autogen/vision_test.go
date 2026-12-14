@@ -3,6 +3,8 @@ package autogen
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -278,4 +280,68 @@ func firstModelWithProjector(t *testing.T) GgufRow {
 	}
 	t.Skip("no text model with a paired projector in the tree")
 	return GgufRow{}
+}
+
+// Any named variant can place its own projector, not just the reserved
+// "vision" twin: blank inherits the Default tab's pin, "gpu" drops
+// --no-mmproj-offload and charges the projector to VRAM, "none" leaves that one
+// id without image input while the default id keeps it.
+func TestAutogen_Generate_MmprojPin_NamedVariant(t *testing.T) {
+	if _, err := os.Stat(realModelsRoot); err != nil {
+		t.Skipf("models root %s absent", realModelsRoot)
+	}
+	target := firstModelWithProjector(t)
+	estRe := regexp.MustCompile(`estVramGB: ([0-9.]+)`)
+	gen := func(variant string) (named, others string, est float64) {
+		t.Helper()
+		gf := GenerateFile{
+			Settings: Settings{ModelsRoot: realModelsRoot},
+			Overrides: []Override{{
+				Match:    "*" + filepath.Base(target.FullPath),
+				Variants: []VariantSpec{{Name: "two slot", Ctx: 32768, Mmproj: variant}},
+			}},
+		}
+		gf.Settings.applyDefaults()
+		out, err := Generate(gf, "T")
+		if err != nil {
+			t.Fatalf("generate(%q): %v", variant, err)
+		}
+		for id, cmd := range blocksFor(out, target.FullPath) {
+			switch {
+			case strings.HasSuffix(id, "-two-slot"):
+				named = cmd
+			case !strings.HasSuffix(id, "-vision"):
+				others += cmd
+			}
+		}
+		if named == "" {
+			t.Fatalf("generate(%q): no -two-slot block for %s", variant, target.FullPath)
+		}
+		if m := estRe.FindStringSubmatch(named); m != nil {
+			est, _ = strconv.ParseFloat(m[1], 64)
+		}
+		return named, others, est
+	}
+
+	inherit, _, estRam := gen("")
+	if !strings.Contains(inherit, "--no-mmproj-offload") {
+		t.Error(`blank: expected the Default tab's RAM placement`)
+	}
+	gpu, others, estGpu := gen("gpu")
+	if strings.Contains(gpu, "--no-mmproj-offload") || !strings.Contains(gpu, "--mmproj ") {
+		t.Error(`variant "gpu": expected the projector loaded and kept in VRAM`)
+	}
+	if !strings.Contains(others, "--no-mmproj-offload") {
+		t.Error(`variant "gpu" leaked onto the default profile`)
+	}
+	if estGpu <= estRam {
+		t.Errorf(`variant "gpu": estVramGB %.2f, want more than the RAM placement's %.2f`, estGpu, estRam)
+	}
+	none, others, _ := gen("none")
+	if strings.Contains(none, "--mmproj ") {
+		t.Error(`variant "none": expected no projector on that id`)
+	}
+	if !strings.Contains(others, "--mmproj ") {
+		t.Error(`variant "none" disarmed the default profile`)
+	}
 }
