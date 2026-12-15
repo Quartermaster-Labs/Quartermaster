@@ -741,7 +741,10 @@ func (p *EncoderPool) LlmArch(hidden int64, wantVision bool, prefer, arch string
 // captionLayouts are the encoder-layer concatenations a DiT is known to use,
 // i.e. the k in txt_in = k x encoder width. 1 is every single-hidden-state DiT;
 // 3 is FLUX.2 (klein 9B: 12288 = 3 x 4096, Qwen3-8B); 8 is FLUX.3 klein
-// (20480 = 8 x 2560, Qwen3-VL-4B).
+// (20480 = 8 x 2560, Qwen3-VL-4B); 13 is Ideogram 4 / 4.6 (llm_cond_proj
+// 53248 = 13 x 4096, Qwen3-VL-8B; the model card's "13 intermediate layers").
+// No other layout reaches 13, and no encoder is 53248/1, /3 or /8 wide, so
+// adding it cannot steal another DiT's match.
 //
 // A whitelist, not a cap, because the caller prefers the LOWEST factor and the
 // two disagree the moment a DiT concatenates more than a few layers. Under the
@@ -749,7 +752,7 @@ func (p *EncoderPool) LlmArch(hidden int64, wantVision bool, prefer, arch string
 // to 8 would have matched 4 x 5120 (a Qwen3-32B) and 5 x 4096 (any Qwen3-8B on
 // the box) ahead of the 8 x 2560 it was trained against, wiring the wrong
 // encoder with no warning. Only layouts that exist get to compete.
-var captionLayouts = []int64{1, 3, 8}
+var captionLayouts = []int64{1, 3, 8, 13}
 
 // captionFactor reports how many encoder hidden states of the given width this
 // DiT's caption projection consumes, or 0 when that encoder cannot be the one.
@@ -993,6 +996,13 @@ var unifiedEditRe = regexp.MustCompile(`(?i)(^|[-_. ])qwen[-_. ]?image[-_. ]?2\.
 // --llm_vision would be a wasted load at best. Only the capability changes.
 var fluxRefEditRe = regexp.MustCompile(`(?i)(^|[-_. ])(flux[-_. ]?[23]|klein)([-_. ]|$)`)
 
+// ideogramRefEditRe matches Ideogram 4.6, unified like FLUX.2: one checkpoint
+// does text-to-image and multi-reference editing, and the references enter as
+// VAE latents through ref_latent_proj, not through Qwen3-VL's vision tower. So
+// it also stays out of unifiedEditRe: the capability flips, no projector pairs.
+// Ideogram 4 (no .6) has no reference path and is deliberately not matched.
+var ideogramRefEditRe = regexp.MustCompile(`(?i)(^|[-_. ])ideogram[-_. ]?4[-_. ]?6([-_. ]|$)`)
+
 // wantsVisionEncoder reports whether this model should get --llm_vision. Only
 // llm-conditioned families are candidates: flux.1 edit models condition through
 // T5, which has no vision tower at all.
@@ -1028,7 +1038,7 @@ func IsReferenceEditModel(name string, ov *Override) bool {
 			return false
 		}
 	}
-	return refEditRe.MatchString(name) || unifiedEditRe.MatchString(name) || fluxRefEditRe.MatchString(name)
+	return refEditRe.MatchString(name) || unifiedEditRe.MatchString(name) || fluxRefEditRe.MatchString(name) || ideogramRefEditRe.MatchString(name)
 }
 
 func wantsVisionEncoder(arch, name string, ov *Override) bool {
@@ -1037,6 +1047,13 @@ func wantsVisionEncoder(arch, name string, ov *Override) bool {
 		case "on":
 			return true
 		case "off":
+			return false
+		}
+		// Ideogram reads its references through the VAE (see
+		// ideogramRefEditRe), so refEdit on implies nothing about the encoder
+		// and a projector would only be a wasted load. An explicit llmVision
+		// pin above still wins.
+		if strings.HasPrefix(arch, "ideogram") {
 			return false
 		}
 		// refEdit on is the same statement from the other side: the user has

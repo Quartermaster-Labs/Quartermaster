@@ -441,7 +441,10 @@ const hashCacheSuffix = ".modelhash"
 // v159: sd-server --max-vram is the model's whole budget. It caps weights plus
 // buffers, so subtracting the resident weights (v77) parked most of a resident
 // model's weights in shared system RAM (Krea: 3.5GB cap, 13.7GB in RAM).
-const genVersion = "v159"
+// v160: Ideogram 4 / 4.6 are sniffed off the tensor table (llm_cond_proj +
+// embed_image_indicator) and wired to the FLUX.2 VAE + Qwen3-VL-8B (caption
+// layout 13 x 4096); 4.6 declares reference input and defaults to 12 steps, cfg 1.
+const genVersion = "v160"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

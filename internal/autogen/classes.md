@@ -139,7 +139,9 @@ prefix, and AtomicChat's also ship zero KVs, so without the strip the first lost
 **Built-in generation defaults are qwen_image-only** (`imageDefaultsFor`): a name containing
 `turbo`/`distill` gets `--steps 8 --cfg-scale 1` (Qwen-Image 2.1 Turbo, Krea2 Turbo), and Qwen-Image
 2.1 base (`condHidden` 4096) gets `--steps 40 --cfg-scale 1`. The 20B line is untouched (it wants cfg
-4.0). Every other image arch keeps sd-server's built-ins; the `Default*` override fields win over all.
+4.0). Ideogram 4.6 gets `--steps 12 --cfg-scale 1` (its card and sd.cpp's model definition), keyed
+on the sniffed kind. Every other image arch keeps sd-server's built-ins; the `Default*` override
+fields win over all.
 
 **The argv is COMPOSED, not concatenated.** `imageCmdLines` returns a `ComposedCmd`
 (`SdFlags.ComposeCmd`, `flagtable_sd.go`), so a flag the user pins in `customArgs` suppresses the
@@ -215,6 +217,16 @@ which the ordinary `llm` role withholds on purpose, so it resolves through its o
 file, not from the gguf). The FLUX.2 "small decoder" MOSS ships as its own `vae/` (same 32-ch
 latent, `decoder.conv_in` out 384 not 512) is excluded from the VAE pool: sd.cpp builds the FLUX.2
 autoencoder at a fixed width and cannot load it, so MOSS's companion recipe is the full flux2 ae.
+
+**Ideogram 4 / 4.6** (leejet's gguf: two converter KVs, no arch) is identified by its tensor table
+alone: `llm_cond_proj` + `embed_image_indicator` -> `ideogram4`, plus `ref_latent_proj` ->
+`ideogram4_6` (readTensorScan). Caption layout 13: `llm_cond_proj` is 53248 = 13 x 4096, Qwen3-VL-8B
+hidden states (encoder arch pinned `qwen3vl`, a text-only Qwen3-8B is the same width). VAE = the
+FLUX.2 ae (the repo's own `vae/` is the same file). 4.6 is unified generate-and-edit like FLUX.2,
+references enter through the VAE, so `ideogramRefEditRe` flips `in: [text, image]` and
+`wantsVisionEncoder` refuses a projector even under `refEdit: on`. Ideogram 4 (no .6) also needs
+`--uncond-diffusion-model`, which has no role here, so only 4.6 is actually runnable. Needs
+sd-server master-1206+ (sd.cpp #2565, 2026-12-09).
 
 Width is **not** an identity on its own (five unrelated 2560-wide models are installed here), so
 ties break on `encoderArchRank` first: Qwen > Mistral > Gemma/Llama > unknown. That table is

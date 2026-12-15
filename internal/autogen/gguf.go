@@ -119,7 +119,7 @@ type Metadata struct {
 	// it needs an --audio-vae and its output has a soundtrack.
 	HasAudioOut bool
 
-	// DiffusionKind is a tensor-name-sniffed diffusion arch ("sdxl"/"sd1"/"flux"/"qwen_image") for a
+	// DiffusionKind is a tensor-name-sniffed diffusion arch ("sdxl"/"sd1"/"flux"/"qwen_image"/"ideogram4"/"ideogram4_6") for a
 	// UNet gguf that carries no general.architecture — stable-diffusion.cpp's
 	// `convert` strips the metadata KVs, so a converted SDXL UNet reports
 	// Architecture="" but still has input_blocks/label_emb tensors. Empty when the
@@ -1510,6 +1510,7 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 	var videoKind string
 	var sawExpert, sawInputBlocks, sawLabelEmb, sawDoubleBlocks, unknownType bool
 	var sawImgIn, sawTxtIn, sawTransformerBlocks bool
+	var sawLlmCondProj, sawImageIndicator, sawRefLatentProj bool
 	var dflashVariant string
 	var sawVideoPatch, sawAudioPatch, sawTemporalPatch, sawLtxPatch bool
 	var sawEndpointTime bool
@@ -1643,6 +1644,21 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 		// gguf carries ZERO metadata KVs, and the one arch string that does say
 		// "wan" belongs to ERNIE-Image-Turbo, which is an IMAGE model. Rerouting
 		// by arch name would have broken a working model.
+		// Ideogram 4 / 4.6 marker. leejet's gguf carries only the two converter
+		// KVs, so the tensor table is the whole identity: llm_cond_proj (the
+		// 13-layer Qwen3-VL-8B projection) beside embed_image_indicator (the
+		// single-stream text/image token tag) is the Ideogram layout and no other
+		// family's. ref_latent_proj, which feeds VAE-encoded reference images
+		// into the sequence, is what 4.6 added over 4; 4 instead needs a second,
+		// unconditional transformer that autogen does not wire.
+		switch name {
+		case "llm_cond_proj.weight":
+			sawLlmCondProj = true
+		case "embed_image_indicator.weight":
+			sawImageIndicator = true
+		case "ref_latent_proj.weight":
+			sawRefLatentProj = true
+		}
 		if name == "video_patch_proj.weight" || strings.HasPrefix(name, "final_layer.video_out.") {
 			sawVideoPatch = true
 		}
@@ -1705,6 +1721,10 @@ func readTensorScan(r *ggufReader, tensorCount uint64) (scan tensorScan, err err
 		diffKind = "flux"
 	case sawImgIn && sawTxtIn && sawTransformerBlocks:
 		diffKind = "qwen_image"
+	case sawLlmCondProj && sawImageIndicator && sawRefLatentProj:
+		diffKind = "ideogram4_6"
+	case sawLlmCondProj && sawImageIndicator:
+		diffKind = "ideogram4"
 	}
 	// An untabulated type makes the ratio meaningless (the missing tensors are
 	// exactly the ones whose share we would be reporting), so the share alone
