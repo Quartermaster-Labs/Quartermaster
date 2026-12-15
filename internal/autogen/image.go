@@ -25,6 +25,9 @@ var imageArchs = map[string]bool{
 	"z_image":          true,
 	"lumina":           true, // Lumina2 / Lumina-Next; Z-Image-Turbo reports "lumina2"
 	"wan":              true,
+	// Ideogram 4 / 4.6: never declared (leejet's gguf has no arch KV), always
+	// the tensor-sniffed DiffusionKind "ideogram4" / "ideogram4_6".
+	"ideogram": true,
 	// Generic marker for a GGUF that declares general.type=diffusion but whose
 	// general.architecture doesn't self-identify as image (e.g. HiDream-O1 reports
 	// arch "qwen"). effectiveImageArch maps such a file to "diffusion". No
@@ -257,6 +260,8 @@ func imageEncoderArch(arch, name string) string {
 		return "qwen3" // FLUX.2 klein: Qwen3-4B (4B) / Qwen3-8B (9B)
 	case arch == "z_image" || strings.Contains(name, "z-image") || strings.Contains(name, "z_image"):
 		return "qwen3" // Z-Image: Qwen3-4B
+	case strings.HasPrefix(arch, "ideogram"):
+		return "qwen3vl" // Ideogram 4 / 4.6: Qwen3-VL-8B-Instruct, never the text-only Qwen3-8B
 	}
 	return ""
 }
@@ -394,6 +399,14 @@ func resolveComponents(enc EncoderSet, ov *Override, arch, name string, pool *En
 		c.vae = req("vae", firstNonEmpty(enc.Flux2Vae, pool.Vae(VaeFamilyFlux2)))
 		c.llm = req("llm", pool.RecurrentLlm(condHidden, "qwen3.5-9b", "qwen3_5-9b", "qwen3.5"))
 		c.tokenizer = req("tokenizer", pool.Tokenizer("moss-image", "qwen3.5", "qwen3_5"))
+	// Ideogram 4 / 4.6 (tensor-sniffed, see readTensorScan): a single-stream
+	// DiT on the FLUX.2 VAE (sd.cpp's ideogram4.md: flux2_ae, or the repo's own
+	// vae/, which is the same AE) and Qwen3-VL-8B, matched on the 13 x 4096
+	// caption width. Ideogram 4 also needs --uncond-diffusion-model, which has
+	// no role here: only 4.6 (guidance-free, one pass per step) is wired.
+	case strings.HasPrefix(a, "ideogram"):
+		c.vae = req("vae", firstNonEmpty(enc.Flux2Vae, pool.Vae(VaeFamilyFlux2)))
+		c.llm = req("llm", llmDefault)
 	case a == "flux" || strings.HasPrefix(a, "flux"):
 		c.vae = req("vae", enc.FluxVae)
 		c.clipL = req("clip_l", enc.ClipL)
@@ -1268,6 +1281,12 @@ func wan3dLatent(arch string, condHidden int64) int64 {
 //   - FLUX.3 klein: guidance-distilled, so cfg 1, and the publisher measures
 //     its quants at 16 steps. Name-matched like its klein arm in
 //     resolveComponents: it reports arch "flux".
+//   - Ideogram 4.6: guidance-free, 12 Euler steps on the logit_normal
+//     scheduler. sd.cpp's own model definition defaults to the same, but the
+//     pin is what the playground and the API advertise, and a cfg above 1
+//     would add an unconditional pass per step to a model not trained for
+//     one. The scheduler is left to sd.cpp. Keyed on the sniffed kind, not the
+//     name: the tensor table is what says 4.6.
 func imageDefaultsFor(arch, name string, condHidden int64) genDefaults {
 	a := strings.ToLower(strings.TrimSpace(arch))
 	n := strings.ToLower(name)
@@ -1276,6 +1295,8 @@ func imageDefaultsFor(arch, name string, condHidden int64) genDefaults {
 		return genDefaults{steps: 50, cfg: 3.0, flowShift: 5}
 	case strings.Contains(n, "flux-3") || strings.Contains(n, "flux3"):
 		return genDefaults{steps: 16, cfg: 1.0}
+	case a == "ideogram4_6":
+		return genDefaults{steps: 12, cfg: 1.0}
 	}
 	if !strings.HasPrefix(a, "qwen_image") {
 		return genDefaults{}

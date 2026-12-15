@@ -180,6 +180,9 @@ func fillerLabel(typeBytes map[uint32]int64) string {
 //
 // MOSS-Image projects through text_embedder.proj (4096 = Qwen3.5-9B, a
 // recurrent hybrid; see EncoderPool.RecurrentLlm).
+//
+// Ideogram 4 / 4.6 projects through llm_cond_proj, 53248 wide: 13 concatenated
+// Qwen3-VL-8B hidden states of 4096 (see captionLayouts).
 var condTensorOrder = []string{
 	"txt_in.weight",
 	"txt_in.in_layer.weight",
@@ -189,6 +192,7 @@ var condTensorOrder = []string{
 	"context_embedder.weight",
 	"txtfusion.layerwise_blocks.0.prenorm.scale",
 	"text_embedder.proj.weight",
+	"llm_cond_proj.weight",
 }
 
 var condTensors = func() map[string]struct{} {

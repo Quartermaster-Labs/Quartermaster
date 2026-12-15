@@ -12,6 +12,14 @@
       }
     },
     {
+      "id": "ideogram4-6",
+      "arch": ["ideogram4_6"],
+      "parts": {
+        "vae": { "repo": "Comfy-Org/flux2-dev", "path": "split_files/vae/flux2-vae.safetensors", "label": "FLUX.2 VAE (Ideogram 4.6 uses the same one)" },
+        "llm": { "repo": "unsloth/Qwen3-VL-8B-Instruct-GGUF", "path": "Qwen3-VL-8B-Instruct-Q8_0.gguf", "label": "Qwen3-VL-8B text encoder" }
+      }
+    },
+    {
       "id": "flux3-klein",
       "name": ["flux-3", "flux3"],
       "condHidden": 20480,
