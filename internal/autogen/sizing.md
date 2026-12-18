@@ -349,6 +349,12 @@ on these archs).
   buffer per `dflash.target_layers` entry (`Metadata.DflashTargetLayers`; 72 MiB for DSpark).
   Verified with `-lv 10` on a real load (-c 114688, draft ub 256): 21375 MiB resident
   against a 20.8 GB plan, the ~90 MiB gap being that buffer plus 18 MiB of target compute.
+- **Except an all-SWA drafter** (DFlash2, e.g. Muse Glimmer 1.5's 5 layers at a 2048
+  window): with no full-attention layer its only KV is the window cache, so the FA copy and
+  the masks span `n_swa + max(draft ub, 1024)` cells and join the constant; the slope is 0.
+  Measured on r563 (q8_0, draft ub 256): -c 282624 -> 409600 grew the process 873 MiB, the
+  target's global-layer KV alone (6.9 KB/cell), and a 340k-deep prefill held VRAM flat after
+  one graph realloc. The per-cell charge had added 5.6 KB/cell, ~2.2 GB at 409600.
 - So `buildCmdLines` emits **`--spec-draft-n-ubatch 256`** for a DFlash chain when the
   backend's `--help` advertises it (`autoDraftUb`, gated on `BackendFlags`; floor
   `slots x max(n_max+1, 16)`, omitted when the target ub is already that small). At 180k it
