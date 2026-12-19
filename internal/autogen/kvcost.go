@@ -83,7 +83,7 @@ func defaultKvQuant(s Settings, meta Metadata, targetVramGB, overheadGB float64)
 	if meta.ContextLength > 0 && int(meta.ContextLength) < minCtx {
 		minCtx = int(meta.ContextLength)
 	}
-	if MaxCtxForBudget(targetVramGB-meta.FileSizeGB-overheadGB, m.SlopeGB, m.ConstGB) >= minCtx {
+	if MaxCtxForBudget(targetVramGB-gpuWeightsGB(meta)-overheadGB, m.SlopeGB, m.ConstGB) >= minCtx {
 		return "f16"
 	}
 	return "q8_0"

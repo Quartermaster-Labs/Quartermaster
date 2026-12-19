@@ -196,9 +196,9 @@ type Metadata struct {
 	IoWeightsGB float64
 
 	// TokenEmbdGB is token_embd.weight alone (GiB). llama.cpp keeps it in host
-	// memory on EVERY placement, including -ngl 99, so a whole-model load holds
-	// it outside VRAM even though the whole-file estimate charges it to VRAM
-	// (see PinnedHostGB). 0 when absent or of an unknown type.
+	// memory on EVERY placement, including -ngl 99, so a whole-model estimate
+	// leaves it out of VRAM (embdHostGB) and PinnedHostGB excuses its host copy.
+	// 0 when absent or of an unknown type.
 	TokenEmbdGB float64
 
 	// HostWeightsGB is per_layer_token_embd.weight (GiB), summed over every

@@ -11,8 +11,9 @@ package autogen
 //  1. token_embd.weight. llama.cpp keeps the input embedding on the CPU on every
 //     placement (it is a row lookup, not a matmul) and, with no mmap
 //     (--load-mode none), in a pinned host buffer. A whole-model placement's
-//     estimate charges the whole file to VRAM, so it is counted on neither side
-//     of the plan.
+//     estimate leaves it out of VRAM (embdHostGB) and out of EstRamGB, so this
+//     is the one place it is counted. A tied model keeps a second copy on the
+//     GPU as its output head, which the estimate does charge, and this one.
 //  2. Attention masks. They are graph inputs, built on the CPU in the host
 //     compute buffer and copied up: f16, n_ctx x n_ubatch each, so they grow
 //     with the window and the physical batch.

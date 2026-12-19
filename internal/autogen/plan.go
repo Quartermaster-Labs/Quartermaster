@@ -81,10 +81,10 @@ type PlanOptions struct {
 // only the repeating layers' share of the file in VRAM, and both io tensors sit
 // in host memory. Spreading the whole file across the blocks overcharged the
 // 27B (1.64 GB of io weights) by ~1.4 GB at -ngl 56, so the guard spilled
-// layers that fit. ngl > blocks is the whole-model placement and keeps the
-// whole-file costing its calibration was measured on. ioGB 0 (unknown) is the
-// old costing exactly.
-func densePlacement(size, ioGB, kvReserve float64, blocks int, target, cudaOverhead float64) (ngl int, estVram, estRam float64) {
+// layers that fit. ngl > blocks is the whole-model placement: the whole file
+// minus embdGB (embdHostGB, the input embedding that stays on the host even
+// there). ioGB 0 (unknown) is the old costing exactly.
+func densePlacement(size, ioGB, embdGB, kvReserve float64, blocks int, target, cudaOverhead float64) (ngl int, estVram, estRam float64) {
 	layers := size - max(ioGB, 0)
 	budget := target - cudaOverhead
 	if perLayer := (layers + kvReserve) / float64(blocks); perLayer > 0 && budget > 0 {
@@ -92,7 +92,7 @@ func densePlacement(size, ioGB, kvReserve float64, blocks int, target, cudaOverh
 	}
 	// Past blocks the head comes onto the GPU too: only take that step on the
 	// whole-file rule it was always placed by.
-	if ngl > blocks && ioGB > 0 && budget < (size+kvReserve)*float64(blocks+1)/float64(blocks) {
+	if ngl > blocks && ioGB > 0 && budget < (size-embdGB+kvReserve)*float64(blocks+1)/float64(blocks) {
 		ngl = blocks
 	}
 	if ngl > blocks+1 {
@@ -101,7 +101,7 @@ func densePlacement(size, ioGB, kvReserve float64, blocks int, target, cudaOverh
 	if ngl < 0 {
 		ngl = 0
 	}
-	estVram, estRam = denseCost(size, ioGB, kvReserve, ngl, blocks)
+	estVram, estRam = denseCost(size, ioGB, embdGB, kvReserve, ngl, blocks)
 	estVram += cudaOverhead
 	return
 }
@@ -109,10 +109,12 @@ func densePlacement(size, ioGB, kvReserve float64, blocks int, target, cudaOverh
 // denseCost splits a dense placement's weights and per-layer reserve (KV, plus
 // checkpoints for the callers that fold them in) between VRAM and host RAM for
 // -ngl ngl. See densePlacement for why the io weights are carved out below
-// blocks+1.
-func denseCost(size, ioGB, perLayerReserve float64, ngl, blocks int) (vram, ram float64) {
+// blocks+1. embdGB (embdHostGB) is left out of a whole-model placement's VRAM
+// but NOT added to its RAM: PinnedHostGB excuses it instead, the way it always
+// has, so the post-load demotion check counts it exactly once.
+func denseCost(size, ioGB, embdGB, perLayerReserve float64, ngl, blocks int) (vram, ram float64) {
 	if ngl > blocks {
-		return size + perLayerReserve, 0
+		return size - max(embdGB, 0) + perLayerReserve, 0
 	}
 	io := max(ioGB, 0)
 	gpuFrac := max(float64(ngl), 0) / float64(blocks)
@@ -134,6 +136,41 @@ func hostResidentGB(meta Metadata) float64 {
 		return 0
 	}
 	return max(meta.HostWeightsGB, 0)
+}
+
+// embdHostGB is the share of FileSizeGB that a whole-model placement leaves in
+// host memory: token_embd.weight. llama.cpp creates it as an input-layer tensor
+// and the input layer is always the CPU (it is a row gather, not a matmul), so it
+// sits in a pinned host buffer on EVERY placement, -ngl 99 included. Charging
+// the whole file to VRAM overcharged every whole-model load by the table's size.
+// Measured 2026-12-19, Muse Glimmer 1.5 30B Q4_K at -ngl 99 on rdna-boosts r563:
+// "ROCm0 model buffer size = 14225.66 MiB", "ROCm_Host model buffer size =
+// 721.42 MiB" (its Q4_K token_embd), against the 14.61 GiB file the estimate
+// put in VRAM: 0.7 GiB of the 1.8 GiB the process peaked under its estimate.
+//
+// A TIED model (no output.weight) is the exception and returns 0: with ngl past
+// block_count llama.cpp duplicates the table onto the GPU as the output head, so
+// the file's one copy does cost VRAM there (and a second copy stays on the host,
+// which PinnedHostGB covers). Tied reads as IoWeightsGB == TokenEmbdGB.
+func embdHostGB(meta Metadata) float64 {
+	e := max(meta.TokenEmbdGB, 0)
+	if e == 0 || meta.IoWeightsGB-e < 0.001 {
+		return 0
+	}
+	return e
+}
+
+// gpuWeightsGB is the weights a whole-model placement puts in VRAM.
+func gpuWeightsGB(meta Metadata) float64 {
+	return max(meta.FileSizeGB-embdHostGB(meta), 0)
+}
+
+// nonExpertGpuGB is the non-expert weights an MoE placement keeps in VRAM at
+// -ngl 99. The expert share is a fraction of every device-placeable tensor byte,
+// token_embd's included, so the host-held table comes out of this side; the
+// expert side (FileSizeGB * share) is unchanged.
+func nonExpertGpuGB(meta Metadata, share float64) float64 {
+	return max(meta.FileSizeGB*(1.0-share)-embdHostGB(meta), 0)
 }
 
 // GetLoadPlan derives -ngl and --n-cpu-moe from a VRAM budget and gguf metadata.
@@ -171,18 +208,18 @@ func GetLoadPlan(meta Metadata, opt PlanOptions) (LoadPlan, error) {
 	var estVram, estRam float64
 
 	switch {
-	case size <= usableVram:
+	case gpuWeightsGB(meta) <= usableVram:
 		reasons = append(reasons, "fits whole-model in VRAM budget -> -ngl 99")
-		estVram = size + kvReserve + cudaOverhead
+		estVram = gpuWeightsGB(meta) + kvReserve + cudaOverhead
 		estRam = 0.0
 
 	case isMoE:
 		share := effectiveShare(meta, moeShareFor)
-		nonExpertTotal := size * (1.0 - share)
+		nonExpertTotal := nonExpertGpuGB(meta, share)
 		usableForExperts := usableVram - nonExpertTotal
 		if usableForExperts <= 0 {
 			// Dense path can't even fit; fall back to -ngl reduction.
-			ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
+			ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, embdHostGB(meta), kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
 			ncpuMoe = 0
 			reasons = append(reasons, fmt.Sprintf("MoE share=%.2f but non-expert weight %.2fGB exceeds usable VRAM -> dense fallback -ngl=%d", share, nonExpertTotal, ngl))
 		} else {
@@ -198,7 +235,7 @@ func GetLoadPlan(meta Metadata, opt PlanOptions) (LoadPlan, error) {
 			// naive -ngl (one boundary transition) wins.
 			crossoverFrac := 0.5
 			if float64(ncpuMoeCandidate) > float64(blocks)*crossoverFrac {
-				ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
+				ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, embdHostGB(meta), kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
 				ncpuMoe = 0
 				reasons = append(reasons, fmt.Sprintf("MoE share=%.2f but ncpumoe candidate %d/%d exceeds %.0f%% crossover -> naive -ngl=%d (avoid PCIe thrash)", share, ncpuMoeCandidate, blocks, crossoverFrac*100, ngl))
 			} else {
@@ -212,7 +249,7 @@ func GetLoadPlan(meta Metadata, opt PlanOptions) (LoadPlan, error) {
 		}
 
 	default:
-		ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
+		ngl, estVram, estRam = densePlacement(size, meta.IoWeightsGB, embdHostGB(meta), kvReserve, blocks, opt.TargetVramGB, cudaOverhead)
 		ncpuMoe = 0
 		reasons = append(reasons, fmt.Sprintf("dense per_layer=%.3fGB(w)+%.3fGB(kv) -> -ngl=%d/%d", size/float64(blocks), kvReserve/float64(blocks), ngl, blocks))
 	}
