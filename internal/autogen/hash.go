@@ -451,7 +451,11 @@ const hashCacheSuffix = ".modelhash"
 // estimates without it are stale.
 // v163: the FA staging arena is OFF by default (GGML_CUDA_FA_STAGE_MAX_MB=1
 // as the lowest env layer of a staging build); a row/model value opts in.
-const genVersion = "v163"
+// v164: a whole-model placement no longer charges token_embd.weight to VRAM
+// (embdHostGB): llama.cpp holds it in pinned host memory on every placement
+// (Muse Glimmer 1.5: 0.7 GiB). Credits learned against the old estimates
+// would stack on the fix, so they reset.
+const genVersion = "v164"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

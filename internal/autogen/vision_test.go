@@ -334,8 +334,25 @@ func TestAutogen_Generate_MmprojPin_NamedVariant(t *testing.T) {
 	if !strings.Contains(others, "--no-mmproj-offload") {
 		t.Error(`variant "gpu" leaked onto the default profile`)
 	}
-	if estGpu <= estRam {
-		t.Errorf(`variant "gpu": estVramGB %.2f, want more than the RAM placement's %.2f`, estGpu, estRam)
+	// The projector's VRAM shows either as a bigger estimate or, when the
+	// budget is full either way, as fewer weights on the GPU (more CPU experts
+	// or fewer layers), which can leave the estimate a step LOWER.
+	cpuMoe := func(cmd string) int {
+		if m := regexp.MustCompile(`--n-cpu-moe (\d+)`).FindStringSubmatch(cmd); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n
+		}
+		return 0
+	}
+	ngl := func(cmd string) int {
+		if m := regexp.MustCompile(`-ngl (\d+)`).FindStringSubmatch(cmd); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n
+		}
+		return 0
+	}
+	if estGpu <= estRam && cpuMoe(gpu) <= cpuMoe(inherit) && ngl(gpu) >= ngl(inherit) {
+		t.Errorf(`variant "gpu": estVramGB %.2f vs the RAM placement's %.2f with the same weights on the GPU: projector not charged`, estGpu, estRam)
 	}
 	none, others, _ := gen("none")
 	if strings.Contains(none, "--mmproj ") {

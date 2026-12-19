@@ -157,10 +157,10 @@ func sizeProfileStaged(meta Metadata, s Settings, prof profile, perTokGB, kvCons
 				ctx = min(modelMax, prof.Ctx)
 			} else {
 				share := effectiveShare(meta, genMoeShareFor)
-				nonExpert := meta.FileSizeGB * (1.0 - share)
+				nonExpert := nonExpertGpuGB(meta, share)
 				usableBase := target - 0.25 - overhead
-				if meta.FileSizeGB <= usableBase {
-					kvBudget := target - meta.FileSizeGB - overhead
+				if gpuWeightsGB(meta) <= usableBase {
+					kvBudget := target - gpuWeightsGB(meta) - overhead
 					if kvBudget < 0.1 {
 						kvBudget = 0.1
 					}
@@ -190,7 +190,7 @@ func sizeProfileStaged(meta Metadata, s Settings, prof profile, perTokGB, kvCons
 			// but keep ckpt out of overhead so placement can split it per-layer.
 			d := GetDenseCtx(DenseCtxParams{
 				ModelMax: modelMax, PerTokGB: sizeSlope, KvConstGB: sizeConst,
-				FileSizeGB: meta.FileSizeGB, TargetVramGB: target, Overhead: overhead + ckpt,
+				FileSizeGB: gpuWeightsGB(meta), TargetVramGB: target, Overhead: overhead + ckpt,
 				Ladder: ladder, MinCtx: minCtx, AllowOffload: prof.Ctx != 0,
 			})
 			ctx = d.Ctx
@@ -387,7 +387,7 @@ func forceLowActiveMoE(meta Metadata, plan LoadPlan, prof profile, kvReserve flo
 		reserve = kvReserve
 	}
 	usable := prof.Target - reserve - prof.Overhead
-	nonExpert := meta.FileSizeGB * (1.0 - share)
+	nonExpert := nonExpertGpuGB(meta, share)
 	perMoeLayer := (meta.FileSizeGB * share) / float64(meta.BlockCount)
 	moeOnGpu := math.Floor((usable - nonExpert) / perMoeLayer)
 	if moeOnGpu > float64(meta.BlockCount) {
@@ -444,13 +444,13 @@ func estForOffload(meta Metadata, prof profile, kvReserve, ckptGB float64, ngl, 
 	}
 	if meta.IsMoE {
 		share := effectiveShare(meta, genMoeShareFor)
-		nonExpert := size * (1.0 - share)
+		nonExpert := nonExpertGpuGB(meta, share)
 		expertGpuFrac := (blocks - float64(ncpuMoe)) / blocks
 		estVram = nonExpert + size*share*expertGpuFrac + kvReserve + ckptGB + overhead
 		estRam = size*share*(float64(ncpuMoe)/blocks) + hostResidentGB(meta)
 		return round(estVram, 2), round(estRam, 2)
 	}
-	estVram, estRam = denseCost(size, meta.IoWeightsGB, kvReserve+ckptGB, ngl, int(blocks))
+	estVram, estRam = denseCost(size, meta.IoWeightsGB, embdHostGB(meta), kvReserve+ckptGB, ngl, int(blocks))
 	return round(estVram+overhead, 2), round(estRam+hostResidentGB(meta), 2)
 }
 
