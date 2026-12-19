@@ -670,6 +670,14 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 		if prof.CreditGB > 0 {
 			fmt.Fprintf(b, "    vramCreditGB: %g\n", prof.CreditGB)
 		}
+		// The staging arena this estimate carries (fastage.go): the credit
+		// calibration counts it as headroom, since a shallow measurement
+		// cannot see it.
+		if !kvInRam {
+			if st := faStageGB(prof.StageSlopeGB, prof.StageCapGB, ctx); st > 0 {
+				fmt.Fprintf(b, "    faStageGB: %g\n", round(st, 2))
+			}
+		}
 	}
 	writeDisplayName(b, s, prof.Name)
 	if prof.Unlisted {

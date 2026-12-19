@@ -201,6 +201,13 @@ type ModelConfig struct {
 	// it would re-place the credited plan against the uncredited estimate.
 	VramCreditGB float64 `yaml:"vramCreditGB"`
 
+	// FaStageGB is the FA staging arena (autogen/fastage.go) this entry's
+	// estimate carries at its emitted window. The arena grows lazily with
+	// prompt depth, so the post-load measurement the VRAM credit is learned
+	// from (taken after a shallow request) cannot see it; the credit
+	// calibration counts it as headroom so it is not handed back as credit.
+	FaStageGB float64 `yaml:"faStageGB"`
+
 	// SlotCachePreamble opts this model out of PREAMBLE caches (the shared
 	// system+tools KV seed that is minted once per agent and reused by every
 	// load) while leaving its per-conversation snapshots alone. nil/absent =>

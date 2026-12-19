@@ -426,6 +426,35 @@ actually runs. Two conventions matter:
 
 Unmodeled flags (samplers, `-cram`, ...) still win at spawn and do not move the plan.
 
+## FA staging arena (`fastage.go`)
+
+The rdna-boosts fork converts a quantized K/V prefix to f16 before a prefill FA op on
+RDNA3/4 (`ggml-cuda/fattn-common.cuh`), into a device arena **outside the compute-graph
+reserve**: nothing at load shows it, it grows as a prompt deepens, and it never shrinks. On
+Windows every step of its growth ladder stays committed (the fork's issue #138).
+
+- **Detected**, not configured: the `GGML_CUDA_FA_STAGE_MAX_MB` string in the exe or a
+  `ggml*`/`libggml*` file beside it (on Windows it lives in `ggml-hip.dll`, 252 MB, scanned
+  once per size+mtime). A stock build has no arena and prices nothing.
+- **Size**: per staged operand (K, V; an `f16` side is not staged, `bf16` is) the widest
+  attention layer's `n_kv_heads x head_dim x 2 B` per cell, x slots, up to
+  `GGML_CUDA_FA_STAGE_MAX_MB` (default 512 MiB, `0` = unbounded) per operand;
+  `GGML_CUDA_FA_STAGE_CHUNK=<rows>` caps it at a ring of that many rows. The env is the one
+  the process launches with (row + model + variant; at spawn, the entry's `env:`).
+- **Windows retain factor 1.82**: measured on Muse Glimmer 1.5 at -c 409600 q8_0, a
+  320k-token prefill grew the process +65 / +261 / +401 MiB. The last step is the final arena
+  to the MiB (2 x 409600 x 256 x 2 B), the total 1.82x it.
+- **Two regimes in `sizeProfile`**: solve the window with the arena as an extra slope; if that
+  window runs the arena past its cap, solve again with the capped arena as a KV constant. It
+  rides in `kvReserve` (so placement and `estVramGB` carry it) but never in the checkpoint
+  math. `EstimatePlan` reports it under the compute buffer.
+- **Credit**: the post-load measurement is taken after a SHALLOW request, before the arena
+  exists, so it would hand the arena back as credit. The entry emits `faStageGB:` (the arena
+  at its window) and the server adds it to the headroom the credit is computed against. A
+  measurement taken after a deep request includes the arena and lowers the credit, which is
+  the safe direction.
+- Not gated on the GPU arch: the marker says the build stages, and the fork is RDNA-only.
+
 ## Measured VRAM credit (`vramcredit.go`)
 
 The estimate is a model and runs high on some builds and arches; on a tight card a high

@@ -66,7 +66,27 @@ func longCtxTarget(prof profile, vramOverheadGB float64) float64 {
 // made a pinned/forced-offload estimate read ~ckptGB lower than the auto one
 // for the same placement, so the numbers didn't reconcile (22.4 auto vs
 // 21.8 + 0.3 pinned).
+//
+// The FA staging arena (prof.StageSlopeGB/StageCapGB) is a slope up to its cap
+// and a constant past it: size against the slope first, and when the window
+// that buys runs the arena past the cap, size again with the capped arena as a
+// constant. That second window is never smaller (past the cap the constant
+// charges less than the slope would), so the two regimes cannot disagree.
 func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB float64, modelMax int, kvInRam bool) (ctx int, plan LoadPlan, kvReserve, ckptGB float64, err error) {
+	if kvInRam || prof.StageSlopeGB <= 0 {
+		return sizeProfileStaged(meta, s, prof, perTokGB, kvConstGB, modelMax, kvInRam, 0, 0)
+	}
+	ctx, plan, kvReserve, ckptGB, err = sizeProfileStaged(meta, s, prof, perTokGB, kvConstGB, modelMax, kvInRam, prof.StageSlopeGB, 0)
+	if err != nil || prof.StageCapGB <= 0 || prof.StageSlopeGB*float64(ctx) <= prof.StageCapGB {
+		return
+	}
+	return sizeProfileStaged(meta, s, prof, perTokGB, kvConstGB, modelMax, kvInRam, 0, prof.StageCapGB)
+}
+
+// sizeProfileStaged is sizeProfile in one regime of the staging arena:
+// stSlope joins the slope every ctx decision solves against, stConst the
+// KV constant. Both land in kvReserve; checkpoints keep the pure KV figures.
+func sizeProfileStaged(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB float64, modelMax int, kvInRam bool, stSlope, stConst float64) (ctx int, plan LoadPlan, kvReserve, ckptGB float64, err error) {
 	target := longCtxTarget(prof, s.VramOverheadGB)
 	overhead := prof.Overhead
 
@@ -104,7 +124,12 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 		// kvReserve therefore comes back including the drafter's share. Callers
 		// that report a separate "Draft" figure subtract DraftSlopeGB*ctx again
 		// (see EstimatePlan); the sizing itself only cares about the total.
-		sizeSlope := perTokGB + prof.DraftSlopeGB
+		//
+		// The FA staging arena rides the same way (stSlope below its cap, stConst
+		// past it): a target-side buffer sized by the window, not a KV cache, so
+		// it joins the solve and kvReserve but never the checkpoint math.
+		sizeSlope := perTokGB + prof.DraftSlopeGB + stSlope
+		sizeConst := kvConstGB + stConst
 		ckptCtxCeil := modelMax
 		if prof.Ctx != 0 {
 			ckptCtxCeil = min(ckptCtxCeil, prof.Ctx)
@@ -139,13 +164,13 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 					if kvBudget < 0.1 {
 						kvBudget = 0.1
 					}
-					ctx = RoundedCtx(float64(min(modelMax, MaxCtxForBudget(kvBudget, sizeSlope, kvConstGB))))
+					ctx = RoundedCtx(float64(min(modelMax, MaxCtxForBudget(kvBudget, sizeSlope, sizeConst))))
 				} else {
 					maxKvVram := target - nonExpert - overhead
 					if maxKvVram < 0.1 {
 						maxKvVram = 0.1
 					}
-					maxCtxVram := MaxCtxForBudget(maxKvVram, sizeSlope, kvConstGB)
+					maxCtxVram := MaxCtxForBudget(maxKvVram, sizeSlope, sizeConst)
 					ctx = RoundedCtx(float64(min(min(modelMax, s.MoeCtxTarget), maxCtxVram)))
 				}
 			}
@@ -164,7 +189,7 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 			// Size ctx conservatively against the checkpoint cost (overhead+ckpt),
 			// but keep ckpt out of overhead so placement can split it per-layer.
 			d := GetDenseCtx(DenseCtxParams{
-				ModelMax: modelMax, PerTokGB: sizeSlope, KvConstGB: kvConstGB,
+				ModelMax: modelMax, PerTokGB: sizeSlope, KvConstGB: sizeConst,
 				FileSizeGB: meta.FileSizeGB, TargetVramGB: target, Overhead: overhead + ckpt,
 				Ladder: ladder, MinCtx: minCtx, AllowOffload: prof.Ctx != 0,
 			})
@@ -180,7 +205,7 @@ func sizeProfile(meta Metadata, s Settings, prof profile, perTokGB, kvConstGB fl
 			}
 			placementCkpt = ckpt
 		}
-		kvReserve = KvReserveGB(ctx, sizeSlope, kvConstGB)
+		kvReserve = KvReserveGB(ctx, sizeSlope, sizeConst)
 		plan, err = GetLoadPlan(meta, planOpt(target, s.MaxRamGB, kvReserve+placementCkpt, overhead))
 		if err != nil {
 			return

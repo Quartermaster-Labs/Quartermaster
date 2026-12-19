@@ -935,6 +935,10 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		kvConstGB *= float64(slots)
 		prof.DraftSlopeGB *= float64(slots)
 	}
+	// ...and a staging build's FA arena (fastage.go).
+	if !ov.CpuDevice() {
+		prof.StageSlopeGB, prof.StageCapGB = faStageCost(s.ServerExe, launchEnv(s, &ov, s.ServerExe, nil), meta, kvK, kvV, ov.KvInRam, profileParallel(prof, ov))
+	}
 	ctx, plan, kvReserve, _, err := sizeProfile(meta, s, prof, perTokGB, kvConstGB, modelMax, ov.KvInRam)
 	if err != nil {
 		return ComposedCmd{}, err

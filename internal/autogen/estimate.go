@@ -27,6 +27,10 @@ type EstimateInput struct {
 	// CpuDevice previews a `device: cpu` pin (--device none): the same ngl-0
 	// footprint generate prices, all of it charged to RAM.
 	CpuDevice bool
+	// Exe is the binary the launch runs (the spawn guard's argv[0]); blank =
+	// s.ServerExe. Only the FA staging check reads it (fastage.go): a model on
+	// a non-default llama row runs a different build than the global one.
+	Exe string
 	// CheckpointMinStep pins -cms (checkpoint spacing in prompt tokens), which
 	// scales each snapshot's global-KV term. 0 => the arch default (wide on SWA).
 	CheckpointMinStep int
@@ -271,6 +275,19 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	draftSlopeGB += dfSlope * float64(slots)
 	prof.DraftSlopeGB = draftSlopeGB
 	draftComputeGB += dfConst
+	// A staging build's FA arena (fastage.go): the env the spawn hook handed
+	// over when there is one, else the backend row's.
+	stExe := in.Exe
+	if stExe == "" {
+		stExe = s.ServerExe
+	}
+	stEnv := s.LaunchEnv
+	if stEnv == nil {
+		stEnv = backendEnv(s, nil, stExe)
+	}
+	if !in.CpuDevice {
+		prof.StageSlopeGB, prof.StageCapGB = faStageCost(stExe, stEnv, meta, kvK, kvV, in.KvInRam, slots)
+	}
 	prof.Overhead += computeBufGB + draftComputeGB
 	prof.Overhead += in.MmprojGB // "-vision" projector weights + CLIP compute reserve
 
@@ -345,6 +362,13 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 		draftKvGB = min(draftSlopeGB*float64(ctx), kvReserve)
 		kvReserve -= draftKvGB
 	}
+	// The staging arena rides in kvReserve the same way; it is a scratch
+	// buffer, so it is reported with the compute buffer.
+	stageGB := 0.0
+	if !in.KvInRam {
+		stageGB = min(faStageGB(prof.StageSlopeGB, prof.StageCapGB, ctx), kvReserve)
+		kvReserve -= stageGB
+	}
 
 	res := EstimateResult{
 		Ctx:          ctx,
@@ -358,7 +382,7 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 		KvReserveGB:  kvReserve,
 		CheckpointGB: checkpointGB,
 		DraftGB:      specOh + draftComputeGB + draftKvGB,
-		ComputeBufGB: computeBufGB,
+		ComputeBufGB: computeBufGB + stageGB,
 		MmprojGB:     in.MmprojGB,
 		OverheadGB:   s.VramOverheadGB,
 		FixedGB:      mainFixedGB,
