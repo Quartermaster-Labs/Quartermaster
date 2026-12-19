@@ -449,7 +449,9 @@ const hashCacheSuffix = ".modelhash"
 // v162: the rdna-boosts FA staging arena is priced on the target side
 // (fastage.go) and emitted as faStageGB:, so credits learned against
 // estimates without it are stale.
-const genVersion = "v162"
+// v163: the FA staging arena is OFF by default (GGML_CUDA_FA_STAGE_MAX_MB=1
+// as the lowest env layer of a staging build); a row/model value opts in.
+const genVersion = "v163"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

@@ -180,3 +180,31 @@ func TestSizeProfile_FaStageRegimes(t *testing.T) {
 		t.Error("kv-in-RAM sizing failed")
 	}
 }
+
+// QM ships the arena off: a staging build gets MAX_MB=1 as the lowest env
+// layer, a row or model value opts back in, and a stock build gets nothing.
+func TestLaunchEnv_FaStageDefaultOff(t *testing.T) {
+	staging, stock := stagingBuild(t, true), stagingBuild(t, false)
+	if got := launchEnv(Settings{}, nil, stock, nil); len(got) != 0 {
+		t.Fatalf("stock build: env %v, want none", got)
+	}
+	if got := launchEnv(Settings{}, nil, staging, nil); len(got) != 1 || got[0] != faStageOff {
+		t.Fatalf("staging build: env %v, want [%s]", got, faStageOff)
+	}
+	row := Settings{Backends: []BackendEntry{{ID: "r", Kind: "llama", Path: staging, Env: "GGML_CUDA_FA_STAGE_MAX_MB=512"}}}
+	if got := launchEnv(row, nil, staging, nil); len(got) != 1 || got[0] != "GGML_CUDA_FA_STAGE_MAX_MB=512" {
+		t.Fatalf("row opt-in: env %v", got)
+	}
+	ov := &Override{Env: "GGML_CUDA_FA_STAGE_MAX_MB=256"}
+	if got := launchEnv(row, ov, staging, nil); len(got) != 1 || got[0] != "GGML_CUDA_FA_STAGE_MAX_MB=256" {
+		t.Fatalf("model over row: env %v", got)
+	}
+
+	// The default prices (almost) nothing; the opt-in prices the arena.
+	meta := Metadata{BlockCount: 4, HeadCountKv: 2, KeyLength: 128, ValueLength: 128}
+	_, offCap := faStageCost(staging, launchEnv(Settings{}, nil, staging, nil), meta, "q8_0", "q8_0", false, 1)
+	_, onCap := faStageCost(staging, launchEnv(row, nil, staging, nil), meta, "q8_0", "q8_0", false, 1)
+	if round(offCap, 2) != 0 || onCap < 0.5 {
+		t.Fatalf("cap off=%g on=%g", offCap, onCap)
+	}
+}

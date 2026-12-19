@@ -276,14 +276,15 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	prof.DraftSlopeGB = draftSlopeGB
 	draftComputeGB += dfConst
 	// A staging build's FA arena (fastage.go): the env the spawn hook handed
-	// over when there is one, else the backend row's.
+	// over when there is one, else the launch env the emitter would write
+	// (QM's arena-off default under the backend row's).
 	stExe := in.Exe
 	if stExe == "" {
 		stExe = s.ServerExe
 	}
 	stEnv := s.LaunchEnv
 	if stEnv == nil {
-		stEnv = backendEnv(s, nil, stExe)
+		stEnv = launchEnv(s, nil, stExe, nil)
 	}
 	if !in.CpuDevice {
 		prof.StageSlopeGB, prof.StageCapGB = faStageCost(stExe, stEnv, meta, kvK, kvV, in.KvInRam, slots)

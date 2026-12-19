@@ -22,6 +22,11 @@ package autogen
 // heads x 128): a 320k-token prefill grew the process in three steps,
 // +65 / +261 / +401 MiB. The last step is the final arena to the MiB
 // (2 x 409600 x 256 x 2 B = 400 MiB) and the total is 1.82x it.
+//
+// QM ships it OFF (faStageDefaultEnv): the fork's own numbers are +1.3% pp at
+// 32k and +4.5% at 150k (RDNA4), which on a 24 GB card is not worth the
+// 0.7-0.9 GB of window it costs. Opt in by setting the variable on the backend
+// row or the model (512 is the fork's default; 0 is unbounded).
 
 import (
 	"bytes"
@@ -45,6 +50,19 @@ const (
 	// final arena on WDDM (727 / 400 MiB on the Glimmer run above).
 	faStageRetainWindows = 1.82
 )
+
+// faStageOff is the value that disables the arena: every operand is over a
+// 1 MiB cap, so each reads natively. Not 0, which the fork reads as unbounded.
+const faStageOff = faStageMarker + "=1"
+
+// faStageDefaultEnv is the lowest env layer (launchEnv): the arena off for a
+// build that has one, nothing for any other. Any row/model value replaces it.
+func faStageDefaultEnv(exe string) []string {
+	if !stagesFaArena(exe) {
+		return nil
+	}
+	return []string{faStageOff}
+}
 
 var faStageScan sync.Map // exe path + dir stamp -> bool
 

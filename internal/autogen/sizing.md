@@ -441,10 +441,13 @@ Windows every step of its growth ladder stays committed (the fork's issue #138).
   `GGML_CUDA_FA_STAGE_MAX_MB` (default 512 MiB, `0` = unbounded) per operand;
   `GGML_CUDA_FA_STAGE_CHUNK=<rows>` caps it at a ring of that many rows. The env is the one
   the process launches with (row + model + variant; at spawn, the entry's `env:`).
-- **Off switch**: `GGML_CUDA_FA_STAGE_MAX_MB=1` on the backend row. Every operand is then over
-  the cap and reads natively, and the priced arena rounds to nothing (`faStageGB` is not
-  emitted). NOT `0`, which is unbounded. The fork measured only +1.3% pp at 32k and +4.5% at
-  150k (RDNA4), against 0.7-0.9 GB of window on a 24 GB card, so the local r563 row ships it off.
+- **OFF by default (v163)**: `launchEnv` puts `GGML_CUDA_FA_STAGE_MAX_MB=1` under every other
+  env layer of a staging build (`faStageDefaultEnv`). Every operand is then over the cap and
+  reads natively, and the priced arena rounds to nothing (`faStageGB` is not emitted). The
+  fork measured only +1.3% pp at 32k and +4.5% at 150k (RDNA4), against 0.7-0.9 GB of window
+  on a 24 GB card. **Opt in** by setting the variable on the backend row or the model
+  (`512` = the fork's default); the sizer then prices it from that value. NOT `0` to disable:
+  `0` is unbounded.
 - **Windows retain factor 1.82**: measured on Muse Glimmer 1.5 at -c 409600 q8_0, a
   320k-token prefill grew the process +65 / +261 / +401 MiB. The last step is the final arena
   to the MiB (2 x 409600 x 256 x 2 B), the total 1.82x it.
