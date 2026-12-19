@@ -114,9 +114,7 @@ func (s *Server) handleAPIModelAdhocLoad(w http.ResponseWriter, r *http.Request)
 	for k, v := range newCfg.Models {
 		models[k] = v
 	}
-	mc := models[realID]
-	mc.Cmd = cmd
-	models[realID] = mc
+	models[realID] = adhocModelConfig(models[realID], cmd)
 	newCfg.Models = models
 	if err := s.ApplyConfig(newCfg); err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "applying config failed: "+err.Error())
@@ -142,6 +140,24 @@ func (s *Server) handleAPIModelAdhocUnload(w http.ResponseWriter, r *http.Reques
 	}
 	s.local.Unload(apiUnloadTimeout, realID)
 	writeJSON(w, map[string]string{"status": "reverted", "model": realID})
+}
+
+// adhocModelConfig is mc launching cmd instead of its generated command.
+//
+// It also drops the entry's VRAM calibration. CalibrationKey names the
+// GENERATED profile (autogen/vramcredit.go), but the post-load check prices
+// whatever command actually launched, so an ad-hoc load measured under that
+// key files a credit for a shape the profile never runs: a bench arm without
+// the drafter (est 17.6 GB, 15.9 GB measured) taught the real, drafter-carrying
+// entry a 1.25 GB credit, and the next generate sized its window on it. With
+// no key the check still runs; it just has nowhere to file the result. The
+// stored credit goes too, so the spawn guard prices the ad-hoc shape uncredited
+// rather than with an overshoot measured on a different command.
+func adhocModelConfig(mc config.ModelConfig, cmd string) config.ModelConfig {
+	mc.Cmd = cmd
+	mc.CalibrationKey = ""
+	mc.VramCreditGB = 0
+	return mc
 }
 
 // portFromCmd extracts the already-allocated concrete port from a launch
