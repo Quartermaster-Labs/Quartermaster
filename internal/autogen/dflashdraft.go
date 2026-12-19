@@ -27,6 +27,9 @@ package autogen
 //     (ROCm_Host). Fitted on the target at ub 256 / 512 / 1024 across two
 //     windows: device slope 4096 + 6 x ub B/cell, host slope 6 x ub B/cell, to
 //     the MiB.
+//   - except on an all-SWA drafter (DFlash2): with no full-attention layer the
+//     conversion buffer and the masks only span the window cache, so they are
+//     a constant, not a slope (see dflashDraftCost).
 //   - the target-features buffer: the drafter conditions on hidden states of
 //     dflash.target_layers, which llama.cpp captures into one n_batch x n_embd
 //     f32 device buffer per listed layer ("layer input buffer size = 72.00 MiB
@@ -191,5 +194,16 @@ func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV strin
 	// The features are the TARGET's hidden states; DFlash drafters are built at
 	// the target's width, so the drafter's own embd stands in for it.
 	feats := float64(dm.DflashTargetLayers) * dflashFeatureBatch * float64(dm.EmbeddingLength) * 4
+	if kv.GlobalLayers == 0 && kv.LocalLayers > 0 && dm.SlidingWindow > 0 {
+		// Every drafter layer is sliding-window (DFlash2: Muse Glimmer 1.5's
+		// 5 layers at a 2048 window). Its only KV is the iSWA window cache, so
+		// the FA conversion and the masks span that cache's n_swa + ubatch
+		// cells, not the -c pool. Measured 2026-12-19, Glimmer 30B + its
+		// DFlash2 head on r563 (q8_0, draft ub 256): -c 282624 -> 409600 grew
+		// the process 873 MiB, the target's global-layer KV alone (6.9 KB a
+		// cell), where the per-cell charge had added another 5.6 KB a cell.
+		cells := float64(dm.SlidingWindow) + float64(max(dub, swaUbatchCells))
+		return kv.SlopeGB, kv.ConstGB + (acts+feats+(conv+masks)*cells)/gib
+	}
 	return kv.SlopeGB + (conv+masks)/gib, kv.ConstGB + (acts+feats)/gib
 }

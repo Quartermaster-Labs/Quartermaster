@@ -261,3 +261,42 @@ func TestEstimatePlan_DflashDraftIsCtxScaled(t *testing.T) {
 		t.Errorf("draft ubatch pin not read: %+v", p.DraftUb)
 	}
 }
+
+// Muse Glimmer 1.5's DFlash2 head: 5 layers, every one sliding-window (2048),
+// 8 KV heads of 128, at the target's 6656 width. With no full-attention layer
+// the drafter's KV, FA copy and masks all live in the window cache, so nothing
+// scales with -c. Measured on r563: -c 282624 -> 409600 grew the process by
+// the target's global-layer KV alone.
+var glimmerDflash2KVs = [][2]any{
+	{"general.architecture", "dflash"},
+	{"dflash.block_count", 5},
+	{"dflash.embedding_length", 6656},
+	{"dflash.attention.head_count", 32},
+	{"dflash.attention.head_count_kv", 8},
+	{"dflash.attention.key_length", 128},
+	{"dflash.attention.value_length", 128},
+	{"dflash.attention.sliding_window", 2048},
+	{"dflash.attention.sliding_window_pattern", []bool{true, true, true, true, true}},
+	{"dflash.target_layers", []int{2, 14, 26, 38, 50}},
+}
+
+func TestDflashDraftCost_AllSwaDrafterIsFlat(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "Muse-Glimmer-1.5-30B-DFlash2-Q8_0.gguf")
+	writeGgufKVs(t, p, glimmerDflash2KVs)
+	md := mustMeta(t, p)
+	kv := GetKvCostModel(md, "q8_0", "q8_0")
+	if kv.GlobalLayers != 0 || kv.LocalLayers != 5 {
+		t.Fatalf("fixture reads %d global / %d local layers, want 0 / 5", kv.GlobalLayers, kv.LocalLayers)
+	}
+	slope, fixed := dflashDraftCost("draft-dflash", p, 1.1, "q8_0", "q8_0", 256)
+	if slope != 0 {
+		t.Errorf("all-SWA drafter slope %.1f B/cell, want 0", slope*gib)
+	}
+	// FA copy 8 x 256 x 2 = 4096 + masks 6 x 256, over 2048 window + 1024 ubatch cells.
+	acts := 256.0 * 6656 * computeActCopies * 4
+	feats := 5.0 * dflashFeatureBatch * 6656 * 4
+	win := (4096.0 + 6*256) * (2048 + swaUbatchCells)
+	if got, want := (fixed-kv.ConstGB)*gib, acts+feats+win; math.Abs(got-want) > 1 {
+		t.Errorf("const beyond KV %.0f B, want %.0f", got, want)
+	}
+}

@@ -444,7 +444,14 @@ const hashCacheSuffix = ".modelhash"
 // v160: Ideogram 4 / 4.6 are sniffed off the tensor table (llm_cond_proj +
 // embed_image_indicator) and wired to the FLUX.2 VAE + Qwen3-VL-8B (caption
 // layout 13 x 4096); 4.6 declares reference input and defaults to 12 steps, cfg 1.
-const genVersion = "v160"
+// v161: an all-SWA DFlash drafter prices its FA copy and masks over the
+// window, not per cell of -c (Muse Glimmer 1.5 was charged ~2.2GB extra).
+// v162: the rdna-boosts FA staging arena is priced on the target side
+// (fastage.go) and emitted as faStageGB:, so credits learned against
+// estimates without it are stale.
+// v163: the FA staging arena is OFF by default (GGML_CUDA_FA_STAGE_MAX_MB=1
+// as the lowest env layer of a staging build); a row/model value opts in.
+const genVersion = "v163"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

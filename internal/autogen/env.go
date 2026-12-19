@@ -17,7 +17,8 @@ import (
 // short of wrapping the exe in a script.
 //
 // Env now comes from three layers, merged by variable name with the later layer
-// winning:
+// winning, over QM's own build defaults (faStageDefaultEnv: the rdna-boosts FA
+// staging arena off, which any layer below replaces to opt back in):
 //
 //  1. the pins autogen derives (CUDA_DEVICE_ORDER, *_VISIBLE_DEVICES);
 //  2. the backend registry row (BackendEntry.Env): what a BUILD needs, applied to
@@ -170,7 +171,7 @@ func launchEnv(s Settings, ov *Override, exe string, pins []string) []string {
 	if ov != nil {
 		model, _ = ParseEnvText(ov.Env)
 	}
-	return mergeEnv(pins, backendEnv(s, ov, exe), model)
+	return mergeEnv(faStageDefaultEnv(exe), pins, backendEnv(s, ov, exe), model)
 }
 
 // writeLaunchEnv emits the model entry's env block, or nothing when every layer

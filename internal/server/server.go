@@ -505,6 +505,10 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			// The measured overshoot the entry was generated with, so the guard
 			// prices the plan the way generate did (autogen/vramcredit.go).
 			sv.VramCreditGB = mc.VramCreditGB
+			// The env it launches with: the FA staging arena's cap is switched
+			// there (autogen/fastage.go). Non-nil, so a model with no env block
+			// is priced at the fork's defaults rather than re-deriving a row's.
+			sv.LaunchEnv = append([]string{}, mc.Env...)
 			// A model whose last load was demoted into system memory is placed
 			// against less than the reading: the reading is what demoted it.
 			placeFree := free
@@ -517,7 +521,7 @@ func (s *Server) WireDynamicOffload(settings autogen.Settings) {
 			out, est, err := autogen.LiveOffloadPlan(sv, args, placeFree, freeOK, logf)
 			if err == nil {
 				s.demotion.planned(modelID, est.VramGB, est.RamGB, est.PinnedGB, free, est.Fixed, pinnedBaselineKey(mc.Cmd))
-				s.demotion.calibrate(modelID, mc.CalibrationKey, mc.VramCreditGB, sv.VramOverheadGB)
+				s.demotion.calibrate(modelID, mc.CalibrationKey, mc.VramCreditGB, sv.VramOverheadGB+mc.FaStageGB)
 			}
 			return out, freeOK && est.VramGB > placeFree, err
 		}

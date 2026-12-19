@@ -157,6 +157,11 @@ type Settings struct {
 	// real footprint (vramcredit.go). EstimatePlan subtracts it from the
 	// overhead, matching what generate already did. Never serialised.
 	VramCreditGB float64 `yaml:"-"`
+	// LaunchEnv is set by the spawn hook from config.ModelConfig.Env: the env
+	// the process really launches with, which is where the FA staging arena's
+	// cap is switched (fastage.go). Nil = derive it from the backend row.
+	// Never serialised.
+	LaunchEnv []string `yaml:"-"`
 	// ComputeBufFactor scales the modeled compute buffer (logits + activations).
 	// 1.0 = the analytic estimate; tune against the "compute buffer size" llama
 	// prints at load if your build/arch differs. 0 => default 1.0. Measure PEAK
