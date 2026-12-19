@@ -72,6 +72,11 @@ type profile struct {
 	// model at the SAME n_ctx, so its cost scales with the window and has to be
 	// part of the slope the sizer solves ctx against, not a flat overhead.
 	DraftSlopeGB float64
+	// StageSlopeGB / StageCapGB price the rdna-boosts FA staging arena
+	// (fastage.go): per cell of the per-slot window until it reaches the cap
+	// (0 = uncapped), a constant past it. sizeProfile solves both regimes and
+	// folds the arena into the kvReserve it returns.
+	StageSlopeGB, StageCapGB float64
 	// CheckpointMinStep, when > 0, is the resolved -cms (checkpoint spacing in
 	// prompt tokens) for this profile. 0 => the arch default from
 	// defaultCheckpointMinStep. Both the emitted flag and the VRAM reserve read
@@ -816,11 +821,22 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		if pSlots > 1 {
 			prof.DraftSlopeGB *= float64(pSlots)
 		}
+		// A staging build's FA arena grows with the window on the target side
+		// (fastage.go). Priced from the env this profile launches with, a
+		// variant's lines on top, since that is where its cap is switched.
+		envOv := override
+		if v := prof.Variant; v != nil {
+			envOv.Env = inheritEnv(v.Env, envOv.Env)
+		}
+		prof.StageSlopeGB, prof.StageCapGB = faStageCost(s.ServerExe, launchEnv(s, &envOv, s.ServerExe, nil), meta, ekvK, ekvV, pkvInRam, pSlots)
 
 		// A CPU-device pin: nothing on the GPU, so the whole footprint the
 		// offload model prices for ngl 0 (its VRAM half is the compute buffer
 		// and overhead, which now live in RAM too) is charged to RAM.
 		cpuDev := override.CpuDevice()
+		if cpuDev {
+			prof.StageSlopeGB, prof.StageCapGB = 0, 0 // no GPU, no FA staging
+		}
 
 		// The measured overshoot of this profile's estimate on this box, from an
 		// earlier load (vramcredit.go). Not on a split (one measurement cannot

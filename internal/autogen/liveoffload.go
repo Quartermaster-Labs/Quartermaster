@@ -193,6 +193,9 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 		// to charge the -ub the argv actually launches with rather than re-deriving
 		// the auto pick and mis-sizing a model with a pinned ub.
 		Ub: atoiFlag(args, "-ub", "--ubatch-size"),
+		// The build that runs, for the FA staging check (s.LaunchEnv carries
+		// the env it runs with).
+		Exe: argv0(args),
 	}
 	if c, ok := atoiFlagOK(args, "--ctx-checkpoints"); ok {
 		in.CtxCheckpoints = &c
@@ -722,4 +725,12 @@ func specTypes(args []string) string {
 		}
 	}
 	return strings.Join(specs, "+")
+}
+
+// argv0 is the binary an argv runs, "" for an empty one.
+func argv0(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
 }

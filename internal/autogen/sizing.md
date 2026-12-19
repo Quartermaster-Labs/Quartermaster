@@ -349,6 +349,12 @@ on these archs).
   buffer per `dflash.target_layers` entry (`Metadata.DflashTargetLayers`; 72 MiB for DSpark).
   Verified with `-lv 10` on a real load (-c 114688, draft ub 256): 21375 MiB resident
   against a 20.8 GB plan, the ~90 MiB gap being that buffer plus 18 MiB of target compute.
+- **Except an all-SWA drafter** (DFlash2, e.g. Muse Glimmer 1.5's 5 layers at a 2048
+  window): with no full-attention layer its only KV is the window cache, so the FA copy and
+  the masks span `n_swa + max(draft ub, 1024)` cells and join the constant; the slope is 0.
+  Measured on r563 (q8_0, draft ub 256): -c 282624 -> 409600 grew the process 873 MiB, the
+  target's global-layer KV alone (6.9 KB/cell), and a 340k-deep prefill held VRAM flat after
+  one graph realloc. The per-cell charge had added 5.6 KB/cell, ~2.2 GB at 409600.
 - So `buildCmdLines` emits **`--spec-draft-n-ubatch 256`** for a DFlash chain when the
   backend's `--help` advertises it (`autoDraftUb`, gated on `BackendFlags`; floor
   `slots x max(n_max+1, 16)`, omitted when the target ub is already that small). At 180k it
@@ -419,6 +425,42 @@ actually runs. Two conventions matter:
   floor turned a fleet of 13 slots x 10080 (a 128k pool) into 13 x 8192.
 
 Unmodeled flags (samplers, `-cram`, ...) still win at spawn and do not move the plan.
+
+## FA staging arena (`fastage.go`)
+
+The rdna-boosts fork converts a quantized K/V prefix to f16 before a prefill FA op on
+RDNA3/4 (`ggml-cuda/fattn-common.cuh`), into a device arena **outside the compute-graph
+reserve**: nothing at load shows it, it grows as a prompt deepens, and it never shrinks. On
+Windows every step of its growth ladder stays committed (the fork's issue #138).
+
+- **Detected**, not configured: the `GGML_CUDA_FA_STAGE_MAX_MB` string in the exe or a
+  `ggml*`/`libggml*` file beside it (on Windows it lives in `ggml-hip.dll`, 252 MB, scanned
+  once per size+mtime). A stock build has no arena and prices nothing.
+- **Size**: per staged operand (K, V; an `f16` side is not staged, `bf16` is) the widest
+  attention layer's `n_kv_heads x head_dim x 2 B` per cell, x slots, up to
+  `GGML_CUDA_FA_STAGE_MAX_MB` (default 512 MiB, `0` = unbounded) per operand;
+  `GGML_CUDA_FA_STAGE_CHUNK=<rows>` caps it at a ring of that many rows. The env is the one
+  the process launches with (row + model + variant; at spawn, the entry's `env:`).
+- **OFF by default (v163)**: `launchEnv` puts `GGML_CUDA_FA_STAGE_MAX_MB=1` under every other
+  env layer of a staging build (`faStageDefaultEnv`). Every operand is then over the cap and
+  reads natively, and the priced arena rounds to nothing (`faStageGB` is not emitted). The
+  fork measured only +1.3% pp at 32k and +4.5% at 150k (RDNA4), against 0.7-0.9 GB of window
+  on a 24 GB card. **Opt in** by setting the variable on the backend row or the model
+  (`512` = the fork's default); the sizer then prices it from that value. NOT `0` to disable:
+  `0` is unbounded.
+- **Windows retain factor 1.82**: measured on Muse Glimmer 1.5 at -c 409600 q8_0, a
+  320k-token prefill grew the process +65 / +261 / +401 MiB. The last step is the final arena
+  to the MiB (2 x 409600 x 256 x 2 B), the total 1.82x it.
+- **Two regimes in `sizeProfile`**: solve the window with the arena as an extra slope; if that
+  window runs the arena past its cap, solve again with the capped arena as a KV constant. It
+  rides in `kvReserve` (so placement and `estVramGB` carry it) but never in the checkpoint
+  math. `EstimatePlan` reports it under the compute buffer.
+- **Credit**: the post-load measurement is taken after a SHALLOW request, before the arena
+  exists, so it would hand the arena back as credit. The entry emits `faStageGB:` (the arena
+  at its window) and the server adds it to the headroom the credit is computed against. A
+  measurement taken after a deep request includes the arena and lowers the credit, which is
+  the safe direction.
+- Not gated on the GPU arch: the marker says the build stages, and the fork is RDNA-only.
 
 ## Measured VRAM credit (`vramcredit.go`)
 

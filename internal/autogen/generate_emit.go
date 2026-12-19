@@ -670,6 +670,17 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 		if prof.CreditGB > 0 {
 			fmt.Fprintf(b, "    vramCreditGB: %g\n", prof.CreditGB)
 		}
+		// The staging arena this estimate carries (fastage.go): the credit
+		// calibration counts it as headroom, since a shallow measurement
+		// cannot see it.
+		if !kvInRam {
+			// Gate on the ROUNDED figure: GGML_CUDA_FA_STAGE_MAX_MB=1 (the
+			// arena switched off) still prices a few MiB, which would
+			// otherwise print as "faStageGB: 0".
+			if st := round(faStageGB(prof.StageSlopeGB, prof.StageCapGB, ctx), 2); st > 0 {
+				fmt.Fprintf(b, "    faStageGB: %g\n", st)
+			}
+		}
 	}
 	writeDisplayName(b, s, prof.Name)
 	if prof.Unlisted {
