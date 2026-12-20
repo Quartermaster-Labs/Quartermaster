@@ -8,14 +8,16 @@
   // mounts this. Never in playground mode: updating is an operator action and
   // the update routes are admin-only.
   //
-  // Deliberately never auto-opens anything. The chip waits to be clicked.
-  import { ArrowUpCircle } from "lucide-svelte";
+  // Deliberately never auto-opens anything. The chip waits to be clicked, or
+  // dismissed with its X.
+  import { ArrowUpCircle, X } from "lucide-svelte";
   import { tip } from "../lib/tooltip";
   import { versionInfo } from "../stores/api";
   import { showInstalledChip } from "../lib/releaseNotes";
   import {
     applyUpdate,
     initNotesSeen,
+    markNotesSeen,
     notesSeen,
     updateBusy,
     updateProgressLabel,
@@ -71,14 +73,33 @@
     {/if}
   </div>
 {:else if chip}
-  <button
-    type="button"
-    class="flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/35 bg-primary/10 px-2.5 text-micro text-primary transition-colors hover:bg-primary/20"
+  <!-- Two buttons in one pill: the label opens the notes, the X retires the
+       chip without reading them. Both advance notesSeen, so neither comes back
+       until the next update. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="flex h-6 shrink-0 items-stretch overflow-hidden rounded-full border border-primary/35 bg-primary/10 text-micro text-primary"
     onmousedown={keepClickable}
-    use:tip={`Quartermaster was updated to ${current}. See what changed`}
-    onclick={() => whatsNewOpen.set("installed")}
+    role="group"
+    aria-label="Recently updated"
   >
-    <ArrowUpCircle size={13} />
-    New in {current}
-  </button>
+    <button
+      type="button"
+      class="flex items-center gap-1.5 whitespace-nowrap pl-2.5 pr-1.5 transition-colors hover:bg-primary/20"
+      use:tip={`Quartermaster was updated to ${current}. See what changed`}
+      onclick={() => whatsNewOpen.set("installed")}
+    >
+      <ArrowUpCircle size={13} />
+      New in {current}
+    </button>
+    <button
+      type="button"
+      class="flex items-center pl-1 pr-2 text-primary/70 transition-colors hover:bg-primary/20 hover:text-primary"
+      aria-label="Dismiss"
+      use:tip={"Dismiss"}
+      onclick={() => markNotesSeen(current)}
+    >
+      <X size={12} />
+    </button>
+  </div>
 {/if}
