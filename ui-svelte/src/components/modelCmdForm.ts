@@ -129,8 +129,22 @@ export function specToggle(s: string | undefined, b: string, on: boolean): strin
 // Resolved active backends (""/unset => the generator default) so the form can
 // show only the sub-knobs the chosen backends actually emit.
 
+// Context window label: 131072 -> "128k", 1048576 -> "1M". M only when the
+// value is exact in quarters of a million (1M, 1.25M, 1.5M), so a typed window
+// is never shown rounded; anything else stays in exact k.
 export function fmtCtx(n: number): string {
+  const MI = 1024 * 1024;
+  if (n >= MI && (n * 4) % MI === 0) return `${n / MI}M`;
   return n % 1024 === 0 ? `${n / 1024}k` : `${n}`;
+}
+
+// A ctx tier's NAME, which is part of its served id (`<model>-<tag>`): the
+// Go twin of formatCtxTag (internal/autogen/generate_emit.go), never the
+// display label, so a 1M tier is "1m" on both sides.
+export function ctxTierName(n: number): string {
+  const MI = 1024 * 1024;
+  if (n >= MI && n % MI === 0) return `${n / MI}m`;
+  return n >= 1024 && n % 1024 === 0 ? `${n / 1024}k` : `${n}`;
 }
 
 // GPU layers as value/max (max = transformer blocks). -ngl 99 is the "all

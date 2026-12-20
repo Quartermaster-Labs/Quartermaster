@@ -57,6 +57,7 @@
     lockedBool,
     nglDisplay,
     noNoMmap,
+    ctxTierName,
     parseCtx,
     resolveSpecs,
     specToggle,
@@ -1229,7 +1230,7 @@
       }
       return c;
     });
-    ctxTiers = (o?.ctxVariants ?? []).map((n) => blankVariant(fmtCtx(n), n));
+    ctxTiers = (o?.ctxVariants ?? []).map((n) => blankVariant(ctxTierName(n), n));
     // Image fields (no-op for llama models — left at "").
     vaePath = o?.vaePath ?? "";
     clipLPath = o?.clipLPath ?? "";

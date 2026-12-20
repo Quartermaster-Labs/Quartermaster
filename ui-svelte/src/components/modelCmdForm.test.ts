@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { genDefaultNum, cmdNum, resolveSpecs, specToggle, hoistCms, knobTokens, lockedBool, type KnobToken } from "./modelCmdForm";
+import { genDefaultNum, cmdNum, ctxTierName, fmtCtx, resolveSpecs, specToggle, hoistCms, knobTokens, lockedBool, type KnobToken } from "./modelCmdForm";
 import type { CmdToken, ModelConfig } from "../stores/api";
 
 describe("genDefaultNum", () => {
@@ -130,5 +130,26 @@ describe("resolveSpecs", () => {
   it("both blank falls back to the generator's auto pick", () => {
     expect(resolveSpecs("", "", plain)).toEqual(["ngram-mod"]);
     expect(resolveSpecs("", undefined, mtp)).toEqual(["draft-mtp", "ngram-mod"]);
+  });
+});
+
+describe("fmtCtx", () => {
+  it("says M for whole and quarter millions, exact k otherwise", () => {
+    expect(fmtCtx(131072)).toBe("128k");
+    expect(fmtCtx(1048576)).toBe("1M");
+    expect(fmtCtx(1572864)).toBe("1.5M");
+    expect(fmtCtx(1310720)).toBe("1.25M");
+    expect(fmtCtx(1100800)).toBe("1075k");
+    expect(fmtCtx(946176)).toBe("924k");
+    expect(fmtCtx(1000)).toBe("1000");
+  });
+});
+
+describe("ctxTierName", () => {
+  it("matches Go formatCtxTag, the served id suffix", () => {
+    expect(ctxTierName(32768)).toBe("32k");
+    expect(ctxTierName(1048576)).toBe("1m");
+    expect(ctxTierName(1572864)).toBe("1536k");
+    expect(ctxTierName(1000)).toBe("1000");
   });
 });

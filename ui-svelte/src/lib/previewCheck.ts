@@ -1,3 +1,5 @@
+import { fmtCtx } from "../components/modelCmdForm";
+
 // The config editor's preview must describe the launch the saved config runs.
 //
 // The editor resolves a tab's effective settings itself (a variant inherits the
@@ -59,11 +61,7 @@ export function previewMismatch(plan: PreviewPlan, saved: SavedLaunch | undefine
 
   const diff = Math.abs(plan.ctx - saved.ctx);
   if (diff > CTX_ABS_SLACK && diff / saved.ctx > CTX_REL_SLACK) {
-    return `showing ${fmtK(plan.ctx)} context, but the saved launch is -c ${saved.ctx} (${fmtK(saved.ctx)})`;
+    return `showing ${fmtCtx(plan.ctx)} context, but the saved launch is -c ${saved.ctx} (${fmtCtx(saved.ctx)})`;
   }
   return null;
-}
-
-function fmtK(n: number): string {
-  return n >= 1024 ? `${Math.round(n / 1024)}k` : String(n);
 }
