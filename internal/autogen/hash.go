@@ -455,7 +455,9 @@ const hashCacheSuffix = ".modelhash"
 // (embdHostGB): llama.cpp holds it in pinned host memory on every placement
 // (Muse Glimmer 1.5: 0.7 GiB). Credits learned against the old estimates
 // would stack on the fix, so they reset.
-const genVersion = "v164"
+// v165: MiniMax-H3 decodes untiled unless vaeTiling is pinned "on" (vaeTilingOn):
+// quarter tiles streaked at 864x480 on sd-server 1247 and 1278, untiled is clean.
+const genVersion = "v165"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

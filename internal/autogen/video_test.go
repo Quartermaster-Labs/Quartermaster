@@ -371,10 +371,9 @@ func TestStreamLayers_OmittedWhenBackendLacksIt(t *testing.T) {
 	}
 }
 
-// H3 decodes with quarter-frame VAE tiles and every other video family with
-// halves. At halves H3's decoder renders a grid on the 16 px latent cell on
-// ROCm and decodes slower; LTX is the reverse, quarters cost it 2x in per-tile
-// overhead. See videoVaeRelativeTile for the measurements.
+// H3 decodes untiled by default (any split seams its output), every other
+// video family tiles in halves, and a pinned vaeTiling=on gives H3 quarters.
+// See videoVaeRelativeTile for the measurements.
 func TestVideoVaeRelativeTile_PerFamily(t *testing.T) {
 	s := Settings{SdServerExe: "sd-server", TargetVramGB: 24, VramOverheadGB: 1, Threads: 4,
 		Encoders: EncoderSet{VideoVae: "vae.safetensors", QwenLlm: "qwen.gguf", T5: "umt5.safetensors"}}
@@ -382,25 +381,40 @@ func TestVideoVaeRelativeTile_PerFamily(t *testing.T) {
 	for _, c := range []struct {
 		kind, want string
 	}{
-		{VideoFamilyMinimaxH3, "--vae-relative-tile-size 0.25x0.25"},
 		{VideoFamilyWan, "--vae-relative-tile-size 0.5x0.5"},
 		{VideoFamilyLtxAV, "--vae-relative-tile-size 0.5x0.5"},
 	} {
 		lines, _, _, _, _ := imageCmdLines(s, row, &Override{}, "", c.kind, 5120, videoInfo{Kind: c.kind})
-		if !strings.Contains(lines.Effective, c.want) {
-			t.Errorf("%s: want %q: %s", c.kind, c.want, lines.Effective)
+		if !strings.Contains(lines.Effective, "--vae-tiling") || !strings.Contains(lines.Effective, c.want) {
+			t.Errorf("%s: want --vae-tiling and %q: %s", c.kind, c.want, lines.Effective)
 		}
 	}
 
-	// A user's own tile size replaces the family default rather than sitting
-	// beside it, and vaeTiling=off drops it with the tiling it sizes.
 	h3 := videoInfo{Kind: VideoFamilyMinimaxH3}
-	own, _, _, _, _ := imageCmdLines(s, row, &Override{ExtraArgs: "--vae-relative-tile-size 0.5x0.5"}, "", "h3", 5120, h3)
-	if strings.Contains(own.Effective, "0.25x0.25") {
-		t.Errorf("custom tile size must suppress the default: %s", own.Effective)
+	def, _, _, _, _ := imageCmdLines(s, row, &Override{}, "", "h3", 5120, h3)
+	if strings.Contains(def.Effective, "--vae-tiling") || strings.Contains(def.Effective, "--vae-relative-tile-size") {
+		t.Errorf("H3 must decode untiled by default: %s", def.Effective)
 	}
-	off, _, _, _, _ := imageCmdLines(s, row, &Override{VaeTiling: "off"}, "", "h3", 5120, h3)
-	if strings.Contains(off.Effective, "--vae-relative-tile-size") {
-		t.Errorf("vaeTiling=off must drop the tile size: %s", off.Effective)
+	if VaeTilingDefaultOn(Metadata{VideoKind: VideoFamilyMinimaxH3}) || !VaeTilingDefaultOn(Metadata{VideoKind: VideoFamilyWan}) {
+		t.Errorf("VaeTilingDefaultOn must match the emitted default")
+	}
+	on, _, _, _, _ := imageCmdLines(s, row, &Override{VaeTiling: "on"}, "", "h3", 5120, h3)
+	if !strings.Contains(on.Effective, "--vae-tiling") || !strings.Contains(on.Effective, "--vae-relative-tile-size 0.25x0.25") {
+		t.Errorf("vaeTiling=on must tile H3 in quarters: %s", on.Effective)
+	}
+
+	// A user's own tile size replaces the family default rather than sitting
+	// beside it. CustomArgs, not ExtraArgs: sd-server composes through the flag
+	// table and drops the legacy bucket, so a tile size there never reached the
+	// launch.
+	own, _, _, _, _ := imageCmdLines(s, row, &Override{VaeTiling: "on", CustomArgs: "--vae-relative-tile-size 0.5x0.5"}, "", "h3", 5120, h3)
+	if !strings.Contains(own.Effective, "--vae-relative-tile-size 0.5x0.5") || strings.Contains(own.Effective, "0.25x0.25") {
+		t.Errorf("custom tile size must replace the default: %s", own.Effective)
+	}
+
+	// vaeTiling=off drops the tile size with the tiling it sizes.
+	off, _, _, _, _ := imageCmdLines(s, row, &Override{VaeTiling: "off"}, "", "wan", 5120, videoInfo{Kind: VideoFamilyWan})
+	if strings.Contains(off.Effective, "--vae-tiling") || strings.Contains(off.Effective, "--vae-relative-tile-size") {
+		t.Errorf("vaeTiling=off must drop the tiling and its size: %s", off.Effective)
 	}
 }

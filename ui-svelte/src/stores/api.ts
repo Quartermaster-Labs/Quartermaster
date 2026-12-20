@@ -668,6 +668,7 @@ export interface ModelConfig {
   ngramInherited?: boolean; // the table was borrowed from a family sibling, not found beside the model
   isImage: boolean; // diffusion model => image config form
   isVideo?: boolean; // ...and specifically a video DiT: same form, but the video-only knobs apply
+  vaeTilingDefaultOff?: boolean; // blank vaeTiling decodes UNtiled for this model (MiniMax-H3); "on" pins tiling
   isAudio: boolean; // TTS or ASR model => audio config form
   isSam?: boolean; // SAM segmentation (sam3_server) => minimal segment form
   is3d?: boolean; // TRELLIS.2 image-to-mesh (trellis2-server) => minimal 3D form

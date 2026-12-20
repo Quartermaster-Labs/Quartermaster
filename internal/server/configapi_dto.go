@@ -342,9 +342,14 @@ type modelConfigResp struct {
 	// from the tensor table, which is the only reliable tell: MiniMax-H3 carries
 	// no metadata and the arch that does say "wan" belongs to an image model).
 	IsVideo bool `json:"isVideo"`
-	IsAudio bool `json:"isAudio"` // TTS or ASR model => audio config form
-	IsSam   bool `json:"isSam"`   // SAM segmentation (sam3_server) => minimal segment form
-	Is3D    bool `json:"is3d"`    // TRELLIS.2 image-to-mesh (trellis2-server) => minimal 3D form
+	// VaeTilingDefaultOff: this model decodes untiled when its override leaves
+	// vaeTiling blank (MiniMax-H3: every tile split seams it), so the form draws
+	// the toggle off and pins "on" when the user turns it on. Zero = the usual
+	// default, tiling on, which is also what an unreadable gguf gets.
+	VaeTilingDefaultOff bool `json:"vaeTilingDefaultOff,omitempty"`
+	IsAudio             bool `json:"isAudio"` // TTS or ASR model => audio config form
+	IsSam               bool `json:"isSam"`   // SAM segmentation (sam3_server) => minimal segment form
+	Is3D                bool `json:"is3d"`    // TRELLIS.2 image-to-mesh (trellis2-server) => minimal 3D form
 	// Class is the backend class this model resolves against (autogen kindClass):
 	// llm / image / tts / asr / segment / 3d. The UI filters the backend picker by it —
 	// TTS and ASR share one config form but not their engines, so the form flags

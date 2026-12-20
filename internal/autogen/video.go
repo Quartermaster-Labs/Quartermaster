@@ -359,24 +359,54 @@ func vaeTemporalTiling(v videoInfo) bool {
 	return false
 }
 
+// vaeTilingOn reports whether --vae-tiling is emitted. Override.VaeTiling
+// "on"/"off" pin it; blank takes the family default, which is ON everywhere
+// except MiniMax-H3 (VaeTilingDefaultOn).
+func vaeTilingOn(ov *Override, vid videoInfo) bool {
+	if ov != nil {
+		switch ov.VaeTiling {
+		case "off":
+			return false
+		case "on":
+			return true
+		}
+	}
+	return vid.Kind != VideoFamilyMinimaxH3
+}
+
+// VaeTilingDefaultOn reports whether a model tiles its VAE decode when its
+// override leaves vaeTiling blank, so the config editor can draw the toggle in
+// the state the launch actually has.
+func VaeTilingDefaultOn(meta Metadata) bool { return vaeTilingOn(nil, videoInfoFrom(meta)) }
+
 // videoVaeRelativeTile is the --vae-relative-tile-size a video family decodes
-// with. Halves are LTX's measured optimum (see the comment at the emit site in
-// image.go), and Wan has never been measured otherwise, so they stay the default.
+// with when it tiles. Halves are LTX's measured optimum (see the comment at the
+// emit site in image.go), and Wan has never been measured otherwise, so they
+// stay the default.
 //
-// H3 gets quarters. Measured on an RX 7900 XTX (gfx1100), sd-server
-// master-1154-3d0df00-rocm, HyperFlow H3 Flash, 1376x768x56 with the DiT
-// offloaded at --max-vram 20.5: 0.5x0.5 (688x384 px tiles) rendered a grid on
-// the 16 px latent cell over the whole clip (periodic-grid score 5.4-5.55,
-// where 1.0 is none), with --conv-direct auto, vae=off or fully off alike.
-// 0.25x0.25 (344x192 px) scored 1.78, the same as a run whose 0.5 decode had
-// OOM-retried into 336x192 tiles, and decoded faster: about 70 s against 96 s.
-// So it is the tile SIZE, not the kernel choice, and small tiles cost nothing
-// here, the reverse of LTX, where per-tile overhead made quarters 2x slower.
+// H3 does not tile by default (vaeTilingOn): every split leaves seams in its
+// decoder's output. Measured on an RX 7900 XTX, sd-server
+// master-1278-f5917dd-rocm, HyperFlow H3 Flash, seed 42, periodic-grid score
+// where 1.0 is none:
 //
-// The cause inside the decoder is not pinned down (a large tile pushing some
-// tensor past an int32 or 2 GiB boundary fits the step change). H3 does not
-// tile along time, so a much longer clip grows every tile's working set again;
-// only 56 frames have been measured.
+//	864x480x124:  0.25x0.25 = 2.35, long horizontal streaks (decode ~44 s)
+//	              0.5x0.5   = 1.30, short ticks and dashes left
+//	              1x1       = 2.08, still split (decode ~51 s)
+//	              untiled   = 0.92, clean (decode ~20 s)
+//	1376x768x56:  untiled   = 1.37, clean (decode ~30 s), no VRAM OOM
+//	1376x768x90:  untiled   = 0.98, clean (decode ~50 s), no VRAM OOM
+//
+// The streaks render the same on 1247-rocm. "1x1" is not one whole-frame
+// tile to sd.cpp, so dropping --vae-tiling is the only way to decode whole.
+// A user who pins vaeTiling "on" (a smaller card) still gets quarters:
+//
+// Measured on master-1154-3d0df00-rocm, 1376x768x56 with the DiT offloaded at
+// --max-vram 20.5: 0.5x0.5 (688x384 px tiles) rendered a grid on the 16 px
+// latent cell over the whole clip (periodic-grid score 5.4-5.55), with
+// --conv-direct auto, vae=off or fully off alike. 0.25x0.25 (344x192 px)
+// scored 1.78, the same as a run whose 0.5 decode had OOM-retried into 336x192
+// tiles, and decoded faster: about 70 s against 96 s. The cause inside the
+// decoder is not pinned down. H3 does not tile along time.
 func videoVaeRelativeTile(kind string) string {
 	if kind == VideoFamilyMinimaxH3 {
 		return "0.25x0.25"

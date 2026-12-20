@@ -615,7 +615,8 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	// --vae-tiling is load-bearing, not just a quality knob: it caps the VAE
 	// decode VRAM spike. Decoding a full latent whole OOMs/hangs intermittently
 	// on a tight (8GB) card, so keep it on by default. Quality is steps/cfg, not this.
-	if ov == nil || ov.VaeTiling != "off" {
+	// MiniMax-H3 is the exception and decodes whole by default: see vaeTilingOn.
+	if vaeTilingOn(ov, vid) {
 		lines = append(lines, "--vae-tiling")
 	}
 	// A video VAE needs the tile SIZED as well as switched on, and the default
@@ -641,7 +642,7 @@ func imageCmdLines(s Settings, row GgufRow, ov *Override, arch, name string, con
 	// sd.cpp's VAE handling is tuned around, and nothing there is failing.
 	//
 	// The halves are LTX's number, not every family's: see videoVaeRelativeTile.
-	if vid.is() && (ov == nil || ov.VaeTiling != "off") {
+	if vid.is() && vaeTilingOn(ov, vid) {
 		lines = append(lines, "--vae-relative-tile-size "+videoVaeRelativeTile(vid.Kind))
 	}
 	// Video-only VRAM levers. --vae-tiling above chunks the decode spatially; a
