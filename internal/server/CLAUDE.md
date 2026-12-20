@@ -142,9 +142,11 @@ Also here: `turns_design.md` — the turn runner's design notes.
   remembers each session's BASE tool set, keeps those tools first and untouched, marks every later
   tool `function.defer_loading=true` and declares it in a synthetic
   `{"role":"system","content":[{"type":"tool_reference","name":...}]}` message inserted at the
-  ANCHOR (the first message after the shared history that is not an assistant turn llama-server
-  wrote itself). The same batch is re-inserted at the same original index on every later request,
-  so each request's prefix is the previous one's. **Trade-off, accepted by the owner:** late tools
+  ANCHOR: after the newest message of the request that added the tools, so the model reads its
+  tool_search call, the result naming the tools, then their definitions (inserting it before the
+  result would split a call from its result, which the model never saw in training). The same
+  batch is re-inserted at the same original index on every later request, so each request's
+  prefix is the previous one's. **Trade-off, accepted by the owner:** late tools
   appear mid-conversation instead of in the system block, which is not the model's training
   format; hence opt-in.
   - Session identity: `session_id`, then `X-Session-Affinity` (pi sends both). No header, no
@@ -160,8 +162,12 @@ Also here: `turns_design.md` — the turn runner's design notes.
     `qm:stable-tool-prefix`) is the stock Muse Glimmer template with two changes: tools with
     `defer_loading` are left out of the system block, and `tool_reference` parts render as a
     late schema block via the same `fn_line`. Byte-identical to stock when nothing is deferred
-    (checked with Python jinja2). Enable per model in the generate file with
-    `chatTemplateFile: <that file>` and `stableToolPrefix: true`; autogen emits the flag only
+    (checked with Python jinja2). It is embedded in the binary and written at startup, before
+    autogen runs, to `<DataDir>/templates/muse-glimmer-stable-tools.jinja`
+    (`InstallChatTemplates`, `chattemplates.go`), overwritten whenever it differs from the
+    embedded copy so it always matches this binary's rewrite: customize a copy under another
+    name. Enable per model in the generate file with `chatTemplateFile: <that path>` and
+    `stableToolPrefix: true`; autogen emits the flag only
     when the template file carries the marker (`stableToolPrefixOn`), so a stock template silently
     ignores it. It is deliberately not in the config-editor DTO, so UI saves leave it alone.
   - Why this mechanism (llama.cpp r563, `common/`): an UNLISTED tool cannot be called, because the

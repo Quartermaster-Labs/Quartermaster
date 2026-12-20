@@ -78,11 +78,11 @@ func TestStableToolPrefix_GrowthRewrites(t *testing.T) {
 	if got := stToolNames(out); !stEq(got, []string{"a", "b", "c*"}) {
 		t.Fatalf("tools %v", got)
 	}
-	// Declared after the assistant turn, before the first new non-assistant message.
-	if got := stRoles(out); !stEq(got, []string{"user", "assistant", "system", "user"}) {
+	// Declared after the newest message of the request that added the tool.
+	if got := stRoles(out); !stEq(got, []string{"user", "assistant", "user", "system"}) {
 		t.Fatalf("roles %v", got)
 	}
-	ref := gjson.GetBytes(out, "messages.2.content.0")
+	ref := gjson.GetBytes(out, "messages.3.content.0")
 	if ref.Get("type").String() != "tool_reference" || ref.Get("name").String() != "c" {
 		t.Fatalf("reference %s", ref.Raw)
 	}
@@ -90,7 +90,7 @@ func TestStableToolPrefix_GrowthRewrites(t *testing.T) {
 	b3 := stBody([]string{"a", "b", "c"}, stMsg("user", "hi"), stMsg("assistant", "calling"), stMsg("user", "result"),
 		stMsg("assistant", "x"), stMsg("user", "y"))
 	out3, o := st.apply("k", b3)
-	if o != "rewrite" || !stEq(stRoles(out3), []string{"user", "assistant", "system", "user", "assistant", "user"}) {
+	if o != "rewrite" || !stEq(stRoles(out3), []string{"user", "assistant", "user", "system", "assistant", "user"}) {
 		t.Fatalf("outcome %q roles %v", o, stRoles(out3))
 	}
 	// Client order of the tools does not matter: base first, stable.
@@ -99,6 +99,25 @@ func TestStableToolPrefix_GrowthRewrites(t *testing.T) {
 	out4, _ := st.apply("k", b4)
 	if got := stToolNames(out4); !stEq(got, []string{"a", "b", "c*"}) {
 		t.Fatalf("tools %v", got)
+	}
+}
+
+// The pi shape: the model calls tool_search, the harness answers with a tool
+// result and grows tools on the same request. The declaration must follow the
+// result, never split the model's call from it, and the next generated turn
+// must land after the declaration on every later request.
+func TestStableToolPrefix_DeclaredAfterToolResult(t *testing.T) {
+	st := newStableToolStore()
+	call := `{"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"tool_search","arguments":"{}"}}]}`
+	res := `{"role":"tool","tool_call_id":"c1","content":"loaded x"}`
+	st.apply("k", stBody([]string{"tool_search"}, stMsg("user", "go")))
+	out, o := st.apply("k", stBody([]string{"tool_search", "x"}, stMsg("user", "go"), call, res))
+	if o != "rewrite" || !stEq(stRoles(out), []string{"user", "assistant", "tool", "system"}) {
+		t.Fatalf("outcome %q roles %v", o, stRoles(out))
+	}
+	out, o = st.apply("k", stBody([]string{"tool_search", "x"}, stMsg("user", "go"), call, res, stMsg("assistant", "used x"), stMsg("user", "thanks")))
+	if o != "rewrite" || !stEq(stRoles(out), []string{"user", "assistant", "tool", "system", "assistant", "user"}) {
+		t.Fatalf("outcome %q roles %v", o, stRoles(out))
 	}
 }
 
@@ -115,14 +134,14 @@ func TestStableToolPrefix_SecondGrowthTwoAnchors(t *testing.T) {
 	if got := stToolNames(out); !stEq(got, []string{"a", "b*", "c*", "d*"}) {
 		t.Fatalf("tools %v", got)
 	}
-	want := []string{"user", "assistant", "system", "user", "assistant", "system", "user"}
+	want := []string{"user", "assistant", "user", "system", "assistant", "user", "system"}
 	if got := stRoles(out); !stEq(got, want) {
 		t.Fatalf("roles %v want %v", got, want)
 	}
-	if n := gjson.GetBytes(out, "messages.2.content.#").Int(); n != 1 {
+	if n := gjson.GetBytes(out, "messages.3.content.#").Int(); n != 1 {
 		t.Fatalf("first batch size %d", n)
 	}
-	if n := gjson.GetBytes(out, "messages.5.content.#").Int(); n != 2 {
+	if n := gjson.GetBytes(out, "messages.6.content.#").Int(); n != 2 {
 		t.Fatalf("second batch size %d", n)
 	}
 }

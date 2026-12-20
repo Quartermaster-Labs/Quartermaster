@@ -337,6 +337,12 @@ func main() {
 	}
 	autogen.DetectGpuCompute(startupNote)
 
+	// Before generating: a model whose chatTemplateFile names a shipped template
+	// (stableToolPrefix) must find it on disk, or autogen drops the flag.
+	if err := server.InstallChatTemplates(filepath.Join(apppaths.DataDir(), "templates")); err != nil {
+		startupNote("could not write the bundled chat templates: " + err.Error())
+	}
+
 	if autogenPath != "" {
 		// Reconcile the backend registry with what is actually on disk BEFORE
 		// generating: a build that arrived without going through an install --

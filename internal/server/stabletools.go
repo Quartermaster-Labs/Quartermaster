@@ -61,7 +61,9 @@ var stableToolSeed = maphash.MakeSeed()
 func stableToolHash(b []byte) uint64 { return maphash.Bytes(stableToolSeed, b) }
 
 // stableToolBatch is one growth of the tool list: the names that appeared and
-// the ORIGINAL (client-side) message index the declaration is inserted before.
+// the ORIGINAL (client-side) message index the declaration is inserted before
+// (equal to the message count of the request that added them, so on that
+// request it is appended at the end).
 type stableToolBatch struct {
 	anchor int
 	names  []string
@@ -232,20 +234,13 @@ func (st *stableToolStore) apply(key string, body []byte) ([]byte, string) {
 		}
 	}
 	if len(added) > 0 {
-		// The new batch is declared before the first message the previous request
-		// did not contain, skipping the assistant turn llama-server generated
-		// itself: its tokens are already cached, and the declaration belongs
-		// after it.
-		anchor := -1
-		for i := shared; i < len(cur.roles); i++ {
-			if cur.roles[i] != "assistant" {
-				anchor = i
-				break
-			}
-		}
-		if anchor < 1 {
-			return reset()
-		}
+		// The new batch is declared AFTER the newest message: the model reads the
+		// turn that loaded the tools (its tool_search call and the result naming
+		// them), then their definitions, then generates. Declaring it before the
+		// tool result would split the model's call from its result, a sequence it
+		// never saw in training. Every later request inserts the declaration at
+		// this same original index, so the generated turn follows it as cached.
+		anchor := len(cur.roles)
 		if n := len(sess.batches); n > 0 && anchor <= sess.batches[n-1].anchor {
 			return reset()
 		}
@@ -301,6 +296,15 @@ func (s *stableToolSession) rewrite(body []byte, cur stableToolRequest) ([]byte,
 			next++
 		}
 		msgs = append(msgs, raw)
+	}
+	// The newest batch sits after the last message on the request that added it.
+	for next < len(s.batches) && s.batches[next].anchor == len(cur.msgRaws) {
+		ref, err := stableToolReference(s.batches[next].names)
+		if err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, ref)
+		next++
 	}
 	if next != len(s.batches) {
 		return nil, errStableToolAnchor
