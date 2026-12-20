@@ -1160,6 +1160,13 @@ type Override struct {
 	// on for a model that set SlotCache. Emitted as the model's
 	// slotCachePreamble config key, which the server reads per request.
 	SlotCachePreamble *bool `yaml:"slotCachePreamble"`
+	// StableToolPrefix opts this model into server-side prefix stabilization for
+	// agent harnesses that load tools mid-session (internal/server/stabletools.go).
+	// Emitted as the model's stableToolPrefix config key, and only when the
+	// model's chatTemplateFile is the stable-tool-prefix template (marker
+	// StableToolTemplateMarker): with any other template the rewritten request
+	// would hide the late tools from the model instead of declaring them.
+	StableToolPrefix bool `yaml:"stableToolPrefix"`
 	// Variants are named custom profiles emitted in addition to the solo model:
 	// each becomes "<model>-<name>" with its own ctx/VRAM/kv/spec. Use-case
 	// agnostic — the UI's "create variant" flow writes these.

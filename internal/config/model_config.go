@@ -217,6 +217,15 @@ type ModelConfig struct {
 	// prefill) and is exempt from the LRU disk cap.
 	SlotCachePreamble *bool `yaml:"slotCachePreamble"`
 
+	// StableToolPrefix keeps this model's prompt prefix byte-identical when an
+	// agent harness adds tools mid-session (internal/server/stabletools.go):
+	// late tools are marked defer_loading and declared by a synthetic system
+	// message at the point they first appeared. Needs a chat template written for
+	// it (internal/server/templates/muse-glimmer-stable-tools.jinja); autogen only
+	// emits it when the model's chatTemplateFile carries that template's marker.
+	// Off by default: it changes what the model sees against its training format.
+	StableToolPrefix bool `yaml:"stableToolPrefix"`
+
 	// AudioCpp carries the one thing audiocpp_server cannot be told on its
 	// command line. It has no --model flag at all: the model is named only in a
 	// JSON config file passed as --config, while every other knob is an argv
