@@ -20,6 +20,7 @@
   import DownloadsMenu from "./DownloadsMenu.svelte";
   import CaptureDialog from "./CaptureDialog.svelte";
   import VersionStamp from "./VersionStamp.svelte";
+  import UpdatePill from "./UpdatePill.svelte";
 
   // Models currently occupying the GPU (or about to). The whole tool is
   // VRAM-exclusive single-model, so this is the headline state.
@@ -285,6 +286,8 @@
          Leftmost in the group so Downloads keeps the right edge. -->
     {#if !native.isNative}
       <VersionStamp />
+      <!-- The update offer: the title bar's job in the app window. -->
+      <UpdatePill />
     {/if}
     {#if liveModels.length > 0}
       <button

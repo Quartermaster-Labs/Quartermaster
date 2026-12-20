@@ -85,6 +85,25 @@ func (s *Server) handleAPIUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(s.updater.Status())
 }
 
+// handleAPIUpdateNotes serves the stable releases' notes for the "What's new"
+// popup, newest first. Fetched on demand (and cached in the Checker) rather
+// than carried on the status poll; see internal/update/notes.go.
+func (s *Server) handleAPIUpdateNotes(w http.ResponseWriter, r *http.Request) {
+	if s.updater == nil {
+		shared.SendResponse(w, r, http.StatusNotImplemented, "release notes are not available for this build")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	notes, err := s.updater.Notes(ctx)
+	if err != nil {
+		shared.SendResponse(w, r, http.StatusBadGateway, "could not fetch release notes: "+err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"current": s.build.Version, "releases": notes})
+}
+
 // RelaunchPending reports whether an applied update wants this process replaced
 // by the swapped-in binary once shutdown finishes. main asks after teardown, so
 // the replacement starts only after the listen sockets are released.

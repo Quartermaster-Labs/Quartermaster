@@ -386,3 +386,47 @@ func TestUpdate_AssetNamesMatchReleaseScripts(t *testing.T) {
 		}
 	}
 }
+
+// The notes list must hold only stable releases, newest VERSION first, so the
+// popup can slice "everything newer than what is running" off its head.
+func TestUpdate_NotesStableNewestFirst(t *testing.T) {
+	rels := []ghReleaseNotes{
+		{TagName: "v1.14.0", Body: "a"},
+		{TagName: "v1.15.0-rc1", Body: "rc tag"},
+		{TagName: "v1.15.0", Body: "b"},
+		{TagName: "v1.16.0", Body: "draft", Draft: true},
+		{TagName: "v1.16.0", Body: "pre", Prerelease: true},
+		{TagName: "v1.14.10", Body: "c"},
+		{TagName: "nightly", Body: "junk"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/o/r/releases" {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(rels)
+	}))
+	defer srv.Close()
+
+	c := New("o/r", "v1.14.0", nil)
+	c.client = srv.Client()
+	c.client.Transport = rewriteHost{to: srv.Listener.Addr().String()}
+	notes, err := c.Notes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range notes {
+		got = append(got, n.Version)
+	}
+	want := []string{"v1.15.0", "v1.14.10", "v1.14.0"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("versions = %v, want %v", got, want)
+	}
+
+	// A second call inside the TTL is served from cache even if GitHub is gone.
+	srv.Close()
+	if again, err := c.Notes(context.Background()); err != nil || len(again) != 3 {
+		t.Errorf("cached call: %d notes, err %v", len(again), err)
+	}
+}

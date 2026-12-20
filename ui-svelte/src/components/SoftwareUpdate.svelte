@@ -23,6 +23,7 @@
     resumePolling,
     updateProgressLabel,
     updatePercent,
+    whatsNewOpen,
   } from "../stores/update";
 
   onMount(async () => {
@@ -129,6 +130,16 @@
               : "Download, verify and swap in the new binary, then restart"}
             onclick={() => applyUpdate()}
           ><ArrowUpCircle size={12} /> {$updateBusy ? label : `Update to ${latest}`}</button>
+        {/if}
+
+        <!-- The release notes in-app: what an offered update brings, or what
+             the running version changed when there is nothing to install. -->
+        {#if checks}
+          <button
+            type="button"
+            class="btn btn--sm"
+            onclick={() => whatsNewOpen.set(available ? "pending" : "installed")}
+          >{available ? "What's new" : "Release notes"}</button>
         {/if}
 
         {#if checkedAgo}

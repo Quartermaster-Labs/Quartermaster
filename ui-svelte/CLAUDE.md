@@ -65,6 +65,7 @@ changing anything under `ui-svelte/`.
 | `src/components/TitleBar.svelte`, `WindowControls.svelte`, `src/lib/native.ts` | The native app window's caption + the `qm*` bridge. Feature-tested, never build-flagged — see Conventions. |
 | `src/components/UIScaleControl.svelte`, `src/stores/uiScale.ts` | Interface size (`--qm-scale` → `zoom`) as a snapped slider, plus Ctrl+Plus/Minus/0. In Settings → Appearance (with the theme dropdown) and the playground's General settings — not in the sidebar footer. |
 | `src/components/SoftwareUpdate.svelte`, `src/stores/update.ts` | Which build is running, check for a newer one, apply it. Settings → System; shares its state with the sidebar's update button. |
+| `src/components/UpdatePill.svelte`, `WhatsNewModal.svelte`, `src/lib/releaseNotes.ts` | The update offer in the title bar (status rail in a browser) + the release-notes popup, and the passive post-update "New in vX" chip. Popup opened via the `whatsNewOpen` store, host mounted once in App. Notes render through `hubMarkdown.sanitizeHTML` (network content). Never auto-opens. |
 | `src/components/TabStrip.svelte`, `src/stores/appTabs.ts` | The app window's browser-style tabs (shell side). |
 | `src/lib/embed.ts`, `src/lib/tabScope.ts`, `src/lib/sessionSync.ts` | The frame side of a tab: embed detection + the postMessage wire, per-tab storage keys, cross-document history convergence. |
 | `src/components/playground/` | The playground's per-mode interfaces and shared widgets. |

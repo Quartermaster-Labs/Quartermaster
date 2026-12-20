@@ -4,6 +4,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import StatusRail from "./components/StatusRail.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
+  import WhatsNewModal from "./components/WhatsNewModal.svelte";
   import WebPickerHost from "./components/WebPickerHost.svelte";
   import TitleBar from "./components/TitleBar.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
@@ -156,6 +157,8 @@
 {#if mode === "playground"}
   <PlaygroundApp />
 {:else if mode === "dashboard"}
+  <!-- Release notes popup; opened via the whatsNewOpen store. -->
+  <WhatsNewModal />
   <!-- Hidden rather than unmounted while a tab is in front: the dashboard holds
        router state, the open log stream and the metrics history, and rebuilding
        all of it on every tab switch would make the strip feel like navigation

@@ -16,6 +16,7 @@
   // would put a second, different icon on screen.
   import mark from "../assets/mark.png";
   import VersionStamp from "./VersionStamp.svelte";
+  import UpdatePill from "./UpdatePill.svelte";
   import WindowControls from "./WindowControls.svelte";
   import TabStrip from "./TabStrip.svelte";
   import { showDashboard } from "../stores/appTabs";
@@ -141,6 +142,13 @@
     <!-- Grows to fill, so the whole empty middle of the bar is draggable rather
          than just the few pixels around the wordmark. -->
     <div class="flex-1"></div>
+
+    <!-- Update offer / post-update chip, dashboard only (the update routes are
+         admin-only; the playground has no business offering them). In a browser
+         the status rail carries it instead, since there is no title bar. -->
+    {#if home}
+      <UpdatePill />
+    {/if}
 
     <WindowControls />
   </header>
