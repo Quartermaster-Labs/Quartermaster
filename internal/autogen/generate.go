@@ -431,8 +431,11 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		ovKvK, ovKvV = ov.KvK, ov.KvV
 	}
 	kvK, kvV := resolveKvPair(ovKvK, ovKvV, kvDef, kvDef)
+	// The SWA layers' own cache type, when the model pins one this backend can
+	// take (kvSwaType). The profile loop re-resolves it per variant.
+	kvSwa := swaPinOf(s, meta, ov)
 
-	kvModel := GetKvCostModel(meta, kvK, kvV)
+	kvModel := GetKvCostModelSwa(meta, kvK, kvV, kvSwa)
 	perTokGB := 0.0
 	kvConstGB := 0.0
 	if kvModel.OK {
@@ -758,9 +761,17 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		// A variant that pins only one side mirrors it; only a genuine mismatch
 		// falls back to the model-wide quant.
 		ekvK, ekvV := resolveKvPair(prof.KvK, prof.KvV, kvK, kvV)
+		// A variant's kvSwa layers over the model's through the same sentinel
+		// rule mergeInheritStrings applies at emit ("none" drops it), so the
+		// sizer prices the flag the variant's command line carries.
+		eSwa := kvSwa
+		if v := prof.Variant; v != nil {
+			swaOv := Override{KvSwa: inheritStr(v.KvSwa, override.KvSwa)}
+			eSwa = swaPinOf(s, meta, &swaOv)
+		}
 		ptg, kcg := perTokGB, kvConstGB
-		if ekvK != kvK || ekvV != kvV {
-			if m := GetKvCostModel(meta, ekvK, ekvV); m.OK {
+		if ekvK != kvK || ekvV != kvV || eSwa != kvSwa {
+			if m := GetKvCostModelSwa(meta, ekvK, ekvV, eSwa); m.OK {
 				ptg, kcg = m.SlopeGB, m.ConstGB
 			}
 		}
@@ -815,7 +826,7 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		// with the window too, at whatever ubatch its context runs (dflashdraft.go).
 		pUb := effectiveUb(meta, prof, ov, prof.Ctx, s.TargetVramGB)
 		pDub := effectiveDraftUb(s.ServerExe, pspec, prof.DraftUb, pUb, pSlots, specDraftNMax(pspec, row.DraftPath, ov))
-		dfSlope, dfConst := dflashDraftCost(pspec, row.DraftPath, pDraftGB, pdKvK, pdKvV, pDub)
+		dfSlope, dfConst := dflashDraftCost(pspec, row.DraftPath, pDraftGB, pdKvK, pdKvV, eSwa, pDub)
 		prof.DraftSlopeGB += dfSlope
 		prof.Overhead += dfConst
 		if pSlots > 1 {
@@ -894,9 +905,9 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			cDraftGB := matchedDraftSizeGB(cspec, row.DraftKind, row.DraftSizeGB)
 			f := s.ComputeBufFactor
 			nmax := specDraftNMax(cspec, row.DraftPath, ov)
-			oldSlope, oldConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV,
+			oldSlope, oldConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV, eSwa,
 				effectiveDraftUb(s.ServerExe, cspec, prof.DraftUb, pUb, pSlots, nmax))
-			newSlope, newConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV,
+			newSlope, newConst := dflashDraftCost(cspec, row.DraftPath, cDraftGB, pdKvK, pdKvV, eSwa,
 				effectiveDraftUb(s.ServerExe, cspec, prof.DraftUb, moeFallbackUb, pSlots, nmax))
 			alt := prof
 			alt.Ub = moeFallbackUb

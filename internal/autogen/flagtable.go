@@ -83,6 +83,9 @@ var llamaFlagTable = []FlagDef{
 	{Name: "-fa", Aliases: []string{"--flash-attn"}, Knob: "flashAttn", Value: true},
 	{Name: "-ctk", Aliases: []string{"--cache-type-k"}, Knob: "kvK", Value: true},
 	{Name: "-ctv", Aliases: []string{"--cache-type-v"}, Knob: "kvV", Value: true},
+	// One knob for both: the editor pins the SWA layers' K and V together.
+	{Name: KvSwaFlagK, Knob: "kvSwa", Value: true},
+	{Name: KvSwaFlagV, Knob: "kvSwa", Value: true},
 	// Not emitted any more (see buildCmdLines), kept so a user who wants the
 	// shared buffer back can still type it in custom args.
 	{Name: "--kv-unified", Knob: "kvUnified"},
@@ -344,6 +347,7 @@ func ClearOwnedFields(ov *Override, owned map[string]bool) []string {
 	clear("flashAttn", &ov.FlashAttn)
 	clear("kvK", &ov.KvK)
 	clear("kvV", &ov.KvV)
+	clear("kvSwa", &ov.KvSwa)
 	clear("kvInRam", &ov.KvInRam)
 	clear("loadMode", &ov.Mmap, &ov.Mlock, &ov.DirectIo)
 	clear("spec", &ov.Spec)

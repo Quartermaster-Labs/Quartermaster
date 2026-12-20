@@ -71,7 +71,7 @@ func TestSpecDraftNMax_DSparkDefault(t *testing.T) {
 func TestDflashDraftCost_PerCellTerms(t *testing.T) {
 	p := writeDSparkGguf(t)
 	perCell := func(kv string, dub int) float64 {
-		slope, _ := dflashDraftCost("draft-dflash", p, 0.39, kv, kv, dub)
+		slope, _ := dflashDraftCost("draft-dflash", p, 0.39, kv, kv, "", dub)
 		return slope * gib
 	}
 	// q8_0: 8 x 2 x 128 x 1.0625 = 2176 KV, 8 x 256 x 2 = 4096 FA copy, 6 x ub masks.
@@ -95,7 +95,7 @@ func TestDflashDraftCost_FeaturesBuffer(t *testing.T) {
 	if md, err := ReadGgufMetadata(p); err != nil || md.DflashTargetLayers != 4 {
 		t.Fatalf("target_layers read as %d (err %v), want 4", md.DflashTargetLayers, err)
 	}
-	_, fixed := dflashDraftCost("draft-dflash", p, 0.47, "q8_0", "q8_0", 256)
+	_, fixed := dflashDraftCost("draft-dflash", p, 0.47, "q8_0", "q8_0", "", 256)
 	kv := GetKvCostModel(mustMeta(t, p), "q8_0", "q8_0")
 	acts := 256.0 * 2304 * computeActCopies * 4
 	if got := (fixed-kv.ConstGB)*gib - acts; math.Abs(got-72*1024*1024) > 1 {
@@ -119,7 +119,7 @@ func mustMeta(t *testing.T, p string) Metadata {
 func TestDflashDraftCost_DSparkCalibration(t *testing.T) {
 	p := writeDSparkGguf(t)
 	const ctx, weightsGB = 180224, 0.47 // 503.9 MB on disk
-	slope, fixed := dflashDraftCost("draft-dflash", p, weightsGB, "q8_0", "q8_0", 1024)
+	slope, fixed := dflashDraftCost("draft-dflash", p, weightsGB, "q8_0", "q8_0", "", 1024)
 	device := draftOverheadGB("draft-dflash", weightsGB) + fixed + slope*float64(ctx)
 	host := dflashMaskBytes * 1024 * ctx / gib
 	measured := 4.19e9 / gib
@@ -128,7 +128,7 @@ func TestDflashDraftCost_DSparkCalibration(t *testing.T) {
 	}
 	// The smaller draft ubatch is where the saving is: 6 x 768 B per cell, 0.77
 	// GiB of device masks at this window (and as much again of pinned host).
-	small, _ := dflashDraftCost("draft-dflash", p, weightsGB, "q8_0", "q8_0", 256)
+	small, _ := dflashDraftCost("draft-dflash", p, weightsGB, "q8_0", "q8_0", "", 256)
 	if saved := (slope - small) * ctx; math.Abs(saved-0.773) > 0.01 {
 		t.Errorf("ub 1024 -> 256 saves %.3f GiB of device masks, want 0.773", saved)
 	}
@@ -148,7 +148,7 @@ func TestDflashDraftCost_Gates(t *testing.T) {
 		{"missing file", "draft-dflash", filepath.Join(t.TempDir(), "gone.gguf"), 0.39},
 	}
 	for _, c := range cases {
-		if s, k := dflashDraftCost(c.spec, c.path, c.size, "q8_0", "q8_0", 1024); s != 0 || k != 0 {
+		if s, k := dflashDraftCost(c.spec, c.path, c.size, "q8_0", "q8_0", "", 1024); s != 0 || k != 0 {
 			t.Errorf("%s: charged slope %.3g const %.3g, want 0", c.name, s, k)
 		}
 	}
@@ -247,13 +247,13 @@ func TestEstimatePlan_DflashDraftIsCtxScaled(t *testing.T) {
 		}
 		return r
 	}
-	slope, fixed := dflashDraftCost("draft-dflash", draft, 0.47, "q8_0", "q8_0", 1024)
+	slope, fixed := dflashDraftCost("draft-dflash", draft, 0.47, "q8_0", "q8_0", "", 1024)
 	small, big := est(32768, 0), est(163840, 0)
 	if got, want := big.DraftGB-small.DraftGB, slope*float64(163840-32768); math.Abs(got-want) > 1e-6 {
 		t.Errorf("draft charge delta %.3f GiB, want %.3f", got, want)
 	}
 	pinned := est(163840, 256)
-	slope256, fixed256 := dflashDraftCost("draft-dflash", draft, 0.47, "q8_0", "q8_0", 256)
+	slope256, fixed256 := dflashDraftCost("draft-dflash", draft, 0.47, "q8_0", "q8_0", "", 256)
 	if got, want := big.DraftGB-pinned.DraftGB, (slope-slope256)*163840+fixed-fixed256; math.Abs(got-want) > 1e-6 {
 		t.Errorf("pinned draft ubatch saves %.3f GiB, want %.3f", got, want)
 	}
@@ -288,7 +288,7 @@ func TestDflashDraftCost_AllSwaDrafterIsFlat(t *testing.T) {
 	if kv.GlobalLayers != 0 || kv.LocalLayers != 5 {
 		t.Fatalf("fixture reads %d global / %d local layers, want 0 / 5", kv.GlobalLayers, kv.LocalLayers)
 	}
-	slope, fixed := dflashDraftCost("draft-dflash", p, 1.1, "q8_0", "q8_0", 256)
+	slope, fixed := dflashDraftCost("draft-dflash", p, 1.1, "q8_0", "q8_0", "", 256)
 	if slope != 0 {
 		t.Errorf("all-SWA drafter slope %.1f B/cell, want 0", slope*gib)
 	}

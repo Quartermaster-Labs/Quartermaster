@@ -34,6 +34,7 @@ type Pins struct {
 	Ngl               *int   // -ngl / --n-gpu-layers (dense layers kept on GPU)
 	NCpuMoe           *int   // --n-cpu-moe / -ncmoe (MoE expert layers on CPU)
 	KvK, KvV          string // -ctk / -ctv cache types
+	KvSwa             string // --cache-type-k-swa / -v-swa (last one wins; priced on both sides)
 	KvInRam           bool   // --no-kv-offload / -nkvo
 	Parallel          *int   // --parallel / -np server slots
 	Ub                *int   // -ub / --ubatch-size physical batch
@@ -47,7 +48,7 @@ type Pins struct {
 // Empty reports whether the text pinned nothing the sizer understands.
 func (p Pins) Empty() bool {
 	return p.Ctx == nil && p.Ngl == nil && p.NCpuMoe == nil && p.KvK == "" && p.KvV == "" &&
-		!p.KvInRam && p.Parallel == nil && p.Ub == nil && p.Spec == "" && p.RopeScaling == "" &&
+		p.KvSwa == "" && !p.KvInRam && p.Parallel == nil && p.Ub == nil && p.Spec == "" && p.RopeScaling == "" &&
 		p.CtxCheckpoints == nil && p.CheckpointMinStep == nil && p.DraftUb == nil
 }
 
@@ -94,6 +95,8 @@ func PinsFromArgs(text string) Pins {
 			p.KvK = pinToken(val)
 		case "kvV":
 			p.KvV = pinToken(val)
+		case "kvSwa":
+			p.KvSwa = pinToken(val)
 		case "kvInRam":
 			p.KvInRam = true
 		case "parallel":
@@ -161,6 +164,9 @@ func (p Pins) ApplyToOverride(ov Override) Override {
 	}
 	if p.KvV != "" {
 		ov.KvV = p.KvV
+	}
+	if p.KvSwa != "" {
+		ov.KvSwa = p.KvSwa
 	}
 	if p.KvInRam {
 		ov.KvInRam = true
@@ -293,6 +299,9 @@ func (p Pins) ApplyToEstimate(in *EstimateInput, meta Metadata) {
 	}
 	if p.KvV != "" {
 		in.KvV = p.KvV
+	}
+	if p.KvSwa != "" {
+		in.KvSwa = p.KvSwa
 	}
 	if p.KvInRam {
 		in.KvInRam = true

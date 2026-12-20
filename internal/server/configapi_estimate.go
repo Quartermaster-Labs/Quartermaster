@@ -110,6 +110,10 @@ func estimateInputFromCmd(cmd string) autogen.EstimateInput {
 			if v, ok := next(); ok {
 				in.KvVDraft = v
 			}
+		case "--cache-type-k-swa", "--cache-type-v-swa":
+			if v, ok := next(); ok {
+				in.KvSwa = v
+			}
 		case "--no-kv-offload":
 			in.KvInRam = true
 		case "-md", "--model-draft", "--spec-draft-model":

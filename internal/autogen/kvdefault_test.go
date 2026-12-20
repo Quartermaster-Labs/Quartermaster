@@ -30,9 +30,13 @@ func TestDefaultKvQuant_SettingPin(t *testing.T) {
 	if got := defaultKvQuant(Settings{KvQuant: "q5_1", DenseMinCtx: 32768}, meta, 100, 1.0); got != "q5_1" {
 		t.Errorf("pinned: got %q, want q5_1", got)
 	}
-	// Never emit a type llama would reject, even if a config asks for it.
+	// iq4_nl is a per-model pin only: a fleet pin falls back to auto, since
+	// most builds have no iq4_nl flash-attention kernel.
 	if got := defaultKvQuant(Settings{KvQuant: "iq4_nl", DenseMinCtx: 32768}, meta, 100, 1.0); got != "f16" {
-		t.Errorf("iq4_nl pin: got %q, want the auto pick f16", got)
+		t.Errorf("iq4_nl fleet pin: got %q, want the auto pick f16", got)
+	}
+	if got := defaultKvQuant(Settings{KvQuant: "q3_k", DenseMinCtx: 32768}, meta, 100, 1.0); got != "f16" {
+		t.Errorf("unknown pin: got %q, want the auto pick f16", got)
 	}
 }
 
@@ -50,7 +54,8 @@ func TestResolveKvPair(t *testing.T) {
 		{"K only mirrors to V", "q8_0", "", "q8_0", "q8_0"},
 		{"V only mirrors to K", "", "q8_0", "q8_0", "q8_0"},
 		{"genuine mismatch => default", "q8_0", "q5_0", "f16", "f16"},
-		{"unsupported type => default", "iq4_nl", "", "f16", "f16"},
+		{"iq4_nl pin mirrors", "iq4_nl", "", "iq4_nl", "iq4_nl"},
+		{"unsupported type => default", "q3_k", "", "f16", "f16"},
 	}
 	for _, c := range cases {
 		gotK, gotV := resolveKvPair(c.k, c.v, "f16", "f16")
@@ -62,17 +67,14 @@ func TestResolveKvPair(t *testing.T) {
 }
 
 func TestValidKvPair(t *testing.T) {
-	for _, q := range []string{"f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0"} {
+	for _, q := range []string{"f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"} {
 		if !ValidKvPair(q, q) {
 			t.Errorf("%s/%s should be valid", q, q)
 		}
 	}
-	// Mismatched K/V breaks flash-attention; iq4_nl has no FA kernel at all.
+	// Mismatched K/V breaks flash-attention.
 	if ValidKvPair("q8_0", "f16") {
 		t.Error("mismatched K/V should be rejected")
-	}
-	if ValidKvPair("iq4_nl", "iq4_nl") {
-		t.Error("iq4_nl should be rejected")
 	}
 	if ValidKvPair("q3_k", "q3_k") {
 		t.Error("unknown quant should be rejected")

@@ -164,9 +164,15 @@ func effectiveDraftUb(exe, spec string, pinned, ub, slots, nmax int) int {
 // (SWA windows, activations). The masks' pinned host copy costs no VRAM and is
 // not charged here.
 //
+// swa is the SWA-layer cache type the launch pins (kvSwaType, "" = follow
+// kvK/kvV). The rdna-boosts shim behind --cache-type-k-swa is process-wide, so
+// it reaches the drafter's iSWA cache too and the drafter is priced at it.
+// Upstream's #35154 keeps the drafter on -ctkd; once QM runs that, this
+// over-prices a q8_0 drafter's 5-layer window by a few MiB, the safe side.
+//
 // Zeros when no DFlash drafter loads, or when its gguf cannot be read: the
 // flat weights + pad in draftOverheadGB is then the whole charge, as before.
-func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV string, dub int) (slopeGB, constGB float64) {
+func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV, swa string, dub int) (slopeGB, constGB float64) {
 	if !specHas(spec, "draft-dflash") || draftSizeGB <= 0 || strings.TrimSpace(draftPath) == "" || dub <= 0 {
 		return 0, 0
 	}
@@ -174,7 +180,7 @@ func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV strin
 	if err != nil {
 		return 0, 0
 	}
-	kv := GetKvCostModel(dm, kvK, kvV)
+	kv := GetKvCostModelSwa(dm, kvK, kvV, swa)
 	if !kv.OK {
 		return 0, 0
 	}
@@ -182,13 +188,18 @@ func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV strin
 	for _, h := range dm.HeadCountKvArr {
 		nkv = max(nkv, float64(h))
 	}
-	conv := 0.0
-	if kvByteWidth(kvK) != 2 {
-		conv += nkv * float64(dm.KeyLength) * 2
+	// FA's f16 copy of a quantized cache, per cell; an f16 cache needs none.
+	convOf := func(k, v string) float64 {
+		c := 0.0
+		if kvByteWidth(k) != 2 {
+			c += nkv * float64(dm.KeyLength) * 2
+		}
+		if kvByteWidth(v) != 2 {
+			c += nkv * float64(dm.ValueLength) * 2
+		}
+		return c
 	}
-	if kvByteWidth(kvV) != 2 {
-		conv += nkv * float64(dm.ValueLength) * 2
-	}
+	conv := convOf(kvK, kvV)
 	masks := dflashMaskBytes * float64(dub)
 	acts := float64(dub) * float64(dm.EmbeddingLength) * computeActCopies * 4
 	// The features are the TARGET's hidden states; DFlash drafters are built at
@@ -203,6 +214,9 @@ func dflashDraftCost(spec, draftPath string, draftSizeGB float64, kvK, kvV strin
 		// the process 873 MiB, the target's global-layer KV alone (6.9 KB a
 		// cell), where the per-cell charge had added another 5.6 KB a cell.
 		cells := float64(dm.SlidingWindow) + float64(max(dub, swaUbatchCells))
+		if swa != "" {
+			conv = convOf(swa, swa) // the only cache here is the SWA one
+		}
 		return kv.SlopeGB, kv.ConstGB + (acts+feats+(conv+masks)*cells)/gib
 	}
 	return kv.SlopeGB + (conv+masks)/gib, kv.ConstGB + (acts+feats)/gib

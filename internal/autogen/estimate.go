@@ -14,8 +14,12 @@ type EstimateInput struct {
 	CtxExact bool
 	KvK      string
 	KvV      string
-	KvInRam  bool
-	Spec     string
+	// KvSwa pins the sliding-window layers' cache type (--cache-type-k-swa).
+	// Priced only where the launch would carry it: a model with SWA layers on
+	// a backend (Exe, else s.ServerExe) that lists the flag. See kvSwaType.
+	KvSwa   string
+	KvInRam bool
+	Spec    string
 	// RopeScaling ("linear"/"yarn") lets Ctx exceed the model's trained length —
 	// the preview must know, or it silently sizes a clamped window and reports a
 	// KV reserve the real launch won't have.
@@ -207,9 +211,14 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	// side must not sink the preview back to the fleet default — see
 	// resolveKvPair.
 	kvK, kvV := resolveKvPair(in.KvK, in.KvV, kvDef, kvDef)
+	swaExe := in.Exe
+	if swaExe == "" {
+		swaExe = s.ServerExe
+	}
+	kvSwa := kvSwaType(swaExe, meta, in.KvSwa)
 
 	perTokGB, kvConstGB := 0.0, 0.0
-	if m := GetKvCostModel(meta, kvK, kvV); m.OK {
+	if m := GetKvCostModelSwa(meta, kvK, kvV, kvSwa); m.OK {
 		perTokGB, kvConstGB = m.SlopeGB, m.ConstGB
 	}
 	// N slots share one -c pool, each with its own KV, so charge N x. buildCmdLines
@@ -271,7 +280,7 @@ func estimatePlan(s Settings, meta Metadata, in EstimateInput) (EstimateResult, 
 	// solves against (and is split back out into DraftGB below), its fixed part
 	// is reported under Draft with the graph above.
 	dub := effectiveDraftUb(s.ServerExe, spec, in.DraftUb, computeUb, slots, specDraftNMax(spec, in.DraftPath, nil))
-	dfSlope, dfConst := dflashDraftCost(spec, in.DraftPath, draftGB, dKvK, dKvV, dub)
+	dfSlope, dfConst := dflashDraftCost(spec, in.DraftPath, draftGB, dKvK, dKvV, kvSwa, dub)
 	draftSlopeGB += dfSlope * float64(slots)
 	prof.DraftSlopeGB = draftSlopeGB
 	draftComputeGB += dfConst
