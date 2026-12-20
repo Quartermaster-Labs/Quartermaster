@@ -16,6 +16,8 @@ import { get, writable } from "svelte/store";
 import type { UpdateStatus } from "../lib/types";
 import { askConfirm, notify } from "../lib/confirm";
 import { versionInfo } from "./api";
+import { persistentStore } from "./persistent";
+import { compareSemver, parseSemver, type ReleaseNote } from "../lib/releaseNotes";
 
 /** Last status the server reported, or null before the first read. */
 export const updateStatus = writable<UpdateStatus | null>(null);
@@ -135,13 +137,15 @@ function startPolling(): void {
  * Confirms, then starts the swap. Resolves as soon as the server has accepted
  * it — the download runs there, and progress arrives through `updateStatus`.
  */
-export async function applyUpdate(): Promise<void> {
+export async function applyUpdate(opts: { confirm?: boolean } = {}): Promise<void> {
   if (get(updateBusy)) return;
   const v = get(versionInfo);
   const st = get(updateStatus);
   const latest = st?.latest || v.latest_version || "the latest version";
   const auto = (st?.restart ?? v.update_restart ?? "auto") === "auto";
-  const ok = await askConfirm({
+  // The What's new popup says what Install will do in its own footer, so a
+  // second dialog on top of it would be asking the same question twice.
+  const ok = opts.confirm === false || await askConfirm({
     title: `Update to ${latest}?`,
     body: auto
       ? "Quartermaster will download the new version in the background, then restart itself. Any loaded model is unloaded."
@@ -205,4 +209,58 @@ export function updateProgressLabel(st: UpdateStatus | null, busy: boolean, idle
 export function updatePercent(st: UpdateStatus | null): number {
   if (!st || st.phase !== "downloading" || !st.total) return 0;
   return Math.min(100, Math.round((st.done / st.total) * 100));
+}
+
+// ---------------------------------------------------------------------------
+// What's new
+
+/**
+ * Which window the What's new popup is open on, or null when closed. A store,
+ * not component state, because three places open it (the title-bar button, the
+ * status-rail copy of it in a browser, Settings -> System) and one host
+ * (WhatsNewModal, mounted once in App) draws it.
+ *
+ *   pending   - releases newer than the running build, with Install
+ *   installed - releases since the last notes the user was offered
+ */
+export const whatsNewOpen = writable<null | "pending" | "installed">(null);
+
+/**
+ * The newest version whose notes this browser has been offered. Drives the
+ * passive "New in vX" chip after an update: it shows while the running build is
+ * newer than this, and opening any notes advances it. Never an auto-opening
+ * popup -- the owner's call: notes are there to read before or after, not to be
+ * pushed at anyone.
+ */
+export const notesSeen = persistentStore<string | null>("qm-release-notes-seen", null);
+
+/**
+ * Seeds `notesSeen` on the first run of a release build, so a fresh install is
+ * not greeted with a chip for the version it was installed at.
+ */
+export function initNotesSeen(current: string): void {
+  if (get(notesSeen) === null && parseSemver(current)) notesSeen.set(current);
+}
+
+/** Advances `notesSeen` to `version` if that is newer; never moves it back. */
+export function markNotesSeen(version: string | undefined): void {
+  if (!version || !parseSemver(version)) return;
+  const seen = get(notesSeen);
+  if (!seen || !parseSemver(seen) || compareSemver(version, seen) > 0) notesSeen.set(version);
+}
+
+let notesCache: ReleaseNote[] | null = null;
+
+/**
+ * Stable releases' notes, newest first. Throws with the server's message on
+ * failure so the popup can show it. Cached for the page's life after the first
+ * success; the server caches too, so a reload costs no GitHub call either.
+ */
+export async function fetchReleaseNotes(): Promise<ReleaseNote[]> {
+  if (notesCache) return notesCache;
+  const r = await fetch("/api/update/notes");
+  if (!r.ok) throw new Error((await r.text()).trim() || `could not load release notes (${r.status})`);
+  const data: { releases: ReleaseNote[] | null } = await r.json();
+  notesCache = data.releases ?? [];
+  return notesCache;
 }

@@ -86,6 +86,19 @@ to arrange and no restart to decide, and the caller is a wizard with its own pro
 does reuse is the part that matters, `assetName` + digest + `SHA256SUMS` fallback, so a first install
 is verified to exactly the standard an update is.
 
+## Release notes (`notes.go`)
+
+`Checker.Notes` backs `GET /api/update/notes`: every **stable** release's notes (drafts,
+prereleases and non-semver tags dropped), newest **version** first, fetched on demand from
+`/releases?per_page=30` and cached 10 min (a stale list is served if GitHub is unreachable).
+
+- **Not on `Status`.** Status is polled once a second during an apply and rides on `/api/version`;
+  release bodies there would be tens of KB per tick nobody reads.
+- **The whole list, not just the latest.** The client picks its own window: "newer than running"
+  for the pre-install popup, "since last seen" for the post-update chip. Showing someone two
+  releases behind only the newest patch's notes undersells the update.
+- Not gated on `Enabled`: reading notes is harmless on any build.
+
 ## Gotchas
 
 - **Asset names are a contract.** `assetName()` must match what the release actually publishes
@@ -116,7 +129,8 @@ is verified to exactly the standard an update is.
 ## Connections
 
 - `internal/server/update.go` — `POST /api/update`, `GET /api/update/status`,
-  `POST /api/update/check`, `RelaunchPending()`. All three routes are on `adminChain`.
+  `POST /api/update/check`, `GET /api/update/notes`, `RelaunchPending()`. All four routes are on
+  `adminChain`.
 - `internal/server/apigroup.go` — `/api/version` also carries `update_blocked`, `update_restart`,
   `update_phase` so the sidebar can render the state without a second request.
 - `cmd/quartermaster/quartermaster.go` — runs `Checker.Run`, and after teardown calls `update.Spawn()` when
@@ -126,3 +140,7 @@ is verified to exactly the standard an update is.
   `Sidebar.svelte`'s button (only present when an update exists) and `SoftwareUpdate.svelte` in
   Settings → System (always present — where "am I current?" gets answered, and where the check
   button lives).
+- `ui-svelte/src/components/UpdatePill.svelte` + `WhatsNewModal.svelte`: the advertised offer, a
+  "What's new · vX | Install" pill in the native title bar (status rail in a browser) and the
+  release-notes popup it opens; after an update, a passive "New in vX" chip. **Never auto-opens**
+  (owner's call: no popups in the user's face). `notesSeen` (localStorage) retires the chip.

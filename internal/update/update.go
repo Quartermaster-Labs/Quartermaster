@@ -131,6 +131,9 @@ type Checker struct {
 	// relaunch is set once the swap succeeded and this process should be
 	// replaced by the new binary after teardown. Read by main via Relaunch.
 	relaunch bool
+
+	// notes caches the release-notes list; see notes.go.
+	notes notesCache
 }
 
 // New builds a Checker for repo (owner/name) and the running build version.
