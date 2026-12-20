@@ -402,7 +402,7 @@
   let offloadToCpu = $state(""); // "" auto | "on" | "off"
   let teOnCpu = $state(""); // "" on | "off"
   let vaeOnCpu = $state(""); // "" gpu (default) | "on" cpu
-  let vaeTiling = $state(""); // "" on | "off"
+  let vaeTiling = $state(""); // "" family default | "on" | "off"
   // Video-only: emitted only for a model the backend scan called a video DiT,
   // so on an image model these are inert whatever they read.
   let temporalTiling = $state(""); // "" on | "off"
@@ -566,6 +566,10 @@
   // regardless, and because "" means auto they painted as ON, which reads as
   // "this still image model is streaming its layers". Hide them instead.
   const videoMode = $derived(config?.isVideo ?? false);
+  // Blank vaeTiling takes the model's default, which is off for MiniMax-H3
+  // (every tile split seams its decode), so the toggle has to know it.
+  const vaeTilingDefaultOn = $derived(!(config?.vaeTilingDefaultOff ?? false));
+  const vaeTilingOn = $derived(vaeTiling === "on" || (vaeTiling !== "off" && vaeTilingDefaultOn));
   // Qwen3-TTS talker (tts-server): minimal form, no KV/ctx/spec/estimate. The
   // talker + codec are tiny and fully resident; voice/temperature are per-request.
   const audioMode = $derived(config?.isAudio ?? false);
@@ -2606,10 +2610,10 @@
               </span>
             </label>
             <label class="flex items-center gap-2 text-sm">
-              <Toggle size="sm" checked={lockedToggle("vaeTiling") ?? (vaeTiling !== "off")} onchange={(on) => (vaeTiling = on ? "" : "off")} disabled={knobOwned("vaeTiling")} />
+              <Toggle size="sm" checked={lockedToggle("vaeTiling") ?? vaeTilingOn} onchange={(on) => (vaeTiling = on === vaeTilingDefaultOn ? "" : on ? "on" : "off")} disabled={knobOwned("vaeTiling")} />
               <span class="text-txtsecondary flex items-center gap-1">
                 VAE tiling
-                {@render hint("--vae-tiling. Tile the VAE decode to cap its VRAM spike (on by default). Decoding a full latent whole can OOM on a tight card. Quality is steps/cfg, not this.")}
+                {@render hint(vaeTilingDefaultOn ? "--vae-tiling. Tile the VAE decode to cap its VRAM spike (on by default). Decoding a full latent whole can OOM on a tight card. Quality is steps/cfg, not this." : "--vae-tiling. Off by default for this model: every tile split leaves visible seams in its video. Turn on only if the decode runs out of VRAM.")}
                 {@render knobBadge("vaeTiling")}
               </span>
             </label>

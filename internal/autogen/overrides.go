@@ -331,7 +331,7 @@ type ExtraImageModel struct {
 	DefaultWidth             int     `yaml:"defaultWidth"`
 	DefaultHeight            int     `yaml:"defaultHeight"`
 	DiffusionFa              string  `yaml:"diffusionFa"` // "" => on, "off" => off
-	VaeTiling                string  `yaml:"vaeTiling"`   // "" => on, "off" => off
+	VaeTiling                string  `yaml:"vaeTiling"`   // "" => family default (on; off for H3), "on"/"off" pin
 	// Video VRAM levers. "" means OFF here, NOT auto: an extra model is
 	// hand-declared and never goes through the gguf tensor scan, so nothing on
 	// this path can tell a video DiT from an image one. Set "on" explicitly.
@@ -1089,7 +1089,7 @@ type Override struct {
 	// Placement tri-states: "" => the generator default (shown), "on"/"off" pin it.
 	//   OffloadToCpu: "" => auto (sizer offloads when weights+compute don't fit)
 	//   TeOnCpu:      "" => on  (--backend te=cpu); "off" keeps the encoder on GPU
-	//   VaeTiling:    "" => on  (--vae-tiling, caps the VAE decode VRAM spike)
+	//   VaeTiling:    "" => on, off for MiniMax-H3 (--vae-tiling, caps the VAE decode VRAM spike; seams H3)
 	//   DiffusionFa:  "" => on  (--diffusion-fa)
 	//   VaeOnCpu:     "" => off (VAE decodes on GPU); "on" adds vae=cpu to --backend
 	//                 (bf16 VAE whitens on some GPU backends; CPU is the safe fallback)

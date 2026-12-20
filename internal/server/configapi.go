@@ -349,6 +349,7 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	// An HF folder answers from its config.json.
 	if meta, err := autogen.ReadModelMetadata(gguf); err == nil {
 		resp.MaxCtx = int(meta.ContextLength)
+		resp.VaeTilingDefaultOff = isImage && !autogen.VaeTilingDefaultOn(meta)
 		resp.BlockCount = int(meta.BlockCount)
 		// MTP-capable via baked-in nextn layers, a paired mtp-* sidecar, or an
 		// already-active draft-mtp cmd. draft-dflash only via a paired sidecar
