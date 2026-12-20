@@ -256,6 +256,16 @@ func EffectiveParallel(ov *Override) int {
 	return min(ov.Parallel, MaxParallelSlots())
 }
 
+// swaPinOf is the SWA-layer cache type the launch built from ov runs (see
+// kvSwaType). ov is the EFFECTIVE override, a variant's pin already merged in,
+// so the emitter and the sizer read the same answer off it.
+func swaPinOf(s Settings, meta Metadata, ov *Override) string {
+	if ov == nil {
+		return ""
+	}
+	return kvSwaType(s.ServerExe, meta, ov.KvSwa)
+}
+
 // effectiveUb picks the physical batch. 512 for dense models, 1024 for MoE.
 // Drop to 512 at high ctx ONLY when the VRAM budget is small (< smallCardVramGB)
 // — the auto-sized solo profile (Ctx=0) learns its real ctx after sizing, so
@@ -442,6 +452,12 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		// above never promises anyway. At --parallel 1 the two modes are identical.
 		fmt.Sprintf("--parallel %d %s%s--no-warmup --no-ui --metrics --props", parallel, loadModeFlag, kvoFlag),
 	}
+	// The sliding-window layers' own cache type (kvSwaType gates it on a model
+	// with SWA layers and a backend that lists the flag, the same gate every
+	// sizing path prices through). Both sides take the one pin.
+	if swa := swaPinOf(s, meta, ov); swa != "" {
+		lines = append(lines, fmt.Sprintf("%s %s %s %s", KvSwaFlagK, swa, KvSwaFlagV, swa))
+	}
 	if ov.CpuDevice() {
 		// -ngl 0 alone still opens the GPU: a compute buffer and runtime context
 		// stay resident and op offload borrows it for large batches. --device none
@@ -609,7 +625,7 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 		lines = append(lines, "--reasoning-preserve")
 	}
 	// Always emit so runtime matches our reserve (else llama-server defaults to 32).
-	ckptConstGB := GetKvCostModel(meta, kvK, kvV).ConstGB
+	ckptConstGB := GetKvCostModelSwa(meta, kvK, kvV, swaPinOf(s, meta, ov)).ConstGB
 	ckptRecurrent := meta.FullAttnInterval > 0
 	ckpts := effectiveCtxCheckpoints(prof, defaultCtxCheckpoints(ckptConstGB, ckptRecurrent))
 	lines = append(lines, fmt.Sprintf("--ctx-checkpoints %d", ckpts))
@@ -885,8 +901,9 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 	if !ValidKvPair(kvK, kvV) {
 		kvK, kvV = kvDef, kvDef
 	}
+	soloSwa := swaPinOf(s, meta, &ov)
 	perTokGB, kvConstGB := 0.0, 0.0
-	if m := GetKvCostModel(meta, kvK, kvV); m.OK {
+	if m := GetKvCostModelSwa(meta, kvK, kvV, soloSwa); m.OK {
 		perTokGB, kvConstGB = m.SlopeGB, m.ConstGB
 	}
 	// Rope scaling lifts the trained-length ceiling; without it this is nativeCtx.
@@ -924,7 +941,7 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 	prof.DraftSlopeGB = mtpDraftSlopeFor(meta, soloSpec, sdKvK, sdKvV, soloDraftGB)
 	// ...and so does a separate DFlash drafter's (dflashdraft.go).
 	soloDub := effectiveDraftUb(s.ServerExe, soloSpec, prof.DraftUb, soloUb, profileParallel(prof, ov), specDraftNMax(soloSpec, row.DraftPath, &ov))
-	dfSlope, dfConst := dflashDraftCost(soloSpec, row.DraftPath, soloDraftGB, sdKvK, sdKvV, soloDub)
+	dfSlope, dfConst := dflashDraftCost(soloSpec, row.DraftPath, soloDraftGB, sdKvK, sdKvV, soloSwa, soloDub)
 	prof.DraftSlopeGB += dfSlope
 	prof.Overhead += dfConst
 	// Multi-slot: every slot carries its own window over the one shared -c pool,

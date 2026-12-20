@@ -83,6 +83,7 @@ type variantDTO struct {
 	NoRepack             bool    `json:"noRepack"`
 	KvKDraft             string  `json:"kvKDraft"`
 	KvVDraft             string  `json:"kvVDraft"`
+	KvSwa                string  `json:"kvSwa"`
 	CacheReuse           int     `json:"cacheReuse"`
 	CacheRamMB           int     `json:"cacheRamMB"`
 	CacheIdleSlots       string  `json:"cacheIdleSlots"`
@@ -238,6 +239,7 @@ type overrideDTO struct {
 	NoRepack             bool    `json:"noRepack"`
 	KvKDraft             string  `json:"kvKDraft"`
 	KvVDraft             string  `json:"kvVDraft"`
+	KvSwa                string  `json:"kvSwa"`
 	CacheReuse           int     `json:"cacheReuse"`
 	CacheRamMB           int     `json:"cacheRamMB"`
 	CacheIdleSlots       string  `json:"cacheIdleSlots"`
@@ -445,7 +447,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		SpecDraftNMax: v.SpecDraftNMax, SpecDefault: v.SpecDefault,
 		SpecNgramSizeN: v.SpecNgramSizeN, SpecNgramSizeM: v.SpecNgramSizeM, SpecNgramMinHits: v.SpecNgramMinHits,
 		ThreadsBatch: v.ThreadsBatch, Prio: v.Prio, DirectIo: v.DirectIo, NoOpOffload: v.NoOpOffload, NoRepack: v.NoRepack,
-		KvKDraft: v.KvKDraft, KvVDraft: v.KvVDraft, CacheReuse: v.CacheReuse, CacheRamMB: v.CacheRamMB, CacheIdleSlots: v.CacheIdleSlots,
+		KvKDraft: v.KvKDraft, KvVDraft: v.KvVDraft, KvSwa: v.KvSwa, CacheReuse: v.CacheReuse, CacheRamMB: v.CacheRamMB, CacheIdleSlots: v.CacheIdleSlots,
 		SwaFull: v.SwaFull, CheckpointMinStep: v.CheckpointMinStep, ContextShift: v.ContextShift,
 		SpecDraftNMin: v.SpecDraftNMin, SlotPromptSimilarity: v.SlotPromptSimilarity,
 		RopeScaling: v.RopeScaling, RopeScale: v.RopeScale, RopeFreqBase: v.RopeFreqBase, YarnOrigCtx: v.YarnOrigCtx,
@@ -531,7 +533,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		SpecDraftNMax: o.SpecDraftNMax, SpecDefault: o.SpecDefault,
 		SpecNgramSizeN: o.SpecNgramSizeN, SpecNgramSizeM: o.SpecNgramSizeM, SpecNgramMinHits: o.SpecNgramMinHits,
 		ThreadsBatch: o.ThreadsBatch, Prio: o.Prio, DirectIo: o.DirectIo, NoOpOffload: o.NoOpOffload, NoRepack: o.NoRepack,
-		KvKDraft: o.KvKDraft, KvVDraft: o.KvVDraft, CacheReuse: o.CacheReuse, CacheRamMB: o.CacheRamMB, CacheIdleSlots: o.CacheIdleSlots,
+		KvKDraft: o.KvKDraft, KvVDraft: o.KvVDraft, KvSwa: o.KvSwa, CacheReuse: o.CacheReuse, CacheRamMB: o.CacheRamMB, CacheIdleSlots: o.CacheIdleSlots,
 		LogVerbosity: o.LogVerbosity,
 		SwaFull:      o.SwaFull, CheckpointMinStep: o.CheckpointMinStep, ContextShift: o.ContextShift,
 		SpecDraftNMin: o.SpecDraftNMin, SlotPromptSimilarity: o.SlotPromptSimilarity,
@@ -569,7 +571,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		SpecDraftNMax: v.SpecDraftNMax, SpecDefault: v.SpecDefault,
 		SpecNgramSizeN: v.SpecNgramSizeN, SpecNgramSizeM: v.SpecNgramSizeM, SpecNgramMinHits: v.SpecNgramMinHits,
 		ThreadsBatch: v.ThreadsBatch, Prio: v.Prio, DirectIo: v.DirectIo, NoOpOffload: v.NoOpOffload, NoRepack: v.NoRepack,
-		KvKDraft: v.KvKDraft, KvVDraft: v.KvVDraft, CacheReuse: v.CacheReuse, CacheRamMB: v.CacheRamMB, CacheIdleSlots: v.CacheIdleSlots,
+		KvKDraft: v.KvKDraft, KvVDraft: v.KvVDraft, KvSwa: v.KvSwa, CacheReuse: v.CacheReuse, CacheRamMB: v.CacheRamMB, CacheIdleSlots: v.CacheIdleSlots,
 		SwaFull: v.SwaFull, CheckpointMinStep: v.CheckpointMinStep, ContextShift: v.ContextShift,
 		SpecDraftNMin: v.SpecDraftNMin, SlotPromptSimilarity: v.SlotPromptSimilarity,
 		RopeScaling: v.RopeScaling, RopeScale: v.RopeScale, RopeFreqBase: v.RopeFreqBase, YarnOrigCtx: v.YarnOrigCtx,
@@ -687,6 +689,7 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.NoRepack = body.NoRepack
 	ov.KvKDraft = body.KvKDraft
 	ov.KvVDraft = body.KvVDraft
+	ov.KvSwa = body.KvSwa
 	ov.CacheReuse = body.CacheReuse
 	ov.CacheRamMB = body.CacheRamMB
 	ov.CacheIdleSlots = body.CacheIdleSlots
@@ -882,6 +885,9 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if p.KvVDraft != "" {
 		ov.KvVDraft = p.KvVDraft
+	}
+	if p.KvSwa != "" {
+		ov.KvSwa = p.KvSwa
 	}
 	if p.CacheReuse != 0 {
 		ov.CacheReuse = p.CacheReuse

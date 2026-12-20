@@ -746,7 +746,13 @@ type Override struct {
 	Ctx             int    `yaml:"ctx"`
 	KvK             string `yaml:"kvK"`
 	KvV             string `yaml:"kvV"`
-	KvInRam         bool   `yaml:"kvInRam"`
+	// KvSwa gives the sliding-window layers their own cache type, K and V both
+	// (--cache-type-k-swa/-v-swa). "" => they follow kvK/kvV. Only emitted, and
+	// only priced, when the model has SWA layers and the backend lists the flag
+	// (kvSwaType). The use: a cheap global quant with f16 local layers, the
+	// recipe Muse Glimmer was trained for.
+	KvSwa   string `yaml:"kvSwa"`
+	KvInRam bool   `yaml:"kvInRam"`
 	// VramTargetGB caps how much VRAM this model is sized against. 0 => inherit
 	// settings.TargetVramGB (the global budget). Lets one model run leaner than
 	// the fleet default without a separate variant.
@@ -1178,6 +1184,7 @@ type VariantSpec struct {
 	VramTargetGB float64 `yaml:"vramTargetGB"`
 	KvK          string  `yaml:"kvK"`
 	KvV          string  `yaml:"kvV"`
+	KvSwa        string  `yaml:"kvSwa"` // "" => inherit the model's
 	Spec         string  `yaml:"spec"`
 	ReasoningFmt string  `yaml:"reasoningFmt"`
 	Ub           int     `yaml:"ub"`

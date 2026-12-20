@@ -224,9 +224,22 @@ config never emitted).
 - **`bf16` is never the auto pick**: same 2 bytes as `f16` but spends mantissa bits on
   exponent range K/V activations don't need, and `f16` is the native flash-attention path.
 - Validation is `ValidKvPair`: llama's `kv_cache_types` (`f32 f16 bf16 q8_0 q5_1 q5_0 q4_1
-  q4_0`) minus `iq4_nl` (no FA kernel), K and V matched. Anything else — including a typo —
+  q4_0 iq4_nl`), K and V matched. Anything else — including a typo —
   resets to the default rather than being emitted and killing the spawn. A per-model/variant
   override only takes effect if it is itself valid and matched.
+- **`iq4_nl` is a per-model pin only**, refused as a `settings.kvQuant` fleet pin: upstream
+  compiles no GPU flash-attention kernel for it (attention falls to the CPU), the rdna-boosts
+  build with `GGML_CUDA_FA_QUANTS=...;iq4_nl-iq4_nl` does.
+- **`kvSwa`** (`Override`/`VariantSpec`, `--cache-type-k-swa X --cache-type-v-swa X`) gives the
+  sliding-window layers their own type. `kvSwaType` is the one gate for emission AND pricing:
+  a known type, a model with SWA layers, and a backend whose `--help` lists the flag (upstream
+  PR #35154, open 2026-12; QM's rdna-boosts r563 carries a same-spelling shim). It moves only
+  `ConstGB` (`GetKvCostModelSwa`). Why it exists: on Muse Glimmer 1.5 (39 SWA / 13 global
+  layers) ~80% of a 4-bit KV's error came from the SWA layers. iq4_nl on all 52 layers was
+  mean KLD 0.0129 vs f16; iq4_nl global + f16 SWA was 0.0027, the same as the q4_1 recipe
+  Meta trained for (0.0027), for ~100 MB of f16 windows. The shim is process-wide, so the
+  DFlash drafter's SWA cache is priced at the pin too (upstream keeps it on `-ctkd`: a few
+  MiB conservative once QM runs that).
 
 `GetKvCostModel` gives KV size as `Slope*ctx + Const` GB, SWA/hybrid-SSM aware; `Const` is 0
 for plain attention. `GetDenseCtx` is the speed-first dense context picker (avoid offloading

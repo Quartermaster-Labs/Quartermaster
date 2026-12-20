@@ -1,6 +1,9 @@
 package autogen
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // kvBytesPerElem is the approximate bytes-per-element of each KV cache quant
 // (includes block-scale overhead).
@@ -17,12 +20,41 @@ var kvBytesPerElem = map[string]float64{
 }
 
 // kvQuantAllowed is the set of KV cache types quartermaster will emit for
-// -ctk/-ctv. It is llama.cpp's own list (common/arg.cpp `kv_cache_types`) minus
-// iq4_nl: every emitted command uses flash-attention, which has no iq4_nl KV
-// kernel.
+// -ctk/-ctv. It is llama.cpp's own list (common/arg.cpp `kv_cache_types`).
+// iq4_nl is a PIN only, never an auto pick (defaultKvQuant returns f16 or
+// q8_0): upstream ships no iq4_nl flash-attention kernel for the GPU backends,
+// so on a stock build it runs attention on the CPU, while the rdna-boosts fork
+// compiles one in (GGML_CUDA_FA_QUANTS) and measured it within 0.003 KLD of f16
+// on Muse Glimmer's global layers with the SWA layers left at f16 (kvSwa).
 var kvQuantAllowed = map[string]bool{
 	"f32": true, "f16": true, "bf16": true,
 	"q8_0": true, "q5_1": true, "q5_0": true, "q4_1": true, "q4_0": true,
+	"iq4_nl": true,
+}
+
+// KvSwaFlagK / KvSwaFlagV give the sliding-window layers their own cache
+// type. Upstream PR #35154 (open, 2026-12) adds them; the rdna-boosts r563
+// build QM runs carries a local shim with the same spelling. A backend that
+// does not list them in --help never sees them (kvSwaType).
+const (
+	KvSwaFlagK = "--cache-type-k-swa"
+	KvSwaFlagV = "--cache-type-v-swa"
+)
+
+// kvSwaType is the cache type a launch really gives its sliding-window layers:
+// the kvSwa pin when it is a known type, the model has SWA layers and the
+// backend takes the flag, else "" (SWA layers follow -ctk/-ctv). Emission and
+// every sizing path go through it, so a pin the backend cannot honour is
+// neither emitted (an unknown flag kills llama-server at startup) nor priced.
+func kvSwaType(exe string, meta Metadata, pin string) string {
+	pin = strings.ToLower(strings.TrimSpace(pin))
+	if pin == "" || !kvQuantAllowed[pin] || meta.SlidingWindow <= 0 {
+		return ""
+	}
+	if !backendHasFlag(exe, KvSwaFlagK) {
+		return ""
+	}
+	return pin
 }
 
 // ValidKvPair reports whether a K/V quant pair is emittable: both sides must be
@@ -69,7 +101,9 @@ func resolveKvPair(kvK, kvV, defK, defV string) (string, string) {
 // mantissa bits for exponent range that K/V activations don't need, and f16 is
 // the native flash-attention path.
 func defaultKvQuant(s Settings, meta Metadata, targetVramGB, overheadGB float64) string {
-	if kvQuantAllowed[s.KvQuant] {
+	// iq4_nl is a per-model pin only: fleet-wide it would put every model
+	// on a kernel most builds do not compile (see kvQuantAllowed).
+	if kvQuantAllowed[s.KvQuant] && s.KvQuant != "iq4_nl" {
 		return s.KvQuant
 	}
 	m := GetKvCostModel(meta, "f16", "f16")
@@ -151,6 +185,15 @@ func (m Metadata) loopValid() bool {
 // quant. Port of Get-KvCostModel. Returns OK=false (caller falls back to a flat
 // reserve) when core dims are missing.
 func GetKvCostModel(meta Metadata, kvK, kvV string) KvCostModel {
+	return GetKvCostModelSwa(meta, kvK, kvV, "")
+}
+
+// GetKvCostModelSwa is GetKvCostModel with the sliding-window layers priced at
+// their own cache type (--cache-type-k-swa/-v-swa, see kvSwaType). Empty
+// swaType means they follow kvK/kvV. Only the ConstGB half moves: SWA layers hold a
+// fixed window, so a cheap global quant with f16 local layers buys context at
+// the global rate and pays the f16 window once.
+func GetKvCostModelSwa(meta Metadata, kvK, kvV, swaType string) KvCostModel {
 	blocks := int(meta.BlockCount)
 	kvHeads := int(meta.HeadCountKv)
 	kLen := int(meta.KeyLength)
@@ -177,7 +220,11 @@ func GetKvCostModel(meta Metadata, kvK, kvV string) KvCostModel {
 	arr := meta.HeadCountKvArr // nil -> uniform kvHeads on every layer
 
 	perTokGlobal := float64(kLen)*bK + float64(vLen)*bV
-	perWinLocal := (float64(kLenL)*bK + float64(vLenL)*bV) * float64(win+swaUbatchCells)
+	bKL, bVL := bK, bV
+	if swaType != "" {
+		bKL, bVL = kvByteWidth(swaType), kvByteWidth(swaType)
+	}
+	perWinLocal := (float64(kLenL)*bKL + float64(vLenL)*bVL) * float64(win+swaUbatchCells)
 
 	// Hybrid SSM: full-attention (KV) layer only every Nth; the rest are linear
 	// with a fixed recurrent state (ctx-independent constant).

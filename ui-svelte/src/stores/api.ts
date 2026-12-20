@@ -398,6 +398,7 @@ export interface ModelVariant {
   noOpOffload?: boolean;
   noRepack?: boolean;
   kvKDraft?: string;
+  kvSwa?: string;
   kvVDraft?: string;
   cacheReuse?: number;
   cacheRamMB?: number;
@@ -584,6 +585,7 @@ export interface ModelOverride {
   noOpOffload?: boolean;
   noRepack?: boolean;
   kvKDraft?: string;
+  kvSwa?: string;
   kvVDraft?: string;
   cacheReuse?: number;
   cacheRamMB?: number;

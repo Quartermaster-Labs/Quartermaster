@@ -176,6 +176,7 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 		Parallel: slots,
 		KvK:      flagStr(args, "-ctk", "--cache-type-k"),
 		KvV:      flagStr(args, "-ctv", "--cache-type-v"),
+		KvSwa:    flagStr(args, KvSwaFlagK),
 		KvInRam:  hasFlag(args, "--no-kv-offload"),
 		// Draft cache type. An argv without -ctkd really does run the draft
 		// context on f16 (llama's own default is independent of -ctk), so pin f16

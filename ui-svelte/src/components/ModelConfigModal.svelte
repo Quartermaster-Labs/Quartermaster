@@ -215,7 +215,7 @@
   // Numeric fields hold "" (=inherit/omit) or a number; tri-states hold ""/"on"/"off".
   type AdvKnobs = {
     threadsBatch: number | ""; prio: number | ""; directIo: boolean; noOpOffload: boolean; noRepack: boolean;
-    kvKDraft: string; kvVDraft: string; cacheReuse: number | ""; logVerbosity: number | ""; cacheRamMB: number | ""; cacheIdleSlots: string;
+    kvKDraft: string; kvVDraft: string; kvSwa: string; cacheReuse: number | ""; logVerbosity: number | ""; cacheRamMB: number | ""; cacheIdleSlots: string;
     swaFull: boolean; checkpointMinStep: number | ""; contextShift: string; specDraftNMin: number | "";
     slotPromptSimilarity: number | ""; ropeScaling: string; ropeScale: number | ""; ropeFreqBase: number | "";
     yarnOrigCtx: number | ""; splitMode: string; tensorSplit: string; mainGpu: number | ""; overrideTensor: string;
@@ -229,7 +229,7 @@
   function blankAdv(): AdvKnobs {
     return {
       threadsBatch: "", prio: "", directIo: false, noOpOffload: false, noRepack: false,
-      kvKDraft: "", kvVDraft: "", cacheReuse: "", logVerbosity: "", cacheRamMB: "", cacheIdleSlots: "",
+      kvKDraft: "", kvVDraft: "", kvSwa: "", cacheReuse: "", logVerbosity: "", cacheRamMB: "", cacheIdleSlots: "",
       swaFull: false, checkpointMinStep: "", contextShift: "", specDraftNMin: "",
       slotPromptSimilarity: "", ropeScaling: "", ropeScale: "", ropeFreqBase: "",
       yarnOrigCtx: "", splitMode: "", tensorSplit: "", mainGpu: "", overrideTensor: "",
@@ -243,7 +243,7 @@
     return {
       threadsBatch: o?.threadsBatch || "", prio: o?.prio || "", directIo: o?.directIo ?? false,
       noOpOffload: o?.noOpOffload ?? false, noRepack: o?.noRepack ?? false,
-      kvKDraft: o?.kvKDraft ?? "", kvVDraft: o?.kvVDraft ?? "",
+      kvKDraft: o?.kvKDraft ?? "", kvVDraft: o?.kvVDraft ?? "", kvSwa: o?.kvSwa ?? "",
       cacheReuse: o?.cacheReuse || "", logVerbosity: o?.logVerbosity || "", cacheRamMB: o?.cacheRamMB || "", cacheIdleSlots: o?.cacheIdleSlots ?? "",
       swaFull: o?.swaFull ?? false, checkpointMinStep: o?.checkpointMinStep || "", contextShift: o?.contextShift ?? "",
       specDraftNMin: o?.specDraftNMin || "", slotPromptSimilarity: o?.slotPromptSimilarity || "",
@@ -268,7 +268,7 @@
       v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v);
     return {
       threadsBatch: n(adv.threadsBatch), prio: n(adv.prio), directIo: adv.directIo,
-      noOpOffload: adv.noOpOffload, noRepack: adv.noRepack, kvKDraft: adv.kvKDraft, kvVDraft: adv.kvVDraft,
+      noOpOffload: adv.noOpOffload, noRepack: adv.noRepack, kvKDraft: adv.kvKDraft, kvVDraft: adv.kvVDraft, kvSwa: adv.kvSwa,
       cacheReuse: n(adv.cacheReuse), logVerbosity: n(adv.logVerbosity), cacheRamMB: n(adv.cacheRamMB), cacheIdleSlots: adv.cacheIdleSlots,
       swaFull: adv.swaFull, checkpointMinStep: n(adv.checkpointMinStep), contextShift: adv.contextShift,
       specDraftNMin: n(adv.specDraftNMin), slotPromptSimilarity: n(adv.slotPromptSimilarity),
@@ -835,6 +835,7 @@
       noRepack: v.noRepack ?? base.noRepack ?? false,
       kvKDraft: inheritStr(v.kvKDraft, base.kvKDraft),
       kvVDraft: inheritStr(v.kvVDraft, base.kvVDraft),
+      kvSwa: inheritStr(v.kvSwa, base.kvSwa),
       cacheReuse: v.cacheReuse || base.cacheReuse || 0,
       cacheRamMB: v.cacheRamMB || base.cacheRamMB || 0,
       cacheIdleSlots: v.cacheIdleSlots || base.cacheIdleSlots || "",
@@ -934,8 +935,8 @@
   const STRATA_PARALLEL_HINT =
     "Batch slots (Strata --batch): serve N requests at once. Each slot is an extra session sized to the context window, so the context here becomes the per-slot window and each slot's KV comes out of the expert cache. Batched slots do not draft with the MTP head, and a batched model leaves the slot KV cache. Blank keeps the run config's own count.";
 
-  // llama.cpp's kv_cache_types, minus iq4_nl (no flash-attention KV kernel).
-  const KV_OPTS = ["", "f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0"];
+  // llama.cpp's kv_cache_types. iq4_nl needs a build with its FA kernel (rdna-boosts GGML_CUDA_FA_QUANTS).
+  const KV_OPTS = ["", "f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];
 
   // Option lists for <Select>. The empty value means "not set" everywhere, but
   // it reads as "default (auto)" on the Default tab and "inherit" on a variant
@@ -3894,6 +3895,10 @@
               <input type="text" bind:value={adv.kvVDraft} disabled={knobOwned("kvVDraft")} class="cfg-input w-20 ml-auto disabled:opacity-40" placeholder="f16" />
             </label>
             <label class="flex items-center gap-2">
+              <span class="text-txtsecondary flex items-center gap-1">SWA KV {@render hint("--cache-type-k-swa / -v-swa. Cache type for the sliding-window layers (K and V). Empty = match KV-K/KV-V. Only emitted on SWA models with a backend that supports it.")}{@render knobBadge("kvSwa")}</span>
+              <input type="text" bind:value={adv.kvSwa} disabled={knobOwned("kvSwa")} class="cfg-input w-20 ml-auto disabled:opacity-40" placeholder="same" />
+            </label>
+            <label class="flex items-center gap-2">
               <span class="text-txtsecondary flex items-center gap-1">Idle-slot cache {@render hint("--cache-idle-slots. Save idle slots to the prompt cache. inherit = llama default.")}{@render knobBadge("cacheIdleSlots")}</span>
               <Select bind:value={adv.cacheIdleSlots} options={ONOFF_INHERIT} ariaLabel="Cache idle slots" class="ml-auto w-32" disabled={knobOwned("cacheIdleSlots")} />
             </label>
@@ -4318,6 +4323,10 @@
               <label class="flex items-center gap-2">
                 <span class="text-txtsecondary flex items-center gap-1">Draft KV-V {@render hint("-ctvd. Draft/spec V cache type.")}</span>
                 <input type="text" value={sv.kvVDraft ?? ""} oninput={(e) => (sv.kvVDraft = (e.currentTarget as HTMLInputElement).value)} class="cfg-input w-20 ml-auto" placeholder="inherit" />
+              </label>
+              <label class="flex items-center gap-2">
+                <span class="text-txtsecondary flex items-center gap-1">SWA KV {@render hint("--cache-type-k-swa / -v-swa. Cache type for the sliding-window layers (K and V).")}</span>
+                <input type="text" value={sv.kvSwa ?? ""} oninput={(e) => (sv.kvSwa = (e.currentTarget as HTMLInputElement).value)} class="cfg-input w-20 ml-auto" placeholder="inherit" />
               </label>
               <label class="flex items-center gap-2">
                 <span class="text-txtsecondary flex items-center gap-1">Idle-slot cache {@render hint("--cache-idle-slots. inherit = Default's value.")}</span>

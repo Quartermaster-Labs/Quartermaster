@@ -67,6 +67,7 @@ func mergeInheritStrings(eff *Override, v *VariantSpec) {
 	eff.OverrideTensor = inheritStr(v.OverrideTensor, eff.OverrideTensor)
 	eff.KvKDraft = inheritStr(v.KvKDraft, eff.KvKDraft)
 	eff.KvVDraft = inheritStr(v.KvVDraft, eff.KvVDraft)
+	eff.KvSwa = inheritStr(v.KvSwa, eff.KvSwa)
 }
 
 // mergeInheritImageStrings is mergeInheritStrings for the sd-server component
@@ -108,6 +109,7 @@ func NormalizeNone(o *Override) {
 	o.OverrideTensor = clearNone(o.OverrideTensor)
 	o.KvKDraft = clearNone(o.KvKDraft)
 	o.KvVDraft = clearNone(o.KvVDraft)
+	o.KvSwa = clearNone(o.KvSwa)
 	o.VaePath = clearNone(o.VaePath)
 	o.ClipLPath = clearNone(o.ClipLPath)
 	o.ClipGPath = clearNone(o.ClipGPath)
