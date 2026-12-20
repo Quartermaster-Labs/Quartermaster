@@ -59,6 +59,21 @@ export function genDefaultSpec(c: ModelConfig | null): string {
   return "ngram-mod";
 }
 
+// The speculative chain a profile launches with, as generate.go resolves it:
+// the profile's own spec, else the INHERITED one (a named variant inherits the
+// model-wide spec, generate.go "Variants inherit the model-wide spec chain"),
+// else the generator's auto pick. "none" anywhere in the winning value turns
+// speculation off. The Default tab passes no inherited value. A variant that
+// skipped the middle step previewed without the model's pinned DFlash drafter
+// and promised a window the launch never had (924k vs 217k).
+export function resolveSpecs(own: string | undefined, inherited: string | undefined, c: ModelConfig | null): string[] {
+  const pick = (own ?? "").trim() || (inherited ?? "").trim();
+  const raw = pick.split("+").filter(Boolean);
+  if (raw.length === 0) return genDefaultSpec(c).split("+");
+  if (raw.includes("none")) return [];
+  return raw;
+}
+
 // The KV cache type the generator emits for THIS model, read off its rendered
 // command. Used to decide whether a value parsed out of the command box is a
 // real edit or just the default echoed back. Was a hardcoded "q8_0"; autogen now

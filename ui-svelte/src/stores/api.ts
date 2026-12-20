@@ -1061,6 +1061,9 @@ export interface PlanEstimate {
   overheadGB: number;
   ramExceeded: boolean;
   isMoE: boolean;
+  /** The speculative chain this plan was sized for ("+"-joined): the request's,
+   * or the auto pick when it sent none. */
+  spec?: string;
   /** Set when this model's last load was demoted into system memory: the next
    * spawn is placed against this much less VRAM, and the plan above is the
    * capped launch. plannedCtx / plannedVramGB are the plan as configured. */
@@ -1090,6 +1093,10 @@ export interface PlanEstimate {
    * as its own correction segment. current=false: measured under an earlier
    * config, re-measured on the next load. */
   credit?: { gb: number; estGB?: number; measuredGB?: number; measuredAt: string; current: boolean };
+  /** What the served config's command for this id launches (its -c and its
+   * --spec-type chain, "+"-joined). The editor checks its own preview against
+   * it while the form has no unsaved edits (lib/previewCheck.ts). */
+  saved?: { ctx: number; spec?: string };
   /** A Strata plan. The expert cache takes whatever the budget leaves after
    * the fixed weights, KV, MTP head and buffers (expertSlots experts), and a
    * prompt chunk borrows promptChunkGB of it while a prompt is read. With
@@ -1115,6 +1122,10 @@ export interface EstimateParams {
   kvV?: string;
   kvInRam?: boolean;
   spec?: string;
+  /** SWA-layer and drafter KV cache types (kvSwa / kvKDraft / kvVDraft pins). */
+  kvSwa?: string;
+  kvKDraft?: string;
+  kvVDraft?: string;
   vram?: number;
   cpuOffload?: number;
   /** "cpu" previews a CPU-device pin (everything in RAM); "gpu" overrides a
@@ -1226,6 +1237,9 @@ export async function estimatePlan(
   if (p.kvV) q.set("kvV", p.kvV);
   if (p.kvInRam) q.set("kvInRam", "true");
   if (p.spec) q.set("spec", p.spec);
+  if (p.kvSwa) q.set("kvSwa", p.kvSwa);
+  if (p.kvKDraft) q.set("kvKDraft", p.kvKDraft);
+  if (p.kvVDraft) q.set("kvVDraft", p.kvVDraft);
   if (p.vram) q.set("vram", String(p.vram));
   // Present = pinned, so 0 (every layer on GPU) must go out too; auto is undefined.
   if (p.cpuOffload != null) q.set("cpuOffload", String(p.cpuOffload));
