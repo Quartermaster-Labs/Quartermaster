@@ -341,6 +341,26 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 	if v := q.Get("spec"); v != "" {
 		in.Spec = v
 	}
+	// The SWA-layer and drafter cache types. Without them a form preview priced
+	// the window layers at the main type and the drafter's cache at f16, which
+	// is not what a model pinning kvSwa / kvKDraft launches with.
+	if v := q.Get("kvSwa"); v != "" {
+		in.KvSwa = v
+	}
+	if v := q.Get("kvKDraft"); v != "" {
+		in.KvKDraft = v
+	}
+	if v := q.Get("kvVDraft"); v != "" {
+		in.KvVDraft = v
+	}
+	// kvSwa is honoured only when the BACKEND lists --cache-type-k-swa, and the
+	// sizer falls back to the fleet exe when none is named. A model on its own
+	// backend row (a patched build) has to be probed as that build.
+	if in.Exe == "" {
+		if argv := config.ParseCmd(cmd).Argv; len(argv) > 0 {
+			in.Exe = argv[0]
+		}
+	}
 	if v := q.Get("kvInRam"); v != "" {
 		in.KvInRam = v == "true"
 	}
@@ -487,7 +507,38 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	s.fillFit(r, &out, credit)
+	out.Saved = savedLaunchOf(cmd)
 	writeJSON(w, out)
+}
+
+// savedLaunch is what the served config's command for this id actually
+// launches: its window and its speculative chain. The editor resolves a
+// variant's inherited fields on its own (TypeScript, ModelConfigModal) and
+// that resolution has drifted from generate's before: a variant with a blank
+// spec previewed without the model-wide DFlash drafter and promised a 924k
+// window on a twin generated at 217k. With this beside the plan, a form with
+// no unsaved edits can check its own preview against the launch and refuse to
+// show a number the launch will not have (lib/previewCheck.ts).
+type savedLaunch struct {
+	Ctx  int    `json:"ctx"`
+	Spec string `json:"spec,omitempty"`
+}
+
+// savedLaunchOf reads savedLaunch off a config command; nil when the command
+// carries no -c (nothing to compare a window against).
+func savedLaunchOf(cmd string) *savedLaunch {
+	ci := config.ParseCmd(cmd)
+	v, ok := ci.Value("-c", "--ctx-size")
+	if !ok {
+		return nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return nil
+	}
+	// The emitter writes one --spec-type per chain stage; join them back into
+	// the "+" form the estimate reports its own chain in.
+	return &savedLaunch{Ctx: n, Spec: strings.Join(ci.Values("--spec-type"), "+")}
 }
 
 // estimateCredit is the model's stored measured credit (vramcredit.go), shown
@@ -644,6 +695,9 @@ type modelEstimateResponse struct {
 	LiveFreeGB  float64        `json:"liveFreeGB,omitempty"`
 	OtherGB     float64        `json:"otherGB,omitempty"`
 	OtherProcs  []perf.GpuProc `json:"otherProcs,omitempty"`
+	// Saved is what the served config's command launches (savedLaunchOf), for
+	// the editor's preview-vs-launch check.
+	Saved *savedLaunch `json:"saved,omitempty"`
 	// Credit is the stored measured credit when the plan was sized without
 	// it; the client shows it as a correction segment.
 	Credit *estimateCredit `json:"credit,omitempty"`

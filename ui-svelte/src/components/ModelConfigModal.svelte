@@ -57,9 +57,12 @@
     lockedBool,
     nglDisplay,
     noNoMmap,
+    ctxTierName,
     parseCtx,
+    resolveSpecs,
     specToggle,
   } from "./modelCmdForm";
+  import { previewMismatch } from "../lib/previewCheck";
 
   interface Props {
     modelId: string | null;
@@ -869,6 +872,8 @@
   // Live load-plan estimate for the current (unsaved) curated fields.
   let estimate = $state<PlanEstimate | null>(null);
   let estimateError = $state<string | null>(null);
+  // Whether estimate.saved is the launch of the tab on screen (set per reply).
+  let estimateOwnLaunch = $state(false);
   let estTimer: ReturnType<typeof setTimeout> | undefined;
   // Monotonic request id: dragging a slider outruns the 100ms debounce, and the
   // responses are not ordered. Without this the LAST-ARRIVING reply wins rather
@@ -1094,16 +1099,15 @@
     return b === "draft-dflash" && DFLASH_NAMES[config?.draftVariant ?? ""] ? `draft-dflash (${draftVariantName})` : b;
   }
 
-  function activeSpecs(s: string | undefined): string[] {
-    const raw = (s ?? "").split("+").filter(Boolean);
-    if (raw.length === 0) return genDefaultSpec(config).split("+");
-    if (raw.includes("none")) return [];
-    return raw;
+  // `inherited` is what a blank resolves to before the generator default: the
+  // Default tab's spec on a variant tab, nothing on the Default tab itself.
+  function activeSpecs(s: string | undefined, inherited?: string): string[] {
+    return resolveSpecs(s, inherited, config);
   }
   const effSpecs = $derived(activeSpecs(spec)); // Default tab
-  // Variant tab: own spec list, else the generator default (standalone — does NOT
-  // inherit the Default tab's spec).
-  const vEffSpecs = $derived(activeSpecs(selectedV?.spec));
+  // Variant tab: own spec list, else the Default tab's (variants INHERIT it at
+  // generate, generate.go), else the generator default.
+  const vEffSpecs = $derived(activeSpecs(selectedV?.spec, spec));
 
   $effect(() => {
     if (open && dialogEl) {
@@ -1226,7 +1230,7 @@
       }
       return c;
     });
-    ctxTiers = (o?.ctxVariants ?? []).map((n) => blankVariant(fmtCtx(n), n));
+    ctxTiers = (o?.ctxVariants ?? []).map((n) => blankVariant(ctxTierName(n), n));
     // Image fields (no-op for llama models — left at "").
     vaePath = o?.vaePath ?? "";
     clipLPath = o?.clipLPath ?? "";
@@ -1512,10 +1516,14 @@
             kvK: selectedV.kvK || kvK || undefined,
             kvV: selectedV.kvV || kvV || undefined,
             kvInRam: selectedV.kvInRam ?? kvInRam,
-            // Send the RESOLVED spec (blank => the generator default, e.g. baked
-            // draft-mtp) so the server charges the draft's VRAM — matching what
-            // generate bakes. A raw blank would drop to undefined and under-report.
+            // Send the RESOLVED spec (blank => the Default tab's, then the
+            // generator default) so the server charges the draft's VRAM, matching
+            // what generate bakes. A raw blank would drop to undefined and
+            // under-report.
             spec: vEffSpecs.length ? vEffSpecs.join("+") : "none",
+            kvSwa: inheritStr(selectedV.kvSwa, adv.kvSwa) || undefined,
+            kvKDraft: inheritStr(selectedV.kvKDraft, adv.kvKDraft) || undefined,
+            kvVDraft: inheritStr(selectedV.kvVDraft, adv.kvVDraft) || undefined,
             vram: selectedV.vramTargetGB ? Number(selectedV.vramTargetGB) : vramAuto ? undefined : Number(vramTarget),
             cpuOffload: selectedV.cpuOffload ? Number(selectedV.cpuOffload) : cpuAuto ? undefined : Number(cpuOffload),
             // Model-wide: a CPU-device pin moves every profile to RAM.
@@ -1546,6 +1554,9 @@
             // Resolved spec (blank => generator default, e.g. baked draft-mtp) so
             // the default tab charges the drafter's VRAM like the variant tabs do.
             spec: effSpecs.length ? effSpecs.join("+") : "none",
+            kvSwa: adv.kvSwa || undefined,
+            kvKDraft: adv.kvKDraft || undefined,
+            kvVDraft: adv.kvVDraft || undefined,
             vram: vramAuto ? undefined : Number(vramTarget),
             cpuOffload: cpuAuto ? undefined : Number(cpuOffload),
             // Model-wide: a CPU-device pin moves every profile to RAM.
@@ -1560,6 +1571,15 @@
           };
       const res = await estimatePlan(estId, params);
       if (seq !== estSeq) return; // a newer request is in flight — drop this reply
+      // `saved` is the launch of estId. It describes THIS tab only when estId is
+      // the tab's own served id: a variant tab with no twin of its own falls
+      // back to the base id, and the Default tab of a config opened from a twin
+      // estimates against that twin. Either way the comparison would be noise.
+      const isTwinId = (id: string) =>
+        [...variants, ...ctxTiers, ...defaultVariants].some((v) => v.name && id.endsWith(`-${v.name}`));
+      estimateOwnLaunch = selV
+        ? estId === `${modelId}-${selV.name}` || modelId.endsWith(`-${selV.name}`)
+        : !isTwinId(modelId);
       estimate = res;
     } catch (e) {
       if (seq !== estSeq) return;
@@ -1863,6 +1883,16 @@
       (JSON.stringify(buildOverride()) !== origOverride || JSON.stringify(defaultVariants) !== origDefaultVariants),
   );
 
+  // The preview must not lie. With no unsaved edits the preview and the saved
+  // launch describe the same thing, so a disagreement means the editor resolved
+  // this tab differently from the generator (lib/previewCheck.ts).
+  const previewLie = $derived(
+    !dirty && estimate && estimateOwnLaunch ? previewMismatch(estimate, estimate.saved) : null,
+  );
+  $effect(() => {
+    if (previewLie) console.error(`[ModelConfigModal] ${modelId}: preview disagrees with the saved launch: ${previewLie}`);
+  });
+
   // Every dismissal path (X, Close, Escape, backdrop) funnels through here so
   // the guard can't be walked around; Save/Reset close on their own terms.
   async function requestClose() {
@@ -2007,6 +2037,11 @@
         {#if estimateError}
           <p class="font-mono text-xs text-error">{estimateError}</p>
         {:else if estimate}
+          {#if previewLie}
+            <p class="font-mono text-xs text-error mb-1.5" role="alert">
+              ⚠ This preview is wrong: it is {previewLie}. The numbers below are not what this tab launches; please report it.
+            </p>
+          {/if}
           <div class="flex items-start gap-3">
             <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0 leading-tight pt-0.5">Est.<br />load</span>
             <div class="flex-1 min-w-0">
@@ -2177,9 +2212,9 @@
            and nothing picked (stored as "none" = speculation off). "none" is a
            state rather than a chip of its own — as a peer checkbox it read like
            a backend you could combine with the others. -->
-      {#snippet specRow(cur: string | undefined, set: (v: string) => void, disabled = false)}
+      {#snippet specRow(cur: string | undefined, set: (v: string) => void, disabled = false, inherited?: string)}
         {@const auto = (cur ?? "") === ""}
-        {@const picked = activeSpecs(cur)}
+        {@const picked = activeSpecs(cur, inherited)}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 {disabled ? 'opacity-40' : ''}">
           <label class="flex items-center gap-1.5 text-xs text-txtsecondary whitespace-nowrap">
             <Toggle size="sm" checked={auto} onchange={(on) => set(on ? "" : picked.length ? picked.join("+") : "none")} {disabled} /> Auto
@@ -4110,7 +4145,7 @@
                 Speculative
                 {@render borrowedDraft()}
               </span>
-              {@render specRow(sv.spec, (v) => (sv.spec = v))}
+              {@render specRow(sv.spec, (v) => (sv.spec = v), false, spec)}
             </div>
 
             {#if vEffSpecs.includes("draft-mtp") || vEffSpecs.includes("draft-dflash")}

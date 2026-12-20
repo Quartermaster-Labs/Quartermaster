@@ -59,6 +59,21 @@ export function genDefaultSpec(c: ModelConfig | null): string {
   return "ngram-mod";
 }
 
+// The speculative chain a profile launches with, as generate.go resolves it:
+// the profile's own spec, else the INHERITED one (a named variant inherits the
+// model-wide spec, generate.go "Variants inherit the model-wide spec chain"),
+// else the generator's auto pick. "none" anywhere in the winning value turns
+// speculation off. The Default tab passes no inherited value. A variant that
+// skipped the middle step previewed without the model's pinned DFlash drafter
+// and promised a window the launch never had (924k vs 217k).
+export function resolveSpecs(own: string | undefined, inherited: string | undefined, c: ModelConfig | null): string[] {
+  const pick = (own ?? "").trim() || (inherited ?? "").trim();
+  const raw = pick.split("+").filter(Boolean);
+  if (raw.length === 0) return genDefaultSpec(c).split("+");
+  if (raw.includes("none")) return [];
+  return raw;
+}
+
 // The KV cache type the generator emits for THIS model, read off its rendered
 // command. Used to decide whether a value parsed out of the command box is a
 // real edit or just the default echoed back. Was a hardcoded "q8_0"; autogen now
@@ -114,8 +129,22 @@ export function specToggle(s: string | undefined, b: string, on: boolean): strin
 // Resolved active backends (""/unset => the generator default) so the form can
 // show only the sub-knobs the chosen backends actually emit.
 
+// Context window label: 131072 -> "128k", 1048576 -> "1M". M only when the
+// value is exact in quarters of a million (1M, 1.25M, 1.5M), so a typed window
+// is never shown rounded; anything else stays in exact k.
 export function fmtCtx(n: number): string {
+  const MI = 1024 * 1024;
+  if (n >= MI && (n * 4) % MI === 0) return `${n / MI}M`;
   return n % 1024 === 0 ? `${n / 1024}k` : `${n}`;
+}
+
+// A ctx tier's NAME, which is part of its served id (`<model>-<tag>`): the
+// Go twin of formatCtxTag (internal/autogen/generate_emit.go), never the
+// display label, so a 1M tier is "1m" on both sides.
+export function ctxTierName(n: number): string {
+  const MI = 1024 * 1024;
+  if (n >= MI && n % MI === 0) return `${n / MI}m`;
+  return n >= 1024 && n % 1024 === 0 ? `${n / 1024}k` : `${n}`;
 }
 
 // GPU layers as value/max (max = transformer blocks). -ngl 99 is the "all

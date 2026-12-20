@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { genDefaultNum, cmdNum, specToggle, hoistCms, knobTokens, lockedBool, type KnobToken } from "./modelCmdForm";
+import { genDefaultNum, cmdNum, ctxTierName, fmtCtx, resolveSpecs, specToggle, hoistCms, knobTokens, lockedBool, type KnobToken } from "./modelCmdForm";
 import type { CmdToken, ModelConfig } from "../stores/api";
 
 describe("genDefaultNum", () => {
@@ -106,5 +106,50 @@ describe("lockedBool", () => {
     expect(lockedBool(lock("--spec-default"))).toBe(true);
     expect(lockedBool(lock("--rope-scaling", "yarn"))).toBeNull();
     expect(lockedBool(undefined)).toBeNull();
+  });
+});
+
+describe("resolveSpecs", () => {
+  const plain = { cmd: "" } as ModelConfig;
+  const mtp = { cmd: "", isMTP: true } as ModelConfig;
+
+  it("a blank variant inherits the model-wide chain (the 924k vision preview bug)", () => {
+    expect(resolveSpecs("", "draft-dflash", plain)).toEqual(["draft-dflash"]);
+    expect(resolveSpecs(undefined, "draft-dflash+ngram-mod", plain)).toEqual(["draft-dflash", "ngram-mod"]);
+  });
+
+  it("the variant's own chain wins over the inherited one", () => {
+    expect(resolveSpecs("ngram-mod", "draft-dflash", plain)).toEqual(["ngram-mod"]);
+  });
+
+  it("none turns speculation off, whichever level set it", () => {
+    expect(resolveSpecs("none", "draft-dflash", plain)).toEqual([]);
+    expect(resolveSpecs("", "none", plain)).toEqual([]);
+  });
+
+  it("both blank falls back to the generator's auto pick", () => {
+    expect(resolveSpecs("", "", plain)).toEqual(["ngram-mod"]);
+    expect(resolveSpecs("", undefined, mtp)).toEqual(["draft-mtp", "ngram-mod"]);
+  });
+});
+
+describe("fmtCtx", () => {
+  it("says M for whole and quarter millions, exact k otherwise", () => {
+    expect(fmtCtx(131072)).toBe("128k");
+    expect(fmtCtx(1048576)).toBe("1M");
+    expect(fmtCtx(1572864)).toBe("1.5M");
+    expect(fmtCtx(1310720)).toBe("1.25M");
+    expect(fmtCtx(1100800)).toBe("1075k");
+    expect(fmtCtx(946176)).toBe("924k");
+    expect(fmtCtx(1000)).toBe("1000");
+  });
+});
+
+describe("ctxTierName", () => {
+  it("matches Go formatCtxTag, the served id suffix", () => {
+    expect(ctxTierName(32768)).toBe("32k");
+    expect(ctxTierName(1048576)).toBe("1m");
+    expect(ctxTierName(1572864)).toBe("1536k");
+    expect(ctxTierName(1000)).toBe("1000");
   });
 });
