@@ -2,7 +2,6 @@ package autogen
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"sort"
 	"strings"
@@ -97,29 +96,4 @@ func missingChatTemplateWarnings(gf GenerateFile) []string {
 			r.path, strings.Join(r.owners, ", ")))
 	}
 	return out
-}
-
-// StableToolTemplateMarker is the comment tag that identifies a chat template
-// written for the stableToolPrefix feature (internal/server/templates).
-const StableToolTemplateMarker = "qm:stable-tool-prefix"
-
-// stableToolPrefixOn reports whether a model's stableToolPrefix should reach
-// the config: the override asks for it AND its live chat template is one that
-// knows defer_loading / tool_reference. Anything else would make the rewrite
-// hide late tools from the model, so the switch is silently ignored there.
-func stableToolPrefixOn(ov *Override) bool {
-	if ov == nil || !ov.StableToolPrefix {
-		return false
-	}
-	p := liveChatTemplate(ov)
-	if p == "" {
-		return false
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, 1<<20))
-	return err == nil && strings.Contains(string(buf), StableToolTemplateMarker)
 }
