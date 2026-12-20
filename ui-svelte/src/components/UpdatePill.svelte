@@ -94,7 +94,7 @@
     </button>
     <button
       type="button"
-      class="flex items-center pl-1 pr-2 text-primary/70 transition-colors hover:bg-primary/20 hover:text-primary"
+      class="flex w-6 items-center justify-center text-primary/70 transition-colors hover:bg-primary/20 hover:text-primary"
       aria-label="Dismiss"
       use:tip={"Dismiss"}
       onclick={() => markNotesSeen(current)}
