@@ -66,3 +66,32 @@ func TestLiveChatTemplate_DirectoryIsMissing(t *testing.T) {
 		t.Errorf("directory must not be emitted, got %q", got)
 	}
 }
+
+func TestStableToolPrefixOn_gate(t *testing.T) {
+	dir := t.TempDir()
+	marked := filepath.Join(dir, "marked.jinja")
+	plain := filepath.Join(dir, "plain.jinja")
+	if err := os.WriteFile(marked, []byte("{#- "+StableToolTemplateMarker+" v1 -#}\nhi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plain, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		ov   *Override
+		want bool
+	}{
+		{"nil", nil, false},
+		{"on with marked template", &Override{StableToolPrefix: true, ChatTemplateFile: marked}, true},
+		{"flag off", &Override{ChatTemplateFile: marked}, false},
+		{"stock template", &Override{StableToolPrefix: true, ChatTemplateFile: plain}, false},
+		{"no template", &Override{StableToolPrefix: true}, false},
+		{"template missing", &Override{StableToolPrefix: true, ChatTemplateFile: filepath.Join(dir, "gone.jinja")}, false},
+	}
+	for _, c := range cases {
+		if got := stableToolPrefixOn(c.ov); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

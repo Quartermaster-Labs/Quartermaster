@@ -693,6 +693,9 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 		s.SlotCache.Enable && ov.SlotCache != nil && *ov.SlotCache {
 		b.WriteString("    slotCachePreamble: false\n")
 	}
+	if stableToolPrefixOn(ov) {
+		b.WriteString("    stableToolPrefix: true\n")
+	}
 	effort := effortLevels(meta, ov)
 	if prof.Vision || len(effort) > 0 {
 		b.WriteString("    capabilities:\n")

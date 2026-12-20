@@ -67,6 +67,23 @@ func CreateFilterMiddleware(cfg config.Config) chain.Middleware {
 				return
 			}
 
+			// Opt-in per model: keep the prompt prefix stable when a harness adds
+			// tools mid-session. See stabletools.go. After every other filter so
+			// it sees the final tools and messages.
+			if r.URL.Path == "/v1/chat/completions" {
+				if realName, found := cfg.RealModelName(data.Model); found {
+					if mc := cfg.Models[realName]; mc.StableToolPrefix && isLlamaServerCmd(mc.Cmd) {
+						if sid := stableToolSessionID(r.Header); sid != "" {
+							var outcome string
+							body, outcome = defaultStableToolStore.apply(realName+"\x00"+sid, body)
+							if outcome != "" {
+								w.Header().Set(stableToolHeader, outcome)
+							}
+						}
+					}
+				}
+			}
+
 			// Live prefill for the dashboard: see applyReturnProgress.
 			if r.URL.Path == "/v1/chat/completions" {
 				if realName, found := cfg.RealModelName(data.Model); found && isLlamaServerCmd(cfg.Models[realName].Cmd) {

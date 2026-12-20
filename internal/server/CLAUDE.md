@@ -135,6 +135,57 @@ Also here: `turns_design.md` — the turn runner's design notes.
   window edge can still go missing (upstream; 30 s windows just move the losses). parakeet-server gets the
   same normalization (a 48 kHz stereo song was a 502 with an empty body there), and its
   verbose_json, which is one segment for the whole file, has its segments rebuilt from words.
+- **`stableToolPrefix` keeps the prompt prefix byte-stable when an agent grows `tools` mid-session**
+  (`stabletools.go`, hooked in `filters.go`; per-model, default OFF, opt-in). The chat template
+  renders `tools` at the top, so a harness that adds a tool at turn N makes llama-server
+  reprocess the whole conversation (61k tokens took 78 s with pi). With it on, the filter
+  remembers each session's BASE tool set, keeps those tools first and untouched, marks every later
+  tool `function.defer_loading=true` and declares it in a synthetic
+  `{"role":"system","content":[{"type":"tool_reference","name":...}]}` message inserted at the
+  ANCHOR: after the newest message of the request that added the tools, so the model reads its
+  tool_search call, the result naming the tools, then their definitions (inserting it before the
+  result would split a call from its result, which the model never saw in training). The same
+  batch is re-inserted at the same original index on every later request, so each request's
+  prefix is the previous one's. **Trade-off, accepted by the owner:** late tools
+  appear mid-conversation instead of in the system block, which is not the model's training
+  format; hence opt-in.
+  - Session identity: `session_id`, then `X-Session-Affinity` (pi sends both). No header, no
+    feature. `x-client-request-id` is deliberately ignored (per-request). State is in memory
+    (`defaultStableToolStore`, survives reload; 256 sessions, 2 h TTL, oldest evicted), keyed
+    `realModel NUL sessionID`; a restart just loses it. The response carries
+    `X-Stable-Tool-Prefix: base|rewrite|reset` to check it from outside.
+  - Fail-open: a removed or edited base/late tool, a changed message before the last anchor
+    (compaction), no usable anchor, client-supplied `defer_loading`, duplicate or non-function
+    tools all RESET: the request becomes the new base and goes through untouched (one full
+    reprocess, same as without the feature).
+  - **Needs a patched template.** `templates/muse-glimmer-stable-tools.jinja` (marker
+    `qm:stable-tool-prefix`) is the stock Muse Glimmer template with two changes: tools with
+    `defer_loading` are left out of the system block, and `tool_reference` parts render as a
+    late schema block via the same `fn_line`. Byte-identical to stock when nothing is deferred
+    (checked with Python jinja2). It is embedded in the binary and written at startup, before
+    autogen runs, to `<DataDir>/templates/muse-glimmer-stable-tools.jinja`
+    (`InstallChatTemplates`, `chattemplates.go`), overwritten whenever it differs from the
+    embedded copy so it always matches this binary's rewrite: customize a copy under another
+    name. Enable per model in the generate file with `chatTemplateFile: <that path>` and
+    `stableToolPrefix: true`; autogen emits the flag only
+    when the template file carries the marker (`stableToolPrefixOn`), so a stock template silently
+    ignores it. It is deliberately not in the config-editor DTO, so UI saves leave it alone.
+  - Why this mechanism (llama.cpp r563, `common/`): an UNLISTED tool cannot be called, because the
+    grammar/parser are built from `inputs.tools` (`parsers/parsers.cpp:5-14`,
+    `muse-spark.cpp:93-126`, `muse-glimmer.cpp:85-117`; Glimmer's template also trips the Muse
+    Spark detection first, `chat.cpp:2168-2177`), so `tools` must stay the FULL list. Extra
+    tool fields are dropped on re-serialization except `defer_loading` (`chat.cpp:679-750`).
+    Extra message fields reach the template only on the DeepSeek V4.1 path (`chat.cpp:629-662`),
+    not Glimmer (`615-626`). `defer_loading` and `tool_reference` content parts are llama.cpp's
+    own deferred-tool mechanism (`chat.h:229-233`, `chat.cpp:200-205,446-448`;
+    `server-common.cpp:1513`). A message holding media is flattened to a string and drops
+    `tool_reference` parts (`chat.cpp:174-198`), so the declaration lives in its own message,
+    never on an existing one. The template takes only `messages[0]` as instructions; a later
+    system message renders as its own `<|start|>system<|message|>...<|eot|>` block.
+  - The filter runs before `promptCanon` and the slot cache, so both see the rewritten body (the
+    preamble key in `slotcache_anchor.go` covers system + tools, so late-tool marks change it).
+  - Not verified live (no inference was run): llama-server's own jinja runtime rendering the
+    patched template, and typed-content caps detection for it.
 - **The config editor is `-generate`-only** — every handler 501s when `s.autogen == nil`.
 
 ## Connections
