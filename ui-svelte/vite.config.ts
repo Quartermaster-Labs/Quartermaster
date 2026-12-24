@@ -1,15 +1,16 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
+import { woff2Only } from "./vite-plugin-woff2-only";
 
-// Pre-compressed .gz/.br siblings are made by scripts/compress-assets.mjs
+// Assets are gzipped in place by scripts/compress-assets.mjs
 // after the build (wired in package.json), NOT by vite-plugin-compression2 —
 // the plugin's two parallel compression instances raced and shipped gzip
 // bytes under a .br name, which the Go server then sent as Content-Encoding: br.
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [svelte(), tailwindcss()],
+  plugins: [svelte(), tailwindcss(), woff2Only()],
   base: "/ui/",
   build: {
     outDir: "../internal/server/ui_dist",

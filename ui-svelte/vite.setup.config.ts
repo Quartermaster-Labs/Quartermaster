@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
 import { rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { woff2Only } from "./vite-plugin-woff2-only";
 
 // Second bundle, for the first-run wizard only (cmd/quartermaster-setup).
 //
@@ -31,7 +32,7 @@ function renameHtml(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [svelte(), tailwindcss(), renameHtml()],
+  plugins: [svelte(), tailwindcss(), woff2Only(), renameHtml()],
   // Served from the root of the wizard's own loopback server, not under /ui/.
   base: "/",
   // No public/ copy: the dashboard's icons, manifest and fonts are dead weight

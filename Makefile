@@ -2,6 +2,11 @@
 APP_NAME = quartermaster
 BUILD_DIR = build
 
+# Leaves the symbol table and DWARF out of shipped binaries (about 7 MB). Panic
+# traces keep their function names and line numbers: Go reads those from a
+# separate table. Only a debugger misses it; use a plain `go build` for that.
+STRIP = -s -w
+
 # Get the current Git hash
 GIT_HASH := $(shell git rev-parse --short HEAD)
 ifneq ($(shell git status --porcelain),)
@@ -47,18 +52,18 @@ ui: ui-svelte/node_modules
 # Build OSX binary
 mac: ui
 	@echo "Building Mac binary..."
-	GOOS=darwin GOARCH=arm64 go build -ldflags="-X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-darwin-arm64 ./cmd/quartermaster
+	GOOS=darwin GOARCH=arm64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-darwin-arm64 ./cmd/quartermaster
 
 # Build Linux binary
 linux: linux-arm64 linux-amd64
 
 linux-amd64: ui
 	@echo "Building Linux AMD64 binary..."
-	GOOS=linux GOARCH=amd64 go build -ldflags="-X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster
+	GOOS=linux GOARCH=amd64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster
 
 linux-arm64: ui
 	@echo "Building Linux ARM64 binary..."
-	GOOS=linux GOARCH=arm64 go build -ldflags="-X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster
+	GOOS=linux GOARCH=arm64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster
 
 # Windows VERSIONINFO resource. cmd/quartermaster/resource_windows_amd64.syso is
 # committed (Go links any .syso in the main package automatically, which is why it
@@ -152,12 +157,12 @@ ui-setup: ui-svelte/node_modules
 # (packaging/windows/build-release.ps1) is what embeds the real installer.
 setup-windows: ui-setup $(SETUP_SYSO)
 	@echo "Building Windows setup program..."
-	GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-setup.exe ./cmd/quartermaster-setup
+	GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui $(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-setup.exe ./cmd/quartermaster-setup
 
 # Build Windows binary
 windows: ui $(QM_SYSO)
 	@echo "Building Windows binary..."
-	GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-windows-amd64.exe ./cmd/quartermaster
+	GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui $(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-windows-amd64.exe ./cmd/quartermaster
 
 # Assemble a runnable Windows folder + zip (binary, configs, launcher, service files).
 # NOTE: llama-server.exe (llama.cpp) and GGUF models are NOT bundled — separate
@@ -313,7 +318,7 @@ $(BUILD_DIR):
 # local_<hash> and, by design, never offer themselves an update.
 DIST_DIR = $(BUILD_DIR)/dist
 DIST_VERSION = $(if $(VERSION),$(VERSION),local_$(GIT_HASH))
-DIST_LDFLAGS = -X main.commit=$(GIT_HASH) -X main.version=$(DIST_VERSION) -X main.date=$(BUILD_DATE)
+DIST_LDFLAGS = $(STRIP) -X main.commit=$(GIT_HASH) -X main.version=$(DIST_VERSION) -X main.date=$(BUILD_DATE)
 dist: ui
 	@echo "Building release binaries ($(DIST_VERSION))..."
 	@mkdir -p $(DIST_DIR)

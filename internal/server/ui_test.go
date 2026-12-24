@@ -1,42 +1,55 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"testing/fstest"
 )
 
-func TestServer_SelectEncoding(t *testing.T) {
-	cases := []struct {
-		accept   string
-		encoding string
-		ext      string
-	}{
-		{"", "", ""},
-		{"gzip", "gzip", ".gz"},
-		{"gzip, deflate, br", "br", ".br"},
-		{"deflate", "", ""},
-		{"br;q=1.0, gzip;q=0.8", "br", ".br"},
+func TestServer_AcceptsGzip(t *testing.T) {
+	cases := map[string]bool{
+		"":                      false,
+		"gzip":                  true,
+		"gzip, deflate, br":     true,
+		"br;q=1.0, GZIP; q=0.8": true,
+		"deflate":               false,
+		"br":                    false,
+		"gzip;q=0":              false,
+		"gzip; q=0.0, br":       false,
 	}
-	for _, c := range cases {
-		enc, ext := selectEncoding(c.accept)
-		if enc != c.encoding || ext != c.ext {
-			t.Errorf("selectEncoding(%q) = (%q, %q), want (%q, %q)", c.accept, enc, ext, c.encoding, c.ext)
+	for accept, want := range cases {
+		if got := acceptsGzip(accept); got != want {
+			t.Errorf("acceptsGzip(%q) = %v, want %v", accept, got, want)
 		}
 	}
 }
 
-func uiTestFS() http.FileSystem {
+func gzipped(t *testing.T, s string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write([]byte(s)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// uiTestFS mirrors what the build embeds: a file is present as itself or as its
+// .gz, never both.
+func uiTestFS(t *testing.T) http.FileSystem {
 	return http.FS(fstest.MapFS{
 		"index.html":  {Data: []byte("<html>app</html>")},
-		"app.js":      {Data: []byte("plain")},
-		"app.js.br":   {Data: []byte("brotli")},
-		"app.js.gz":   {Data: []byte("gzipped")},
+		"app.js.gz":   {Data: gzipped(t, "plain")},
+		"bad.js.gz":   {Data: []byte("not gzip")},
 		"favicon.ico": {Data: []byte("icon")},
 		"worker.mjs":  {Data: []byte("export{}")},
-		"w.mjs.br":    {Data: []byte("brotli-module")},
-		"w.mjs":       {Data: []byte("export{}")},
+		"w.mjs.gz":    {Data: gzipped(t, "export{}")},
 	})
 }
 
@@ -47,27 +60,56 @@ func serveUIRequest(t *testing.T, path, acceptEncoding string) *httptest.Respons
 		req.Header.Set("Accept-Encoding", acceptEncoding)
 	}
 	w := httptest.NewRecorder()
-	serveUI(uiTestFS(), w, req)
+	serveUI(uiTestFS(t), w, req)
 	return w
 }
 
-func TestServer_ServeUI_File(t *testing.T) {
-	w := serveUIRequest(t, "/ui/app.js", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if w.Body.String() != "plain" {
-		t.Errorf("body = %q, want plain", w.Body.String())
+// The only embedded copy is the .gz, so a client that cannot take gzip must get
+// it unpacked -- not the raw gzip bytes, and not a 404.
+func TestServer_ServeUI_UnpacksForClientsWithoutGzip(t *testing.T) {
+	for _, accept := range []string{"", "br", "gzip;q=0"} {
+		w := serveUIRequest(t, "/ui/app.js", accept)
+		if w.Code != http.StatusOK || w.Body.String() != "plain" {
+			t.Errorf("accept %q: status = %d body = %q, want 200 plain", accept, w.Code, w.Body.String())
+		}
+		if got := w.Header().Get("Content-Encoding"); got != "" {
+			t.Errorf("accept %q: Content-Encoding = %q, want none", accept, got)
+		}
+		if got := w.Header().Get("Vary"); got != "Accept-Encoding" {
+			t.Errorf("accept %q: Vary = %q, want Accept-Encoding", accept, got)
+		}
 	}
 }
 
-func TestServer_ServeUI_Brotli(t *testing.T) {
+func TestServer_ServeUI_Gzip(t *testing.T) {
 	w := serveUIRequest(t, "/ui/app.js", "gzip, br")
-	if got := w.Header().Get("Content-Encoding"); got != "br" {
-		t.Fatalf("Content-Encoding = %q, want br", got)
+	if got := w.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
 	}
-	if w.Body.String() != "brotli" {
-		t.Errorf("body = %q, want brotli", w.Body.String())
+	if got, err := gunzip(w.Body); err != nil || string(got) != "plain" {
+		t.Errorf("body unpacks to %q (%v), want plain", got, err)
+	}
+}
+
+// A file that never compressed has no .gz and is served as it is, whatever the
+// client accepts.
+func TestServer_ServeUI_PlainOnly(t *testing.T) {
+	w := serveUIRequest(t, "/ui/favicon.ico", "gzip")
+	if w.Code != http.StatusOK || w.Body.String() != "icon" {
+		t.Errorf("status = %d body = %q, want 200 icon", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("Content-Encoding = %q, want none", got)
+	}
+}
+
+func TestServer_ServeUI_CorruptGzip(t *testing.T) {
+	w := serveUIRequest(t, "/ui/bad.js", "")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", w.Code)
+	}
+	if got := w.Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("Content-Encoding = %q, want none", got)
 	}
 }
 
@@ -93,7 +135,8 @@ func TestServer_ServeUI_SPAFallback(t *testing.T) {
 func TestServer_ServeUI_ModuleContentType(t *testing.T) {
 	for _, c := range []struct{ path, accept string }{
 		{"/ui/worker.mjs", ""},
-		{"/ui/w.mjs", "br"},
+		{"/ui/w.mjs", "gzip"},
+		{"/ui/w.mjs", ""},
 	} {
 		w := serveUIRequest(t, c.path, c.accept)
 		if w.Code != http.StatusOK {
