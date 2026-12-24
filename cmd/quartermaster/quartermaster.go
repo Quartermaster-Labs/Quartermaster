@@ -365,7 +365,7 @@ func main() {
 	// owns the combined history served by /logs. They outlive config reloads,
 	// so a LogToStdout change requires a restart to take effect. logFile
 	// mirrors the console stream into the persistent log (nil when disabled).
-	muxLog, proxyLog, upstreamLog := server.NewLoggers(cfg.LogToStdout, logFile)
+	muxLog, proxyLog, upstreamLog := server.NewLoggers(cfg.LogToStdout, logFile.writer())
 
 	if len(cfg.Profiles) > 0 {
 		proxyLog.Warn("Profile functionality has been removed in favor of Groups. See the README for more information.")

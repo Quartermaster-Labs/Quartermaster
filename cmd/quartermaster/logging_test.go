@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
+	"github.com/quartermaster-labs/quartermaster/internal/server"
 )
 
 func TestFileLog_RotatesAtCap(t *testing.T) {
@@ -97,5 +100,15 @@ func TestFileLog_WriteAfterCloseFails(t *testing.T) {
 	}
 	if _, err := l.Write([]byte("late\n")); err == nil {
 		t.Fatal("write after close should fail")
+	}
+}
+
+// With file logging off (-log-file "") or the file unopenable, logFile is a nil
+// *fileLog, and the first line logged used to take the whole server down.
+func TestFileLog_NilIsNoWriter(t *testing.T) {
+	var l *fileLog
+	mux, _, _ := server.NewLoggers(config.LogToStdoutBoth, l.writer())
+	if _, err := mux.Write([]byte("no log file\n")); err != nil {
+		t.Fatal(err)
 	}
 }

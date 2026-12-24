@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -55,6 +56,16 @@ func (l *fileLog) open() error {
 	l.f = f
 	l.size = st.Size()
 	return nil
+}
+
+// writer returns l as an io.Writer, or a nil interface when there is no log
+// file. Passing a nil *fileLog as an io.Writer directly gives an interface that
+// is NOT nil, so the receiver's nil check passes and the first write panics.
+func (l *fileLog) writer() io.Writer {
+	if l == nil {
+		return nil
+	}
+	return l
 }
 
 func (l *fileLog) Write(p []byte) (int, error) {
