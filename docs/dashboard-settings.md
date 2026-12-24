@@ -45,7 +45,7 @@ Three groups, then a collapsed **Advanced** block. Everything except Advanced **
 
 **Quartermaster** at the top shows the running version, a **Check for updates** button, and **Update to <version>** when a newer release exists. A build run from source never checks, and where the install cannot replace its own files (a container, a read-only folder) you get a link to the release instead. See **Updating Quartermaster**.
 
-**Startup** (Windows only): **Start with system** launches Quartermaster minimised to the tray at sign-in. Installs share one startup entry; if another owns it the page offers **Take over**. See **The app window, tray and startup (Windows)**.
+**Startup** (Windows only): **Start with system** launches Quartermaster minimised to the tray at sign-in. Installs share one startup entry; if another owns it the page offers **Take over**. See **The app window, tray and startup**.
 
 **Network**: where Quartermaster listens.
 - **API & dashboard address** and **Playground address**: `host:port`. An empty host or `0.0.0.0` means every network interface, `127.0.0.1` means this machine only. A blank field uses the built-in default.
