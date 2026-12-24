@@ -246,7 +246,7 @@ Setup and every setting are in the [Strata guide](docs/strata.md).
 | **Observe what it is doing** | Activity, streaming logs, per-model performance and context use on one page, so a slow request is something you can look at rather than guess about. |
 | **Safe to put on your LAN** | API keys can be scoped to individual models. Bind the API to your tailnet and the dashboard and config endpoints answer to localhost only unless you widen them yourself. |
 | **Drivable from the outside** | Prometheus metrics, a log stream you can pipe, ops endpoints to load and unload on demand, and a config file that hot-reloads when you edit it. No plugin system to learn: the surface is HTTP and YAML. |
-| **Native app window** | On Windows the app is its own chrome-less window rather than a browser tab, with browser-style tabs for the playground, a tray icon, and an optional start-with-Windows toggle. |
+| **Native app window** | On Windows and Linux the app is its own chrome-less window rather than a browser tab, with browser-style tabs for the playground. Windows adds a tray icon and a start-with-Windows toggle. |
 | **Peers** | Declare other OpenAI-compatible servers under `peers:` and their models are merged into your catalog and proxied through the same endpoint, with per-peer API key, model list and filters. |
 | **Multi-GPU placement** | On a box with more than one eligible GPU, the generator pools them into one budget and splits a model across the cards (`-sm layer`, `--main-gpu`, `--tensor-split`). On by default, and `multiGpu: false` pins everything to one card. |
 | **Files from chat** | The assistant can write a file for you with its `create_file` tool: Markdown, HTML, PDF, CSV or JSON, saved in your data folder and offered as a download. |
@@ -272,11 +272,13 @@ It is a per-user install, so no admin rights, and no UAC prompt on Windows. The 
 - downloads the inference backends (`llama-server`, `sd-server`) for your chosen acceleration
   (vulkan, cuda or cpu), so you do not have to hunt them down,
 - asks for your models folder and generates a config from what is in it,
-- and on Windows optionally adds Start Menu, desktop and logon-autostart shortcuts.
+- optionally adds menu, desktop and login-start shortcuts on Windows and Linux,
+- and on Linux first offers to install WebKitGTK from your distribution if it is missing, which gives the
+  wizard and the app their own window. That one step asks for your password; skip it and both open in
+  your browser.
 
-On Windows the window it opens is the app itself, not a browser pointed at localhost. Off Windows
-there is no WebView to embed, so the same wizard opens in your default browser on a loopback port,
-which is also what you get over ssh with `-browser`. Every step is identical either way.
+On Windows and Linux the wizard is a native window. On macOS, and with `-browser` anywhere, the same
+wizard opens in your default browser on a loopback port. Every step is identical either way.
 
 The wizard *is* that server, so the terminal you started it from stays busy until you finish: that
 is the wizard waiting for you, not a hang. It prints the address it is serving on; open that

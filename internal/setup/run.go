@@ -79,6 +79,17 @@ func (w *Wizard) run(ctx context.Context, c Choices) error {
 		}
 	}
 
+	if c.NativeWindow && w.opts.InstallWindow != nil {
+		// Before the downloads: this waits for a password, and the user is still
+		// at the screen now. Never fatal, since the browser shows the same
+		// dashboard.
+		w.step(PhaseWindow, "Installing the app window")
+		w.set(func(s *Status) { s.Detail = "Enter your password when your system asks for it" })
+		if err := w.opts.InstallWindow(ctx); err != nil {
+			w.warn(fmt.Sprintf("Quartermaster will open in your browser: could not install %s (%v)", w.opts.WindowPackage, err))
+		}
+	}
+
 	w.step(PhaseConfiguring, "Writing configuration")
 	genPath := filepath.Join(c.Dir, "config", "quartermaster-generate.yaml")
 	created, err := ensureGenerate(genPath)

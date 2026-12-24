@@ -268,10 +268,22 @@ $binaries = @()
 foreach ($t in $targets) {
     $out = Join-Path $staging $t.name
     Write-Host "  building $($t.name)" -ForegroundColor DarkGray
-    $env:GOOS = $t.os
-    $env:GOARCH = $t.arch
-    go build -ldflags $t.ld -o $out .\cmd\quartermaster
-    if ($LASTEXITCODE -ne 0) { Die "go build failed for $($t.os)/$($t.arch)" }
+    # The Linux server carries its app window, built for the same architecture.
+    # Before GOOS is set: this runs a Go program on THIS machine.
+    if ($t.os -eq 'linux') {
+        go run .\packaging\windowpayload $t.arch
+        if ($LASTEXITCODE -ne 0) { Die "building the app window failed for $($t.arch)" }
+    }
+    try {
+        $env:GOOS = $t.os
+        $env:GOARCH = $t.arch
+        go build -ldflags $t.ld -o $out .\cmd\quartermaster
+        if ($LASTEXITCODE -ne 0) { Die "go build failed for $($t.os)/$($t.arch)" }
+    }
+    finally {
+        Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+        if ($t.os -eq 'linux') { go run .\packaging\windowpayload clean }
+    }
     $binaries += $out
 }
 Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
@@ -386,6 +398,15 @@ if (-not $SkipInstaller) {
             if (-not (Test-Path $srv)) { Die "no server binary at $srv to embed in $($t.name)" }
             Copy-Item $srv $payload -Force
             Write-Host "  building $($t.name)" -ForegroundColor DarkGray
+            # The Linux wizard shows itself in the same window program the server
+            # carries. GOOS is still set from the previous target, and this runs a
+            # Go program on THIS machine.
+            Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+            if ($t.os -eq 'linux') {
+                go run .\packaging\windowpayload $t.arch
+                if ($LASTEXITCODE -ne 0) { Die "building the window failed for $($t.arch)" }
+            }
+            else { go run .\packaging\windowpayload clean }
             $env:GOOS = $t.os
             $env:GOARCH = $t.arch
             go build -ldflags $ldBase -o $out .\cmd\quartermaster-setup
@@ -396,9 +417,10 @@ if (-not $SkipInstaller) {
     }
     finally {
         Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
-        # Restore the committed placeholder, so a release build never leaves a
+        # Restore the committed placeholders, so a release build never leaves a
         # multi-megabyte blob staged in git. Same guarantee as the Inno embed.
         New-Item -ItemType File -Path $payload -Force | Out-Null
+        go run .\packaging\windowpayload clean
     }
 }
 

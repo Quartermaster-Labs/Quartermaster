@@ -54,16 +54,23 @@ mac: ui
 	@echo "Building Mac binary..."
 	GOOS=darwin GOARCH=arm64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-darwin-arm64 ./cmd/quartermaster
 
+# Runs a Linux server build with the app window for that architecture embedded,
+# and puts the empty placeholder back whether or not the build worked.
+#   $(call with_window,<arch>,<build command>)
+define with_window
+go run ./packaging/windowpayload $(1) && { $(2); s=$$?; go run ./packaging/windowpayload clean; exit $$s; }
+endef
+
 # Build Linux binary
 linux: linux-arm64 linux-amd64
 
 linux-amd64: ui
 	@echo "Building Linux AMD64 binary..."
-	GOOS=linux GOARCH=amd64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster
+	$(call with_window,amd64,GOOS=linux GOARCH=amd64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster)
 
 linux-arm64: ui
 	@echo "Building Linux ARM64 binary..."
-	GOOS=linux GOARCH=arm64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster
+	$(call with_window,arm64,GOOS=linux GOARCH=arm64 go build -ldflags="$(STRIP) -X main.commit=${GIT_HASH} -X main.version=local_${GIT_HASH} -X main.date=${BUILD_DATE}" -o $(BUILD_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster)
 
 # Windows VERSIONINFO resource. cmd/quartermaster/resource_windows_amd64.syso is
 # committed (Go links any .syso in the main package automatically, which is why it
@@ -327,8 +334,8 @@ dist: ui
 	# -H=windowsgui: no console window on launch, including the relaunch that
 	# follows a self-update.
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui $(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-windows-amd64.exe ./cmd/quartermaster
-	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -ldflags="$(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster
-	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -ldflags="$(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster
+	$(call with_window,amd64,CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="$(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-linux-amd64 ./cmd/quartermaster)
+	$(call with_window,arm64,CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-linux-arm64 ./cmd/quartermaster)
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="$(DIST_LDFLAGS)" -o $(DIST_DIR)/$(APP_NAME)-darwin-arm64 ./cmd/quartermaster
 	# sha256sum's own format, which is what the updater's SHA256SUMS fallback
 	# parses. Generated from inside the dir so the entries are bare names.

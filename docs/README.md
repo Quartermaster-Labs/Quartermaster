@@ -13,7 +13,7 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 - [What is Quartermaster](overview.md)
 - [Installing Quartermaster](installing.md)
 - [Updating Quartermaster](updating.md)
-- [The app window, tray and startup (Windows)](app-window.md)
+- [The app window, tray and startup](app-window.md)
 - [Dashboard settings (System, Memory, Appearance)](dashboard-settings.md)
 - [Command-line flags & environment variables](cli-and-env.md)
 

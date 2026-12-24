@@ -37,13 +37,15 @@ const statusPoll = 250 * time.Millisecond
 // have been offered, including the platform fallbacks (no CUDA build exists for
 // Linux, so an NVIDIA box there is recommended Vulkan, not a download that
 // cannot happen).
-func headlessChoices(dir, modelsRoot, variant, components string) setup.Choices {
+func headlessChoices(dir, modelsRoot, variant, components string, nativeWindow bool) setup.Choices {
 	probe := setup.NewProbe(dir)
 
 	c := setup.Choices{
 		Dir:        dir,
 		ModelsRoot: modelsRoot,
 		Variant:    variant,
+		// Off unless asked for: a headless box has no screen to put it on.
+		NativeWindow: nativeWindow,
 	}
 	if c.Variant == "" {
 		c.Variant = probe.Variant

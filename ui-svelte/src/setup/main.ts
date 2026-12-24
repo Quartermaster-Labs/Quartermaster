@@ -7,9 +7,14 @@
 import "../index.css";
 import SetupApp from "./SetupApp.svelte";
 import { mount } from "svelte";
+import { signalAppReady } from "../lib/native";
 
 const app = mount(SetupApp, {
   target: document.getElementById("app")!,
 });
+
+// Without this the Linux window takes the page for a failed load and reloads it,
+// which would throw away the answers given so far.
+signalAppReady();
 
 export default app;

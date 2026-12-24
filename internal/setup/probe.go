@@ -78,6 +78,10 @@ type Probe struct {
 	Variants   []VariantOption   `json:"variants"`
 	Components []ComponentOption `json:"components"`
 	HomeDir    string            `json:"homeDir"`
+
+	// WindowPackage names the package the app window still needs, or is empty
+	// when there is nothing to offer. See Options.InstallWindow.
+	WindowPackage string `json:"windowPackage"`
 }
 
 // probeComponents are the backends the wizard offers, in display order.

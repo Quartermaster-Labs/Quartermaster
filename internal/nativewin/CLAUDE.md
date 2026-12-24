@@ -7,6 +7,8 @@ into, and exposes the OS dialogs a web page cannot reach. Two programs show a wi
 wizard (`cmd/quartermaster-setup`) and the server's app window — and both go through here, so they
 cannot drift into looking like different applications.
 
+Linux has its own: [`cmd/quartermaster-window`](../../cmd/quartermaster-window/CLAUDE.md).
+
 **Everything real is `//go:build windows`.** `doc.go` carries no build tag on purpose: without one
 file that always compiles, `go build ./...` on Linux fails the package outright with "build
 constraints exclude all Go files", breaking the Docker build for a package it never imports.

@@ -23,6 +23,7 @@ own licenses; `go mod download` fetches the full set with license files intact.
 | github.com/charmbracelet/bubbles | v1.0.0 | MIT |
 | github.com/charmbracelet/bubbletea | v1.3.10 | MIT |
 | github.com/charmbracelet/lipgloss | v1.1.0 | MIT |
+| github.com/ebitengine/purego | v0.10.0 | Apache-2.0 |
 | github.com/fxamacker/cbor/v2 | v2.9.1 | MIT |
 | github.com/getlantern/systray | v1.2.2 | Apache-2.0 |
 | github.com/gin-gonic/gin | v1.10.0 | MIT |

@@ -29,6 +29,9 @@
   let startMenu = $state(true);
   let desktopIcon = $state(false);
   let autostart = $state(false);
+  // Linux only, and only when the engine is missing and the setup program could
+  // not ask for it before opening this page (probe.windowPackage).
+  let nativeWindow = $state(true);
 
   let scan = $state<ScanResult | null>(null);
   let scanning = $state(false);
@@ -96,6 +99,7 @@
         startMenu,
         desktopIcon,
         autostart,
+        nativeWindow: nativeWindow && !!probe?.windowPackage,
       });
       poll();
     } catch (e) {
@@ -170,12 +174,13 @@
     })),
   );
 
-  // The dialog always hands back a backslash path. The two boxes are seeded in
-  // different styles (the install dir from Windows, the models root normalised
-  // to forward slashes), and Go accepts either, so each keeps the style it is
-  // already showing rather than flipping under the user mid-edit.
+  // On Windows the dialog takes and hands back backslash paths. The two boxes are
+  // seeded in different styles (the install dir from Windows, the models root
+  // normalised to forward slashes), and Go accepts either, so each keeps the style
+  // it is already showing rather than flipping under the user mid-edit.
   async function browse(title: string, current: string): Promise<string> {
-    return native.pickFolder(title, current.trim().replace(/\//g, "\\"));
+    const start = current.trim();
+    return native.pickFolder(title, isWindows ? start.replace(/\//g, "\\") : start);
   }
 
   async function browseDir() {
@@ -185,7 +190,7 @@
 
   async function browseModels() {
     const p = await browse("Where are your models?", modelsRoot);
-    if (p) modelsRoot = p.replace(/\\/g, "/");
+    if (p) modelsRoot = isWindows ? p.replace(/\\/g, "/") : p;
   }
 </script>
 
@@ -317,6 +322,20 @@
               Start Quartermaster when I log in
             </label>
           </div>
+        {/if}
+
+        {#if probe.windowPackage}
+          <label class="mt-5 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-0.5" bind:checked={nativeWindow} />
+            <span>
+              Open Quartermaster in its own window
+              <span class="mt-0.5 block text-xs text-txtsecondary">
+                Installs <span class="font-mono">{probe.windowPackage}</span> from your
+                system's packages and asks for your password. Without it, Quartermaster
+                opens in your browser.
+              </span>
+            </span>
+          </label>
         {/if}
       {:else if step === 1}
         <h2 class="text-base font-semibold">Where are your models?</h2>
