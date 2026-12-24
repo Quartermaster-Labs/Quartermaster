@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
-import { woff2Only } from "./vite-plugin-woff2-only";
+import { woff2Only } from "./vite-plugin-woff2-only.ts";
 
 // Assets are gzipped in place by scripts/compress-assets.mjs
 // after the build (wired in package.json), NOT by vite-plugin-compression2 —

@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "node:path";
 import { rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { woff2Only } from "./vite-plugin-woff2-only";
+import { woff2Only } from "./vite-plugin-woff2-only.ts";
 
 // Second bundle, for the first-run wizard only (cmd/quartermaster-setup).
 //
