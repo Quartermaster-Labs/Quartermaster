@@ -1,10 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"embed"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -61,60 +65,94 @@ func setUIContentType(w http.ResponseWriter, name string) {
 	}
 }
 
-// selectEncoding chooses the best pre-compressed encoding the client accepts.
-// It returns the encoding ("br" or "gzip") and the matching file extension.
-func selectEncoding(acceptEncoding string) (encoding, ext string) {
-	if acceptEncoding == "" {
-		return "", ""
-	}
+// acceptsGzip reports whether an Accept-Encoding header allows a gzip response.
+// An explicit q=0 is a refusal, not a mention.
+func acceptsGzip(acceptEncoding string) bool {
 	for _, part := range strings.Split(acceptEncoding, ",") {
-		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "br" {
-			return "br", ".br"
+		coding, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			continue
 		}
-	}
-	for _, part := range strings.Split(acceptEncoding, ",") {
-		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "gzip" {
-			return "gzip", ".gz"
+		q, ok := strings.CutPrefix(strings.ReplaceAll(strings.ToLower(params), " ", ""), "q=")
+		if !ok {
+			return true
 		}
+		v, err := strconv.ParseFloat(q, 64)
+		return err != nil || v > 0
 	}
-	return "", ""
+	return false
 }
 
-// serveCompressedFile serves name from fsys, preferring a pre-compressed
-// sibling (name+".br" / name+".gz") when the client accepts it. It returns an
-// error without writing a response when name cannot be served, so callers can
-// fall back (e.g. SPA routing).
+// serveCompressedFile serves name from fsys. It returns an error without
+// writing a response when name cannot be served, so callers can fall back
+// (e.g. SPA routing).
+//
+// Each asset is embedded ONCE: as name+".gz" when it compresses, as name when it
+// does not (ui-svelte/scripts/compress-assets.mjs decides). Embedding the plain,
+// gzip and brotli forms side by side made the UI over 40% of the binary. gzip is
+// the form to keep because browsers offer brotli only to a secure context, so a
+// phone on plain http over the LAN never asks for it, and because the standard
+// library can unpack it for the rare client that accepts no encoding at all.
 func serveCompressedFile(fsys http.FileSystem, w http.ResponseWriter, r *http.Request, name string) error {
-	if encoding, ext := selectEncoding(r.Header.Get("Accept-Encoding")); encoding != "" {
-		if cf, err := fsys.Open(name + ext); err == nil {
-			defer cf.Close()
-			if stat, err := cf.Stat(); err == nil && !stat.IsDir() {
-				w.Header().Set("Content-Encoding", encoding)
-				w.Header().Add("Vary", "Accept-Encoding")
-				setUIContentType(w, name)
-				http.ServeContent(w, r, name, stat.ModTime(), cf)
-				return nil
+	if gz, stat, err := openUIFile(fsys, name+".gz"); err == nil {
+		defer gz.Close()
+
+		var body io.ReadSeeker = gz
+		gzipOK := acceptsGzip(r.Header.Get("Accept-Encoding"))
+		if !gzipOK {
+			plain, err := gunzip(gz)
+			if err != nil {
+				return err
 			}
+			body = bytes.NewReader(plain)
 		}
+
+		// Vary on both forms: a cache holding either one must not hand it to a
+		// client that needs the other.
+		w.Header().Add("Vary", "Accept-Encoding")
+		if gzipOK {
+			w.Header().Set("Content-Encoding", "gzip")
+		}
+		setUIContentType(w, name)
+		http.ServeContent(w, r, name, stat.ModTime(), body)
+		return nil
 	}
 
-	file, err := fsys.Open(name)
+	file, stat, err := openUIFile(fsys, name)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 
-	stat, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if stat.IsDir() {
-		return fs.ErrNotExist
-	}
-
 	setUIContentType(w, name)
 	http.ServeContent(w, r, name, stat.ModTime(), file)
 	return nil
+}
+
+// openUIFile opens a regular file from fsys; a directory reads as not found.
+func openUIFile(fsys http.FileSystem, name string) (http.File, fs.FileInfo, error) {
+	f, err := fsys.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	stat, err := f.Stat()
+	if err == nil && stat.IsDir() {
+		err = fs.ErrNotExist
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, stat, nil
+}
+
+func gunzip(r io.Reader) ([]byte, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	return io.ReadAll(zr)
 }
 
 // handleUI serves the embedded SPA under /ui/.

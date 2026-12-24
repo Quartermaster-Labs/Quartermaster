@@ -249,7 +249,9 @@ New-Item -ItemType Directory -Force $staging | Out-Null
 # CGO off everywhere: it is what makes cross-compiling all four targets from one
 # Windows box work at all.
 $env:CGO_ENABLED = '0'
-$ldBase = "-X main.commit=$commit -X main.version=$Tag -X main.date=$date"
+# -s -w leaves out the symbol table and DWARF (about 7 MB); panic traces keep
+# their function names and line numbers. Same flags as STRIP in the Makefile.
+$ldBase = "-s -w -X main.commit=$commit -X main.version=$Tag -X main.date=$date"
 
 # Keep this table in sync with internal/update.assetName(). A name that drifts
 # means that platform silently stops seeing updates.
