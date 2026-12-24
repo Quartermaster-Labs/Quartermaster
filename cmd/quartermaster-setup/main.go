@@ -30,6 +30,7 @@ import (
 
 	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/setup"
+	"github.com/quartermaster-labs/quartermaster/internal/webkitgtk"
 )
 
 // finishGrace lets the POST /api/setup/finish response reach the page before
@@ -52,6 +53,7 @@ func main() {
 		modelsDir  = flag.String("models-dir", "", "where the models live; empty means choose later in the dashboard")
 		variant    = flag.String("variant", "", "compute backend variant (vulkan, cuda, rocm, metal, cpu); default: the one recommended for this machine")
 		components = flag.String("components", "", "comma-separated backends to install, or \"none\"; default: the recommended set")
+		nativeWin  = flag.Bool("native-window", false, "with -headless on Linux: also install WebKitGTK, which the app window needs (asks for your password unless run as root)")
 		noLaunch   = flag.Bool("no-launch", false, "do not start Quartermaster when the install finishes")
 
 		// Process-level settings written into the install's generate file. A
@@ -96,16 +98,26 @@ func main() {
 		logf = func(s string) { lg.Println(s) }
 	}
 
-	wiz := setup.New(setup.Options{
+	opts := setup.Options{
 		DefaultDir: *dir,
 		Place:      place,
 		Launch:     launch,
 		App:        app,
 		Log:        logf,
-	})
+	}
+	// Offered only where the window could then open: a server reached over ssh has
+	// no use for it, unless it was asked for by name.
+	if runtime.GOOS == "linux" && !webkitgtk.Installed() && (webkitgtk.HasDisplay() || *nativeWin) {
+		if p, ok := webkitgtk.FindPlan(); ok {
+			opts.InstallWindow, opts.WindowPackage = p.Install, p.Package
+		} else if *nativeWin {
+			fmt.Fprintln(os.Stderr, "setup: do not know how to install WebKitGTK on this system; install it yourself to get the app window")
+		}
+	}
+	wiz := setup.New(opts)
 
 	if *headless {
-		os.Exit(runHeadless(wiz, headlessChoices(*dir, *modelsDir, *variant, *components), !*noLaunch))
+		os.Exit(runHeadless(wiz, headlessChoices(*dir, *modelsDir, *variant, *components, *nativeWin), !*noLaunch))
 	}
 
 	url, stop, err := wiz.Listen()

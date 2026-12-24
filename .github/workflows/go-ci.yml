@@ -64,6 +64,10 @@ jobs:
             echo "== $target"
             GOOS="${target%/*}" GOARCH="${target#*/}"               go build -o /dev/null ./cmd/quartermaster ./cmd/quartermaster-setup
           done
+          # The Linux app window, built and embedded the way a release does it.
+          for arch in arm64 amd64; do go run ./packaging/windowpayload "$arch"; done
+          go test ./cmd/quartermaster
+          go run ./packaging/windowpayload clean
 
       # cache simple-responder to save the build time
       - name: Restore Simple Responder

@@ -47,7 +47,9 @@ func (w *Wizard) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/setup/probe", w.guard(func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, http.StatusOK, NewProbe(w.opts.DefaultDir))
+		p := NewProbe(w.opts.DefaultDir)
+		p.WindowPackage = w.opts.WindowPackage
+		writeJSON(rw, http.StatusOK, p)
 	}))
 
 	mux.HandleFunc("POST /api/setup/scan", w.guard(func(rw http.ResponseWriter, r *http.Request) {

@@ -26,6 +26,7 @@ Logic under `internal/`. Each subsystem has its own `CLAUDE.md` — read that fo
 | Config generation | [`internal/autogen/CLAUDE.md`](internal/autogen/CLAUDE.md) | Discover GGUFs, estimate VRAM, emit startup config |
 | HTTP server / routes / UI | [`internal/server/CLAUDE.md`](internal/server/CLAUDE.md) | OpenAI routes, `/v1/models`, multi-listener catalogs, live metrics, config API, embedded UI |
 | Native window | [`internal/nativewin/CLAUDE.md`](internal/nativewin/CLAUDE.md) | The chrome-less WebView2 app frame + OS dialogs, shared by the wizard and the app window |
+| Linux app window | [`cmd/quartermaster-window/CLAUDE.md`](cmd/quartermaster-window/CLAUDE.md) | GTK/WebKitGTK window process, embedded in the Linux server; its engine is installed by `internal/webkitgtk` |
 | Backend installer | [`internal/backends/CLAUDE.md`](internal/backends/CLAUDE.md) | Download/update/roll back backend binaries from upstream releases |
 | Model hub browser | [`internal/hub/CLAUDE.md`](internal/hub/CLAUDE.md) | Search Hugging Face, pick a quant, resumable download into the models folder |
 | Config model / macros | [`internal/config/CLAUDE.md`](internal/config/CLAUDE.md) | YAML load, macro expand, `${PORT}` alloc, listeners, filters, swap matrix DSL |

@@ -268,10 +268,22 @@ $binaries = @()
 foreach ($t in $targets) {
     $out = Join-Path $staging $t.name
     Write-Host "  building $($t.name)" -ForegroundColor DarkGray
-    $env:GOOS = $t.os
-    $env:GOARCH = $t.arch
-    go build -ldflags $t.ld -o $out .\cmd\quartermaster
-    if ($LASTEXITCODE -ne 0) { Die "go build failed for $($t.os)/$($t.arch)" }
+    # The Linux server carries its app window, built for the same architecture.
+    # Before GOOS is set: this runs a Go program on THIS machine.
+    if ($t.os -eq 'linux') {
+        go run .\packaging\windowpayload $t.arch
+        if ($LASTEXITCODE -ne 0) { Die "building the app window failed for $($t.arch)" }
+    }
+    try {
+        $env:GOOS = $t.os
+        $env:GOARCH = $t.arch
+        go build -ldflags $t.ld -o $out .\cmd\quartermaster
+        if ($LASTEXITCODE -ne 0) { Die "go build failed for $($t.os)/$($t.arch)" }
+    }
+    finally {
+        Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+        if ($t.os -eq 'linux') { go run .\packaging\windowpayload clean }
+    }
     $binaries += $out
 }
 Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue

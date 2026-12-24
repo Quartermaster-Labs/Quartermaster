@@ -26,6 +26,7 @@
 package setup
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"sync"
@@ -40,6 +41,7 @@ type Phase string
 const (
 	PhaseIdle        Phase = "idle"
 	PhasePlacing     Phase = "placing"     // running the installer / copying files
+	PhaseWindow      Phase = "window"      // installing the app window's browser engine
 	PhaseConfiguring Phase = "configuring" // writing modelsRoot into the generate file
 	PhaseBackends    Phase = "backends"    // downloading llama-server et al
 	PhaseDone        Phase = "done"
@@ -60,6 +62,10 @@ type Choices struct {
 	StartMenu   bool `json:"startMenu"`
 	DesktopIcon bool `json:"desktopIcon"`
 	Autostart   bool `json:"autostart"`
+
+	// NativeWindow installs the browser engine the Linux app window needs. Only
+	// ever true where the probe offered it.
+	NativeWindow bool `json:"nativeWindow"`
 }
 
 // Status is the whole of what the UI polls for. One struct, one endpoint: the
@@ -90,6 +96,13 @@ type Options struct {
 	// mean a second pass over the Start Menu and the registry after the install
 	// had already finished.
 	Place func(c Choices, log func(string)) error
+
+	// InstallWindow installs the browser engine behind the app window, asking the
+	// user for their password. nil when there is nothing to install: not Linux,
+	// already there, or no way to do it on this distribution. WindowPackage is
+	// the distribution's name for it, shown beside the choice.
+	InstallWindow func(ctx context.Context) error
+	WindowPackage string
 
 	// Launch starts the finished install. Called after the user clicks through
 	// the last step, immediately before the wizard exits.

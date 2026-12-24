@@ -29,6 +29,8 @@
   let startMenu = $state(true);
   let desktopIcon = $state(false);
   let autostart = $state(false);
+  // Linux only, and only when the engine is missing (probe.windowPackage).
+  let nativeWindow = $state(true);
 
   let scan = $state<ScanResult | null>(null);
   let scanning = $state(false);
@@ -96,6 +98,7 @@
         startMenu,
         desktopIcon,
         autostart,
+        nativeWindow: nativeWindow && !!probe?.windowPackage,
       });
       poll();
     } catch (e) {
@@ -317,6 +320,20 @@
               Start Quartermaster when I log in
             </label>
           </div>
+        {/if}
+
+        {#if probe.windowPackage}
+          <label class="mt-5 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-0.5" bind:checked={nativeWindow} />
+            <span>
+              Open Quartermaster in its own window
+              <span class="mt-0.5 block text-xs text-txtsecondary">
+                Installs <span class="font-mono">{probe.windowPackage}</span> from your
+                system's packages and asks for your password. Without it, Quartermaster
+                opens in your browser.
+              </span>
+            </span>
+          </label>
         {/if}
       {:else if step === 1}
         <h2 class="text-base font-semibold">Where are your models?</h2>

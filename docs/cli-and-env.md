@@ -26,7 +26,7 @@ Most people never type a flag: a packaged install fills in everything itself, an
 
 ## Flags: windows and background
 
-- `-app`: open the dashboard in a native desktop window instead of a browser tab (implies `-tray`). Windows only; elsewhere it falls back to the browser. A packaged Windows install does this by default.
+- `-app`: open the dashboard in a native desktop window instead of a browser tab (implies `-tray`). Windows and Linux; on macOS it falls back to the browser. A packaged install does this by default.
 - `-tray`: start minimised to the system tray, with no window until you click the tray icon or launch a second copy. Windows only; no effect elsewhere.
 - `-quit`: ask the Quartermaster already running on this port to shut down, wait for it, and exit. The installer uses it before replacing files.
 

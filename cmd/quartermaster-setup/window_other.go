@@ -11,12 +11,9 @@ import (
 // runWindow has no native implementation off Windows, and that is a decision
 // rather than a gap.
 //
-// A native webview on Linux is webkit2gtk and on macOS is WebKit, both of which
-// need cgo and platform dev headers -- which would drag the setup binary out of
-// the CGO_ENABLED=0 cross-compile matrix that lets every other artifact be
-// built from one machine. The browser fallback in main() shows the identical
-// wizard, and a Linux install is usually a headless box being configured over
-// ssh anyway, where a native window would be useless even if it existed.
+// On Linux the engine a window needs (WebKitGTK) is one of the things this
+// program installs, so it cannot rely on it. The browser fallback in main()
+// shows the identical wizard.
 func runWindow(string, <-chan struct{}) error {
 	return errors.New("no native window on this platform")
 }

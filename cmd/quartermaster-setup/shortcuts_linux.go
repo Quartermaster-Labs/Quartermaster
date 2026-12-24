@@ -80,8 +80,8 @@ func applyShortcuts(c setup.Choices, log func(string)) {
 
 	// The menu and desktop entries open the dashboard; the autostart one must
 	// not. -tray off Windows means "run, show nothing" (cmd/quartermaster/
-	// tray_other.go), whereas the packaged default is -app, which falls back to
-	// xdg-open here. Logging in should not throw a browser tab in your face.
+	// tray_other.go), whereas the packaged default is -app, which opens the
+	// window or the browser. Logging in should not throw either in your face.
 	open := entry(exe, c.Dir, icon, "")
 	quiet := entry(exe, c.Dir, icon, "-tray")
 
@@ -115,9 +115,9 @@ func applyShortcuts(c setup.Choices, log func(string)) {
 // and a menu launch inherits the desktop's working directory rather than the
 // install's.
 //
-// StartupNotify is false deliberately. There is no window to map on Linux, so a
-// desktop that shows a launch spinner would spin until it timed out on every
-// start.
+// StartupNotify is false deliberately. The window comes from a child process,
+// and there is none at all when the browser is used instead, so a desktop that
+// shows a launch spinner could spin until it timed out.
 func entry(exe, dir, icon, args string) string {
 	cmd := quoteExec(exe)
 	if args != "" {

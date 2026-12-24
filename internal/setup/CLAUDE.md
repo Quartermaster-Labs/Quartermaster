@@ -150,12 +150,17 @@ install's own settings.
   `Autostart` map to Inno `/TASKS=` on Windows and to XDG desktop entries on Linux
   (`shortcuts_linux.go`), so `SetupApp.svelte` shows the block for both and relabels "Start Menu" as
   "application menu" on Linux. Three things there are load-bearing: the autostart entry passes
-  `-tray`, because the packaged default is `-app` and `-app` off Windows means `xdg-open` (a browser
-  tab at every login); `Path=` is set, because the server resolves config, models and backends
+  `-tray`, because the packaged default is `-app`, which opens the window or a browser tab (at every
+  login); `Path=` is set, because the server resolves config, models and backends
   against its own directory and a menu launch inherits the desktop's cwd; and `Exec=` is quoted per
   the desktop-entry spec, not the shell's, so an install path with a space still launches. Failures
   are logged, never fatal: the server is already on disk, and a read-only `~/.local` is not a reason
   to fail an install.
+- **The app window's engine is installed here, on Linux only** (`Options.InstallWindow`,
+  `internal/webkitgtk`). The probe offers it when WebKitGTK is missing, there is a desktop session and
+  the distribution is a known one. It runs before the backend downloads because it waits for a
+  password, and it can only ever produce a warning: without it the app opens in the browser. Headless
+  installs need `-native-window`.
 - **A Linux binary cannot carry its own icon.** There is no ELF equivalent of the Windows `.syso`
   resource, so a file manager draws the generic executable icon for the installed server and for the
   downloaded wizard. `setFileIcon` sets GVFS `metadata::custom-icon` on both, which Nautilus and the

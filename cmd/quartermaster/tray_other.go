@@ -13,9 +13,8 @@ func runTray(openURL string, onOpenApp func(), onExit func(), exitChan <-chan st
 	<-exitChan
 }
 
-// openInBrowser hands the dashboard URL to the desktop's URL handler. This is
-// the whole fallback off Windows: there is no native window, so the browser is
-// not a second-best way in, it is the only one.
+// openInBrowser hands the dashboard URL to the desktop's URL handler, for when
+// there is no native window.
 func openInBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

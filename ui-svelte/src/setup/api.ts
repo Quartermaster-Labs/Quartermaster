@@ -29,6 +29,8 @@ export type Probe = {
   variants: VariantOption[] | null;
   components: ComponentOption[] | null;
   homeDir: string;
+  /** Package the app window still needs, "" when there is nothing to offer. */
+  windowPackage: string;
 };
 
 export type ScanResult = {
@@ -42,6 +44,7 @@ export type ScanResult = {
 export type Phase =
   | "idle"
   | "placing"
+  | "window"
   | "configuring"
   | "backends"
   | "done"
@@ -66,6 +69,7 @@ export type Choices = {
   startMenu: boolean;
   desktopIcon: boolean;
   autostart: boolean;
+  nativeWindow: boolean;
 };
 
 /**
