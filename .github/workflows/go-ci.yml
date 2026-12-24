@@ -66,7 +66,7 @@ jobs:
           done
           # The Linux app window, built and embedded the way a release does it.
           for arch in arm64 amd64; do go run ./packaging/windowpayload "$arch"; done
-          go test ./cmd/quartermaster
+          go test ./cmd/quartermaster ./cmd/quartermaster-setup ./internal/appwindow
           go run ./packaging/windowpayload clean
 
       # cache simple-responder to save the build time

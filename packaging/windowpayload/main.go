@@ -1,11 +1,11 @@
-// Command windowpayload puts the Linux app window into the tree for the server
-// build that follows to embed.
+// Command windowpayload puts the Linux app window into the tree for the server or
+// setup build that follows to embed.
 //
 //	go run ./packaging/windowpayload amd64   # build cmd/quartermaster-window for it
 //	go run ./packaging/windowpayload clean   # put the empty placeholder back
 //
 // The committed payload is an empty file, so a plain `go build` always works and
-// gives a server that opens the browser instead. Always run clean afterwards, or
+// gives programs that open the browser instead. Always run clean afterwards, or
 // the next build for another platform embeds the wrong program.
 package main
 
@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 )
 
-const payload = "cmd/quartermaster/window/linux.gz"
+const payload = "internal/appwindow/linux.gz"
 
 func main() {
 	if len(os.Args) != 2 {

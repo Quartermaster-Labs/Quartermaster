@@ -1,16 +1,20 @@
 // Command quartermaster-window is the Linux app window: a chrome-less GTK window
-// around the dashboard, the counterpart of internal/nativewin on Windows.
+// around the dashboard or the setup wizard, the counterpart of internal/nativewin
+// on Windows. With -ask it is a small dialog instead (ask_linux.go).
 //
-// It is a separate process, embedded in the server binary and started by it
-// (cmd/quartermaster/appwindow_linux.go). It holds no state the server needs, so
-// closing it, or WebKit crashing, never touches a loaded model.
+// It is a separate process, embedded in the server and the setup program and
+// started by them (internal/appwindow). It holds no state they need, so closing
+// it, or WebKit crashing, never touches a loaded model.
 //
-// It talks to the server over its own stdin and stdout, one word per line:
+// It talks to its parent over its own stdin and stdout, one message per line:
 //
-//	server -> window   show            raise the window
-//	                   (end of input)  the server is gone, exit
-//	window -> server   ready           the window exists
+//	parent -> window   show            raise the window
+//	                   fail <reason>   -ask only: the install failed, ask again
+//	                   (end of input)  the parent is gone, exit
+//	window -> parent   ready           the window exists
 //	                   fail <reason>   it does not, and will not
+//	                   install         -ask only: the user's answer
+//	                   browser         -ask only: the user's answer
 package main
 
 import (
@@ -53,15 +57,31 @@ func init() {
 func main() {
 	appURL := flag.String("url", "", "dashboard URL to show")
 	dir := flag.String("dir", "", "directory for browser storage and window state")
+	title := flag.String("title", "Quartermaster", "window title")
+	size := flag.String("size", "", "WxH to open at and never go below; default: the size it had last time")
+	askFor := flag.String("ask", "", "instead of a page, show the dialog that offers to install this WebKitGTK package")
 	flag.Parse()
 
-	w := &window{dir: *dir}
-	var err error
-	if w.app, err = url.Parse(*appURL); err != nil || w.app.Host == "" || *dir == "" {
-		fail("bad arguments")
+	w := &window{dir: *dir, title: *title, minWidth: minWidth, minHeight: minHeight}
+	if *askFor == "" {
+		var err error
+		if w.app, err = url.Parse(*appURL); err != nil || w.app.Host == "" || *dir == "" {
+			fail("bad arguments")
+		}
+		if *size != "" {
+			if _, err := fmt.Sscanf(*size, "%dx%d", &w.minWidth, &w.minHeight); err != nil {
+				fail("bad -size")
+			}
+			w.fixedSize = true
+		}
 	}
-	if err := loadLibraries(); err != nil {
+	if err := loadGTK(); err != nil {
 		fail(err.Error())
+	}
+	if *askFor == "" {
+		if err := loadWebKit(); err != nil {
+			fail(err.Error())
+		}
 	}
 	// Before gtk_init: this is what a Wayland desktop matches against
 	// quartermaster.desktop to find the taskbar icon.
@@ -71,8 +91,12 @@ func main() {
 	}
 	gdkProgramClass("quartermaster")
 
-	w.open()
-	go w.readCommands()
+	if *askFor != "" {
+		go openAsk(*askFor).readCommands()
+	} else {
+		w.open()
+		go w.readCommands()
+	}
 	fmt.Println("ready")
 	gtkMain()
 }
@@ -85,6 +109,11 @@ func fail(reason string) {
 type window struct {
 	app       *url.URL
 	dir       string
+	title     string
+	fixedSize bool // -size: opens the same way every time, remembers nothing
+
+	minWidth, minHeight int32
+
 	win, view ptr
 	ctx       ptr
 	state     state
@@ -105,6 +134,10 @@ func (w *window) stateFile() string { return filepath.Join(w.dir, "window.json")
 
 func (w *window) loadState() {
 	w.state = state{Width: defaultWidth, Height: defaultHeight, Color: [3]float64{38, 37, 34}}
+	if w.fixedSize {
+		w.state.Width, w.state.Height = w.minWidth, w.minHeight
+		return
+	}
 	b, err := os.ReadFile(w.stateFile())
 	if err != nil {
 		return
@@ -116,6 +149,9 @@ func (w *window) loadState() {
 }
 
 func (w *window) saveState() {
+	if w.fixedSize {
+		return
+	}
 	w.state.Maximized = gtkWindowMaximized(w.win)
 	// The size of a maximized window is the screen's; keep the last normal one.
 	if !w.state.Maximized {
@@ -161,7 +197,7 @@ func (w *window) open() {
 	connect(w.view, "web-process-terminated", func(_, reason, _ ptr) ptr { w.onCrash(int32(reason)); return 0 })
 
 	w.win = gtkWindowNew(0)
-	gtkWindowTitle(w.win, "Quartermaster")
+	gtkWindowTitle(w.win, w.title)
 	gtkWindowIcon(w.win, "quartermaster")
 	gtkWindowDefault(w.win, w.state.Width, w.state.Height)
 	// A custom title bar that is never shown. The page draws its own, so GTK must
@@ -171,7 +207,7 @@ func (w *window) open() {
 	gtkNoShowAll(bar, true)
 	gtkWindowTitlebar(w.win, bar)
 
-	gtkMinSize(w.view, minWidth, minHeight)
+	gtkMinSize(w.view, w.minWidth, w.minHeight)
 	gtkAdd(w.win, w.view)
 	w.paintBackground()
 	connect(w.win, "delete-event", func(_, _, _ ptr) ptr { w.saveState(); return 0 })
@@ -255,6 +291,14 @@ func (w *window) onMessage(result ptr) {
 			if u, ok := msg[1].(string); ok {
 				w.openExternal(u)
 			}
+		}
+	case "pick":
+		if len(msg) == 3 {
+			title, _ := msg[1].(string)
+			start, _ := msg[2].(string)
+			// Not from inside WebKit's own message handler: the dialog runs a
+			// nested main loop.
+			onMain(func() { w.pickFolder(title, start) })
 		}
 	case "color":
 		if len(msg) == 4 {
@@ -372,6 +416,42 @@ func (w *window) onDownload(download, suggested, _ ptr) ptr {
 	wkDownloadTo(download, goString(uri))
 	gFree(uri)
 	return 1
+}
+
+// pickFolder answers the page with the chosen path, or "" when cancelled.
+func (w *window) pickFolder(title, start string) {
+	const selectFolder, accept = 2, -3
+	dialog := gtkChooserNew(title, w.win, selectFolder, "_Select", "_Cancel")
+	defer gObjectUnref(dialog)
+	if dir := nearestDir(start); dir != "" {
+		gtkChooserFolder(dialog, dir)
+	}
+	picked := ""
+	if gtkDialogRun(dialog) == accept {
+		name := gtkChooserFilename(dialog)
+		picked = goString(name)
+		gFree(name)
+	}
+	arg, _ := json.Marshal(picked)
+	wkViewRunScript(w.view, "qmPicked("+string(arg)+")", 0, 0, 0)
+}
+
+// nearestDir is path or its closest parent that exists: the wizard proposes
+// folders it has yet to create.
+func nearestDir(path string) string {
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	for {
+		if st, err := os.Stat(path); err == nil && st.IsDir() {
+			return path
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return ""
+		}
+		path = parent
+	}
 }
 
 func (w *window) onCrash(reason int32) {

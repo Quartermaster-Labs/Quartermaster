@@ -273,11 +273,12 @@ It is a per-user install, so no admin rights, and no UAC prompt on Windows. The 
   (vulkan, cuda or cpu), so you do not have to hunt them down,
 - asks for your models folder and generates a config from what is in it,
 - optionally adds menu, desktop and login-start shortcuts on Windows and Linux,
-- and on Linux offers to install WebKitGTK from your distribution, which gives the app its own window.
-  That one step asks for your password; skip it and the dashboard opens in your browser.
+- and on Linux first offers to install WebKitGTK from your distribution if it is missing, which gives the
+  wizard and the app their own window. That one step asks for your password; skip it and both open in
+  your browser.
 
-On Windows the wizard is a native window. Elsewhere the same wizard opens in your default browser on a
-loopback port, which is also what you get over ssh with `-browser`. Every step is identical either way.
+On Windows and Linux the wizard is a native window. On macOS, and with `-browser` anywhere, the same
+wizard opens in your default browser on a loopback port. Every step is identical either way.
 
 The wizard *is* that server, so the terminal you started it from stays busy until you finish: that
 is the wizard waiting for you, not a hang. It prints the address it is serving on; open that

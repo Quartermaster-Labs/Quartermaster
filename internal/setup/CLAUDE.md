@@ -40,7 +40,8 @@ everywhere and the 20 MB installer blob stays in the binary that ships it.
 | `cmd/quartermaster-setup/place_windows.go` | `//go:embed inno/setup.exe`, `placeInno` (silent `/VERYSILENT /DIR= /TASKS= /LOG=`), `launch` — starts the installed exe with no arguments (it supplies its own; see `bundle.go`). |
 | `cmd/quartermaster-setup/place_other.go`, `place_common.go` | Unix install: `placeCopy` when a binary sits beside the wizard, else `placeEmbedded` (the `payload/server` embed), else `update.FetchBinary`. `placeCopy` is also the dev-build stand-in on Windows when no installer is embedded. |
 | `cmd/quartermaster-setup/shortcuts_linux.go`, `shortcuts_other.go` | Linux XDG desktop entries: application menu, desktop icon, `~/.config/autostart` (with `-tray`). No-op on darwin. |
-| `cmd/quartermaster-setup/window_other.go` | `runWindow` that always fails, so main falls back to the browser. Deliberate, not a gap. |
+| `cmd/quartermaster-setup/window_linux.go` | `offerWindow` asks for WebKitGTK in a plain GTK dialog; `runWindow` then shows the wizard through `internal/appwindow`. |
+| `cmd/quartermaster-setup/window_other.go` | macOS: `runWindow` that always fails, so main falls back to the browser. |
 
 ## Important types & functions
 
@@ -108,9 +109,9 @@ install's own settings.
   **`X-QM-Setup-Token` header** — a custom header forces a CORS preflight, which is answered with no
   CORS headers at all — plus `isLoopbackHost` against DNS rebinding. The token is injected into
   `index.html` at serve time so it never appears in a URL a referrer could carry off-machine.
-- **Off Windows the wizard ALWAYS takes the browser fallback, and must say so out loud.**
-  `runWindow` in `window_other.go` is a permanent stub that returns an error, so macOS and Linux
-  reach `openBrowser`. That reports only whether the helper could be *started*: `open` and
+- **Off Windows the browser fallback is ordinary, and must say so out loud.** macOS always takes it,
+  Linux when WebKitGTK is missing and was turned down or cannot be installed. `openBrowser` reports only
+  whether the helper could be *started*: `open` and
   `xdg-open` exit non-zero long after `cmd.Start()` returned, and the `Wait` goroutine discards it.
   A silent failure therefore left the process blocking on `wiz.Done()` with no output whatsoever,
   which a macOS user reported as a hang. `announceURL` (unix only; a no-op on the `-H=windowsgui`
@@ -156,11 +157,14 @@ install's own settings.
   the desktop-entry spec, not the shell's, so an install path with a space still launches. Failures
   are logged, never fatal: the server is already on disk, and a read-only `~/.local` is not a reason
   to fail an install.
-- **The app window's engine is installed here, on Linux only** (`Options.InstallWindow`,
-  `internal/webkitgtk`). The probe offers it when WebKitGTK is missing, there is a desktop session and
-  the distribution is a known one. It runs before the backend downloads because it waits for a
-  password, and it can only ever produce a warning: without it the app opens in the browser. Headless
-  installs need `-native-window`.
+- **WebKitGTK is installed before the wizard, on Linux only** (`offerWindow`, `internal/webkitgtk`),
+  because the wizard's own window needs it as much as the app's. The question comes when it is missing,
+  there is a desktop session and the distribution is a known one. Closing that dialog quits setup;
+  declining or failing leads to the browser wizard.
+- **`Options.InstallWindow` is what is left for when nobody could be asked first**: the dialog could not
+  open, or `-browser` or `-headless -native-window` was given. Then it is a checkbox and a step of the
+  run, before the backend downloads because it waits for a password, and it can only ever produce a
+  warning.
 - **A Linux binary cannot carry its own icon.** There is no ELF equivalent of the Windows `.syso`
   resource, so a file manager draws the generic executable icon for the installed server and for the
   downloaded wizard. `setFileIcon` sets GVFS `metadata::custom-icon` on both, which Nautilus and the

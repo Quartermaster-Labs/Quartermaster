@@ -13,9 +13,10 @@
 //	place files  ->  write config  ->  fetch backends  ->  launch  ->  exit
 //
 // The window is chrome-less and sized like an app dialog, so the wizard reads
-// as a native installer rather than as a browser pointed at localhost. When
-// WebView2 is unavailable the same UI opens in the default browser; the wizard
-// is fully usable either way, and nothing about the flow changes.
+// as a native installer rather than as a browser pointed at localhost. Without an
+// engine to draw it (WebView2 on Windows, WebKitGTK on Linux) the same UI opens in
+// the default browser; the wizard is fully usable either way, and nothing about
+// the flow changes.
 package main
 
 import (
@@ -109,7 +110,18 @@ func main() {
 	// no use for it, unless it was asked for by name.
 	if runtime.GOOS == "linux" && !webkitgtk.Installed() && (webkitgtk.HasDisplay() || *nativeWin) {
 		if p, ok := webkitgtk.FindPlan(); ok {
-			opts.InstallWindow, opts.WindowPackage = p.Install, p.Package
+			// Before the wizard rather than inside it, because the wizard's own
+			// window needs it too. In the wizard only when there is no asking first.
+			answer := windowNotAsked
+			if !*headless && !*browser {
+				answer = offerWindow(p.Package, p.Install, logf)
+			}
+			switch answer {
+			case windowNotAsked:
+				opts.InstallWindow, opts.WindowPackage = p.Install, p.Package
+			case windowCancelled:
+				return
+			}
 		} else if *nativeWin {
 			fmt.Fprintln(os.Stderr, "setup: do not know how to install WebKitGTK on this system; install it yourself to get the app window")
 		}
@@ -128,13 +140,15 @@ func main() {
 	logf("serving " + url)
 
 	if !*browser {
+		defer closeWindowDir()
 		if err := runWindow(url, wiz.Done()); err == nil {
 			time.Sleep(finishGrace)
 			return
 		} else {
 			// Not fatal, and not even unusual: WebView2 ships with Windows 11
 			// and with Edge on 10, but a stripped image or a Server SKU may not
-			// have it. The browser shows the identical UI.
+			// have it, and on Linux the user may have turned WebKitGTK down. The
+			// browser shows the identical UI.
 			logf("native window unavailable (" + err.Error() + "); falling back to the browser")
 		}
 	}

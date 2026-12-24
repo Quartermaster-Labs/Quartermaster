@@ -1,7 +1,6 @@
 // Installed into the dashboard's top frame before its own scripts run. It gives
 // ui-svelte/src/lib/native.ts the same functions internal/nativewin binds on
-// Windows. qmPickFolder is absent on purpose: only the setup wizard uses it, and
-// the wizard runs in the browser on Linux.
+// Windows.
 (() => {
   const send = (...msg) => {
     window.webkit.messageHandlers.qm.postMessage(JSON.stringify(msg));
@@ -34,4 +33,14 @@
   window.qmOpenExternal = (url) => send("open", String(url));
   window.qmCaptionColor = (r, g, b) => send("color", r, g, b);
   window.qmAppReady = () => send("ready");
+
+  // The answer comes back as a call to qmPicked: messages only go one way.
+  let picked = () => {};
+  window.qmPickFolder = (title, start) =>
+    new Promise((resolve) => {
+      picked("");
+      picked = resolve;
+      send("pick", title, start);
+    });
+  window.qmPicked = (path) => picked(path);
 })();

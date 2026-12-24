@@ -70,6 +70,29 @@ var (
 	gtkChooserURI     func(chooser ptr) ptr
 	gtkDialogRun      func(dialog ptr) int32
 
+	gtkChooserFilename func(chooser ptr) ptr
+
+	gtkWindowPosition  func(win ptr, position int32)
+	gtkWindowResizable func(win ptr, on bool)
+	gtkBorder          func(container ptr, width uint32)
+	gtkPackEnd         func(box, child ptr, expand, fill bool, padding uint32)
+	gtkMarginTop       func(widget ptr, margin int32)
+	gtkVAlign          func(widget ptr, align int32)
+	gtkVisible         func(widget ptr, on bool)
+	gtkSensitive       func(widget ptr, on bool)
+	gtkGrabFocus       func(widget ptr)
+	gtkStyle           func(widget ptr) ptr
+	gtkClassAdd        func(style ptr, class string)
+	gtkLabelNew        func(text string) ptr
+	gtkLabelText       func(label ptr, text string)
+	gtkLabelMarkup     func(label ptr, markup string)
+	gtkLabelWrap       func(label ptr, on bool)
+	gtkLabelMaxChars   func(label ptr, n int32)
+	gtkLabelXAlign     func(label ptr, align float32)
+	gtkButtonNew       func(text string) ptr
+	gtkSpinnerNew      func() ptr
+	gtkSpinnerStart    func(spinner ptr)
+
 	wkDownloadTo        func(download ptr, uri string)
 	wkDownloadOverwrite func(download ptr, on bool)
 	wkDownloadCancel    func(download ptr)
@@ -83,6 +106,7 @@ var (
 	wkViewLoad         func(view ptr, uri string)
 	wkViewStop         func(view ptr)
 	wkViewURI          func(view ptr) string
+	wkViewRunScript    func(view ptr, script string, cancellable, cb, data ptr)
 	wkViewBackground   func(view ptr, rgba unsafe.Pointer)
 	wkViewSettings     func(view ptr) ptr
 	wkViewContent      func(view ptr) ptr
@@ -104,28 +128,29 @@ var (
 	wkMediaIsVideo     func(request ptr) bool
 )
 
-// loadLibraries opens GTK and WebKitGTK and resolves every function above.
-func loadLibraries() (err error) {
-	// RegisterLibFunc panics on a missing symbol, which here means a WebKitGTK
-	// too old to have it. That is one more reason to use the browser, not a crash.
+// load opens a library and resolves functions from it. A library handle also
+// finds the symbols of what it depends on, so the GLib, GObject and GDK functions
+// resolve through GTK's.
+func load(title, file string, functions map[string]any) (err error) {
+	// RegisterLibFunc panics on a missing symbol, which here means a version too
+	// old to have it. That is one more reason to use the browser, not a crash.
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("incompatible GTK or WebKitGTK: %v", r)
+			err = fmt.Errorf("incompatible %s: %v", title, r)
 		}
 	}()
-
-	gtk, err := purego.Dlopen(libGTK, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	lib, err := purego.Dlopen(file, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
-		return fmt.Errorf("GTK 3 is not installed: %w", err)
+		return fmt.Errorf("%s is not installed: %w", title, err)
 	}
-	webkit, err := purego.Dlopen(libWebKit, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return fmt.Errorf("WebKitGTK is not installed: %w", err)
+	for name, fn := range functions {
+		purego.RegisterLibFunc(fn, lib, name)
 	}
+	return nil
+}
 
-	// A library handle also finds the symbols of what it depends on, so the GLib,
-	// GObject and GDK functions resolve through GTK's.
-	for name, fn := range map[string]any{
+func loadGTK() error {
+	return load("GTK 3", libGTK, map[string]any{
 		"g_set_prgname":                                  &gSetPrgname,
 		"g_idle_add":                                     &gIdleAdd,
 		"g_free":                                         &gFree,
@@ -169,10 +194,32 @@ func loadLibraries() (err error) {
 		"gtk_file_chooser_set_current_name":              &gtkChooserName,
 		"gtk_file_chooser_set_current_folder":            &gtkChooserFolder,
 		"gtk_file_chooser_set_do_overwrite_confirmation": &gtkChooserConfirm,
-	} {
-		purego.RegisterLibFunc(fn, gtk, name)
-	}
-	for name, fn := range map[string]any{
+		"gtk_file_chooser_get_filename":                  &gtkChooserFilename,
+		"gtk_window_set_position":                        &gtkWindowPosition,
+		"gtk_window_set_resizable":                       &gtkWindowResizable,
+		"gtk_container_set_border_width":                 &gtkBorder,
+		"gtk_box_pack_end":                               &gtkPackEnd,
+		"gtk_widget_set_margin_top":                      &gtkMarginTop,
+		"gtk_widget_set_valign":                          &gtkVAlign,
+		"gtk_widget_set_visible":                         &gtkVisible,
+		"gtk_widget_set_sensitive":                       &gtkSensitive,
+		"gtk_widget_grab_focus":                          &gtkGrabFocus,
+		"gtk_widget_get_style_context":                   &gtkStyle,
+		"gtk_style_context_add_class":                    &gtkClassAdd,
+		"gtk_label_new":                                  &gtkLabelNew,
+		"gtk_label_set_text":                             &gtkLabelText,
+		"gtk_label_set_markup":                           &gtkLabelMarkup,
+		"gtk_label_set_line_wrap":                        &gtkLabelWrap,
+		"gtk_label_set_max_width_chars":                  &gtkLabelMaxChars,
+		"gtk_label_set_xalign":                           &gtkLabelXAlign,
+		"gtk_button_new_with_label":                      &gtkButtonNew,
+		"gtk_spinner_new":                                &gtkSpinnerNew,
+		"gtk_spinner_start":                              &gtkSpinnerStart,
+	})
+}
+
+func loadWebKit() error {
+	return load("WebKitGTK", libWebKit, map[string]any{
 		"webkit_website_data_manager_get_type":                        &wkDataManagerType,
 		"webkit_web_context_new_with_website_data_manager":            &wkContextNew,
 		"webkit_web_context_get_cookie_manager":                       &wkContextCookies,
@@ -204,10 +251,8 @@ func loadLibraries() (err error) {
 		"webkit_download_set_destination":                             &wkDownloadTo,
 		"webkit_download_set_allow_overwrite":                         &wkDownloadOverwrite,
 		"webkit_download_cancel":                                      &wkDownloadCancel,
-	} {
-		purego.RegisterLibFunc(fn, webkit, name)
-	}
-	return nil
+		"webkit_web_view_run_javascript":                              &wkViewRunScript,
+	})
 }
 
 // newDataManager keeps the page's storage under dir instead of the default

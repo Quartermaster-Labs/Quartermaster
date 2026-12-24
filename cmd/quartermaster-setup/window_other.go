@@ -1,41 +1,11 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
-import (
-	"errors"
-	"fmt"
-	"os"
-)
+import "errors"
 
-// runWindow has no native implementation off Windows, and that is a decision
-// rather than a gap.
-//
-// On Linux the engine a window needs (WebKitGTK) is one of the things this
-// program installs, so it cannot rely on it. The browser fallback in main()
-// shows the identical wizard.
+// runWindow has no native implementation here yet; main falls back to the
+// browser, which shows the identical wizard.
 func runWindow(string, <-chan struct{}) error {
 	return errors.New("no native window on this platform")
-}
-
-// showError falls back to stderr; unix builds are not -H=windowsgui, so a
-// terminal is watching.
-func showError(msg string) {
-	_, _ = os.Stderr.WriteString(msg + "\n")
-}
-
-// announceURL puts the wizard's address on stderr.
-//
-// Unix builds are not -H=windowsgui, so a terminal is watching -- and it is the
-// only thing that reliably is. openBrowser reports only whether the helper
-// could be *started*: `open` on macOS and `xdg-open` on Linux both return
-// success from Start and then fail afterwards over ssh, on a headless box, or
-// when Launch Services refuses, and that failure is swallowed by the Wait
-// goroutine. Without this line the process then sits on wiz.Done() having
-// printed nothing at all, which is indistinguishable from a hang.
-func announceURL(url string) {
-	_, _ = fmt.Fprintf(os.Stderr,
-		"Quartermaster setup is running at %s\n"+
-			"A browser should have opened there. If it did not, open that address yourself.\n"+
-			"Leave this terminal running until the wizard finishes.\n", url)
 }

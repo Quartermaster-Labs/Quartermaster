@@ -43,7 +43,7 @@ Quartermaster does not start twice on the same port. Launching it a second time 
 
 ## Linux
 
-The window needs **WebKitGTK 4.1**, which comes from your distribution. The setup program offers to install it on Fedora, Debian, Ubuntu, Arch, openSUSE and systems based on them, and asks for your password to do so. On anything else, install the package that provides `libwebkit2gtk-4.1.so.0` yourself and restart Quartermaster.
+The window needs **WebKitGTK 4.1**, which comes from your distribution. If it is missing, the setup program asks to install it before anything else on Fedora, Debian, Ubuntu, Arch, openSUSE and systems based on them, and asks for your password to do so. On anything else, install the package that provides `libwebkit2gtk-4.1.so.0` yourself and restart Quartermaster.
 
 There is no tray icon. Closing the window leaves the server and your models running; launch Quartermaster again to get the window back, or run it with `-quit` to stop it.
 
