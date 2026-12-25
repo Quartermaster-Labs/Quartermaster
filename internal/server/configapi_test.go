@@ -341,23 +341,32 @@ func TestModelConfigGet_VideoFlag(t *testing.T) {
 	}
 }
 
-func TestMmprojOnGPU(t *testing.T) {
+func TestMmprojPlacement(t *testing.T) {
 	gpuCmd := "llama-server -m a.gguf --mmproj p.gguf"
 	ramCmd := gpuCmd + " --no-mmproj-offload"
+	hybridCmd := gpuCmd + " --mmproj-offload --mmproj-host-weights"
+	handCmd := ramCmd + " --mmproj-offload --mmproj-host-weights"
 	cases := []struct {
 		name, cmd, form, custom string
-		want                    bool
+		want                    string
 	}{
-		{"saved gpu, no form", gpuCmd, "", "", true},
-		{"saved ram, no form", ramCmd, "", "", false},
-		{"saved ram, form gpu", ramCmd, "gpu", "", true},
-		{"saved gpu, form ram", gpuCmd, "ram", "", false},
-		{"saved gpu, form none", gpuCmd, "none", "", false},
-		{"form gpu, custom pins ram", gpuCmd, "gpu", "-t 8 --no-mmproj-offload", false},
+		{"saved gpu, no form", gpuCmd, "", "", "gpu"},
+		{"saved ram, no form", ramCmd, "", "", "ram"},
+		{"saved ram, form gpu", ramCmd, "gpu", "", "gpu"},
+		{"saved gpu, form ram", gpuCmd, "ram", "", "ram"},
+		{"saved gpu, form none", gpuCmd, "none", "", "none"},
+		{"form gpu, custom pins ram", gpuCmd, "gpu", "-t 8 --no-mmproj-offload", "ram"},
+		{"saved hybrid, no form", hybridCmd, "", "", "hybrid"},
+		{"hand-added flags win last", handCmd, "", "", "hybrid"},
+		{"form gpu, custom hybrid", gpuCmd, "gpu", "--mmproj-offload --mmproj-host-weights", "hybrid"},
+		{"form ram, custom hybrid", ramCmd, "ram", "--mmproj-offload --mmproj-host-weights", "hybrid"},
+		{"form ram, custom host weights only", ramCmd, "ram", "--mmproj-host-weights", "ram"},
+		// The cmd names no real binary, so support is unknown: ram, not gpu.
+		{"form hybrid, unknown backend", gpuCmd, "hybrid", "", "ram"},
 	}
 	for _, c := range cases {
-		if got := mmprojOnGPU(c.cmd, c.form, c.custom); got != c.want {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		if got := mmprojPlacement(c.cmd, c.form, c.custom); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 }

@@ -7,6 +7,7 @@ package server
 import (
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -215,18 +216,6 @@ func forcedOffloadFromCmd(cmd string, meta autogen.Metadata) (int, bool) {
 	return 0, false
 }
 
-// mmprojPathFromCmd returns the "--mmproj" projector path in a rendered command,
-// or "" when the command loads no projector (non-vision model).
-// cmdHasFlag reports whether a launch command line carries a bare flag token.
-func cmdHasFlag(cmd, flag string) bool {
-	for _, tok := range cmdArgv(cmd) {
-		if tok == flag {
-			return true
-		}
-	}
-	return false
-}
-
 // cmdDeviceNone reports whether a launch command pins llama.cpp to no GPU at
 // all (`--device none`, the `device: cpu` override).
 func cmdDeviceNone(cmd string) bool {
@@ -239,6 +228,8 @@ func cmdDeviceNone(cmd string) bool {
 	return false
 }
 
+// mmprojPathFromCmd returns the "--mmproj" projector path in a rendered command,
+// or "" when the command loads no projector (non-vision model).
 func mmprojPathFromCmd(cmd string) string {
 	toks := cmdArgv(cmd)
 	for i := 0; i+1 < len(toks); i++ {
@@ -249,21 +240,34 @@ func mmprojPathFromCmd(cmd string) string {
 	return ""
 }
 
-// mmprojOnGPU decides whether the estimate charges the vision projector's VRAM.
-// The editor sends its UNSAVED placement as `form` (gpu|ram|none), and that wins
+// mmprojPlacement decides how the estimate charges the vision projector:
+// "gpu" (weights and compute), "hybrid" (compute only), "ram" or "none"
+// (nothing). The editor sends its UNSAVED placement as `form`, and that wins
 // over the saved cmd: reading only the cmd moved the bar after a save and a
-// reload of the panel, never on the toggle. Custom launch text that carries
-// --no-mmproj-offload wins over both, as it does at spawn (ComposeCmd appends it
+// reload of the panel, never on the toggle. Projector flags in the custom
+// launch text win over both, as they do at spawn (ComposeCmd appends them
 // last). An empty form falls back to the saved cmd, which is what the
-// dashboard's band (actual=true) relies on.
-func mmprojOnGPU(cmd, form, custom string) bool {
-	if cmdHasFlag(custom, "--no-mmproj-offload") {
-		return false
+// dashboard's band (actual=true) relies on. A form asking for hybrid on a
+// backend without the flag is "ram", as generate would emit it.
+func mmprojPlacement(cmd, form, custom string) string {
+	customToks := cmdArgv(custom)
+	base := strings.ToLower(strings.TrimSpace(form))
+	switch base {
+	case "none":
+		return "none"
+	case "":
+		base = autogen.MmprojPlacement("gpu", cmdArgv(cmd))
+	case autogen.MmprojHybrid:
+		argv := cmdArgv(cmd)
+		if !slices.Contains(customToks, autogen.MmprojHostWeightsFlag) &&
+			(len(argv) == 0 || !autogen.SupportsMmprojHostWeights(argv[0])) {
+			base = "ram"
+		}
+	case "ram":
+	default:
+		base = "gpu"
 	}
-	if form != "" {
-		return strings.EqualFold(form, "gpu")
-	}
-	return !cmdHasFlag(cmd, "--no-mmproj-offload")
+	return autogen.MmprojPlacement(base, customToks)
 }
 
 func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) {
@@ -447,13 +451,16 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 	// ctx and the projector's VRAM is misattributed to the CUDA slice.
 	// A twin launched with --no-mmproj-offload runs the CLIP tower on the CPU, so
 	// it has no projector footprint to charge — preview it the way it launches.
-	gpuMmproj := mmprojOnGPU(cmd, q.Get("mmproj"), q.Get("custom"))
-	if in.MmprojGB == 0 && gpuMmproj {
+	// A hybrid one (--mmproj-host-weights) has the compute side only.
+	placement := mmprojPlacement(cmd, q.Get("mmproj"), q.Get("custom"))
+	if in.MmprojGB == 0 && (placement == "gpu" || placement == autogen.MmprojHybrid) {
 		mp := mmprojPathFromCmd(cmd)
 		if mp == "" && q.Get("mmproj") != "" {
 			mp, _, _ = autogen.MmprojSidecarFor(gf.Settings.RootList(), gguf)
 		}
-		if mp != "" {
+		if mp != "" && placement == autogen.MmprojHybrid {
+			in.MmprojGB = autogen.MmprojHybridVramGB()
+		} else if mp != "" {
 			if fi, err := os.Stat(mp); err == nil {
 				// Same footprint generate-time bakes: projector weights + the
 				// per-projector CLIP compute buffer (modeled from mmproj hparams,

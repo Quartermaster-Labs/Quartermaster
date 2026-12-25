@@ -40,6 +40,7 @@ type EstimateInput struct {
 	CheckpointMinStep int
 	DraftGB           float64 // separate MTP/DFlash draft gguf weights (GB); 0 => baked-in or none
 	MmprojGB          float64 // "-vision" twin projector footprint (weights + CLIP reserve); 0 => none
+	MmprojHostGB      float64 // hybrid projector weights in pinned host RAM, for PlacedEstimate.PinnedGB
 	// Ub pins -ub (physical batch). The compute buffer scales with it — ~0.5 GB
 	// between 512 and 1024 on a large-vocab model — so a preview that ignored a
 	// per-model Override.Ub charged a buffer the real launch never has. 0 => the

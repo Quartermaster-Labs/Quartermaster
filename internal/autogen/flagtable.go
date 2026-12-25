@@ -108,6 +108,10 @@ var llamaFlagTable = []FlagDef{
 	// Vision projector.
 	{Name: "--mmproj", Knob: "mmprojFile", Value: true},
 	{Name: "--no-mmproj-offload", Knob: "mmprojOffload"},
+	// Own knobs, with no field to clear on save: typing either one beside an
+	// mmproj: hybrid setting must leave that setting in place.
+	{Name: "--mmproj-offload", Knob: "mmprojOffloadOn"},
+	{Name: "--mmproj-host-weights", Knob: "mmprojHostWeights"},
 
 	// N-gram table (Qwen4): the table gguf when it is not shard 2 of the model.
 	{Name: "--ple", Aliases: []string{"--shard"}, Knob: "ngramFile", Value: true},
