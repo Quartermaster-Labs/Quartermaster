@@ -354,7 +354,7 @@
       <div class="w-full md:w-3/5 shrink-0 flex flex-col gap-3 min-h-0">
         <div class="flex-1 min-h-0 flex flex-col gap-2 px-1">
           <div class="flex items-center justify-between shrink-0">
-            <span class="text-xs uppercase tracking-wide text-txtsecondary">Source</span>
+            <span class="text-xs text-txtsecondary">Source</span>
             <div class="seg">
               <button aria-pressed={$modeStore === "live"} onclick={() => modeStore.set("live")} disabled={isTranscribing}>Live mic</button>
               <button aria-pressed={$modeStore === "file"} onclick={() => modeStore.set("file")} disabled={listening}>File</button>
@@ -507,7 +507,7 @@
                     {:else}
                       <FileAudio class="w-3.5 h-3.5 shrink-0 text-txtsecondary" />
                     {/if}
-                    <span class="flex-1 min-w-0 truncate text-[0.6875rem] uppercase tracking-wide text-txtsecondary">{e.label}</span>
+                    <span class="flex-1 min-w-0 truncate text-[0.6875rem] text-txtsecondary">{e.label}</span>
                     <button class="shrink-0 p-1 rounded hover:bg-secondary text-txtsecondary" onclick={() => copyEntry(e)} use:tip={"Copy"}>
                       {#if copiedId === e.id}<Check class="w-4 h-4 text-green-500" />{:else}<Copy class="w-4 h-4" />{/if}
                     </button>
@@ -526,7 +526,7 @@
         </div>
 
         {#if entries.length > 0}
-          <div class="shrink-0 flex items-center gap-2 pt-3 mt-2 border-t border-card-border text-[0.6875rem] uppercase tracking-wide text-txtsecondary">
+          <div class="shrink-0 flex items-center gap-2 pt-3 mt-2 border-t border-card-border text-[0.6875rem] text-txtsecondary">
             <span class="tabular-nums">{entries.length} transcript{entries.length === 1 ? "" : "s"}</span>
             <div class="flex-1"></div>
             <button class="inline-flex items-center gap-1 hover:text-txtmain transition-colors" onclick={() => (entries = [])}>

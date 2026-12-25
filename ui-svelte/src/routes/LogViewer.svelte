@@ -27,8 +27,8 @@
 {#snippet streamPicker()}
   <div class="seg shrink-0">
     <button aria-pressed={$viewModeStore === "panels"} onclick={() => viewModeStore.set("panels")}>Both</button>
-    <button aria-pressed={$viewModeStore === "proxy"} onclick={() => viewModeStore.set("proxy")}>Proxy</button>
-    <button aria-pressed={$viewModeStore === "upstream"} onclick={() => viewModeStore.set("upstream")}>Upstream</button>
+    <button aria-pressed={$viewModeStore === "proxy"} onclick={() => viewModeStore.set("proxy")}>Quartermaster</button>
+    <button aria-pressed={$viewModeStore === "upstream"} onclick={() => viewModeStore.set("upstream")}>Models</button>
   </div>
 {/snippet}
 
@@ -37,18 +37,18 @@
     {#if $viewModeStore === "panels"}
       <ResizablePanels {direction} storageKey="logviewer-panel-group">
         {#snippet leftPanel()}
-          <LogPanel id="proxy" title="Proxy Logs" subtitle={PROXY_HINT} logData={$proxyLogs} header={streamPicker} />
+          <LogPanel id="proxy" title="Quartermaster" subtitle={PROXY_HINT} logData={$proxyLogs} header={streamPicker} />
         {/snippet}
         {#snippet rightPanel()}
           <!-- Both panels are on screen, so only the left one carries the
                picker; the right keeps its name so the two stay tellable apart. -->
-          <LogPanel id="upstream" title="Upstream Logs" subtitle={UPSTREAM_HINT} logData={$upstreamLogs} />
+          <LogPanel id="upstream" title="Models" subtitle={UPSTREAM_HINT} logData={$upstreamLogs} />
         {/snippet}
       </ResizablePanels>
     {:else if $viewModeStore === "proxy"}
-      <LogPanel id="proxy" title="Proxy Logs" subtitle={PROXY_HINT} logData={$proxyLogs} header={streamPicker} />
+      <LogPanel id="proxy" title="Quartermaster" subtitle={PROXY_HINT} logData={$proxyLogs} header={streamPicker} />
     {:else}
-      <LogPanel id="upstream" title="Upstream Logs" subtitle={UPSTREAM_HINT} logData={$upstreamLogs} header={streamPicker} />
+      <LogPanel id="upstream" title="Models" subtitle={UPSTREAM_HINT} logData={$upstreamLogs} header={streamPicker} />
     {/if}
   </div>
 </div>

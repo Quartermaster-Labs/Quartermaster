@@ -5,7 +5,7 @@
   // Renders whatever askConfirm() put in the store. Mounted once per app root
   // (dashboard + playground), never instantiated by a call site.
   //
-  // Native <dialog>+showModal, not a z-indexed div: ModelConfigModal and
+  // Native <dialog>+showModal, not a z-indexed div: WhatsNewModal and
   // CaptureDialog are themselves showModal dialogs living in the browser's top
   // layer, and no z-index can put a normal-flow overlay above that. A dialog
   // opened later goes on top of one opened earlier, so this always wins.

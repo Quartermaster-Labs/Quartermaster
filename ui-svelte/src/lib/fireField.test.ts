@@ -99,6 +99,18 @@ describe("FireField", () => {
     }
   });
 
+  it("burns and throws sparks only over its share of the width", () => {
+    const f = new FireField(mulberry32(8));
+    f.resize(80, 14);
+    for (let t = 0; t < 200; t++) {
+      f.step(input({ mode: "generating", tps: 60, tokens: t * 3, fill: 0.5 }), 1 / 32);
+      for (const s of f.sparks) expect(s.x).toBeLessThanOrEqual(40);
+    }
+    const bottom = f.rows - 1;
+    expect(f.at(10, bottom)).toBeGreaterThan(0.2);
+    for (let c = 50; c < 80; c++) expect(f.at(c, bottom)).toBe(0);
+  });
+
   it("caps live sparks", () => {
     const f = new FireField(mulberry32(6));
     f.resize(60, 12);

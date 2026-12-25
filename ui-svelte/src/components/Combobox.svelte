@@ -271,16 +271,17 @@
 </div>
 
 <style>
-  /* Matches `.cfg-input` (ModelConfigModal) and `.qm-select-trigger`, so a
+  /* Matches `.cfg-input` (ModelParameters) and `.qm-select-trigger`, so a
      Combobox sits flush in a row beside either of them. */
   .qm-combo-input {
     width: 100%;
-    padding: 4px 22px 4px 8px;
-    border-radius: 4px;
-    background: var(--color-background);
-    border: 1px solid var(--color-card-border);
+    min-height: 2.25rem;
+    padding: 0 1.75rem 0 0.75rem;
+    border-radius: 12px;
+    background: var(--color-field);
+    border: 1px solid transparent;
     color: var(--color-txtmain);
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .qm-combo-input:hover:not(:disabled) {
     border-color: var(--color-primary);
@@ -302,7 +303,7 @@
     bottom: 0;
     display: flex;
     align-items: center;
-    padding: 0 4px;
+    padding: 0 0.625rem;
     color: var(--color-txtsecondary);
     cursor: pointer;
   }

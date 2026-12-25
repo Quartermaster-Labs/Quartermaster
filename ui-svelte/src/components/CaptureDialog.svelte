@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { decodeBody, parseSSEChat, type SSEChat } from "../lib/captureText";
   import type { ReqRespCapture } from "../lib/types";
 
   interface Props {
@@ -46,17 +47,6 @@
     onclose();
   }
 
-  function decodeBody(body: string | null | undefined): string {
-    if (!body) return "";
-    try {
-      const binary = atob(body);
-      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      return new TextDecoder().decode(bytes);
-    } catch {
-      return body;
-    }
-  }
-
   function formatJson(str: string): string {
     try {
       const parsed = JSON.parse(str);
@@ -90,31 +80,6 @@
   function getImageDataUrl(body: string, contentType: string): string {
     const mimeType = contentType.split(";")[0].trim();
     return `data:${mimeType};base64,${body}`;
-  }
-
-  interface SSEChat {
-    reasoning: string;
-    content: string;
-  }
-
-  function parseSSEChat(text: string): SSEChat {
-    const result: SSEChat = { reasoning: "", content: "" };
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || !trimmed.startsWith("data: ")) continue;
-      const data = trimmed.slice(6);
-      if (data === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(data);
-        const delta = parsed.choices?.[0]?.delta;
-        if (delta?.content) result.content += delta.content;
-        if (delta?.reasoning_content) result.reasoning += delta.reasoning_content;
-        if (delta?.reasoning) result.reasoning += delta.reasoning;
-      } catch {
-        // skip unparseable lines
-      }
-    }
-    return result;
   }
 
   async function copyToClipboard(text: string, type: "req" | "resp") {
@@ -216,7 +181,7 @@
         <!-- Request Headers -->
         <details class="group" open>
           <summary
-            class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain"
+            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
           >
             Request Headers
           </summary>
@@ -241,7 +206,7 @@
         <!-- Request Body -->
         <details class="group" open>
           <summary
-            class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain"
+            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
           >
             Request Body
           </summary>
@@ -298,7 +263,7 @@
         <!-- Response Headers -->
         <details class="group" open>
           <summary
-            class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain"
+            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
           >
             Response Headers
           </summary>
@@ -323,7 +288,7 @@
         <!-- Response Body -->
         <details class="group" open>
           <summary
-            class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain"
+            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
           >
             Response Body
           </summary>
@@ -397,7 +362,7 @@
                   {#if sseChat.reasoning}
                     <div>
                       <div
-                        class="text-xs font-semibold uppercase tracking-wider text-txtsecondary mb-1"
+                        class="text-xs font-semibold text-txtsecondary mb-1"
                       >
                         Reasoning
                       </div>
@@ -409,7 +374,7 @@
                     <div>
                       {#if sseChat.reasoning}
                         <div
-                          class="text-xs font-semibold uppercase tracking-wider text-txtsecondary mb-1"
+                          class="text-xs font-semibold text-txtsecondary mb-1"
                         >
                           Response
                         </div>

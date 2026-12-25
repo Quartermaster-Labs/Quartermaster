@@ -249,19 +249,20 @@
 </div>
 
 <style>
-  /* Matches `.cfg-input` (ModelConfigModal) so a Select sits flush beside the
+  /* Matches `.cfg-input` (ModelParameters) so a Select sits flush beside the
      text/number inputs it shares a row with. */
   .qm-select-trigger {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     width: 100%;
-    padding: 4px 6px 4px 8px;
-    border-radius: 4px;
-    background: var(--color-background);
-    border: 1px solid var(--color-card-border);
+    min-height: 2.25rem;
+    padding: 0 0.625rem 0 0.75rem;
+    border-radius: 12px;
+    background: var(--color-field);
+    border: 1px solid transparent;
     color: var(--color-txtmain);
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     text-align: left;
     cursor: pointer;
   }

@@ -32,7 +32,7 @@
       use:closeOnOutside
       class="absolute bottom-full left-0 mb-2 w-72 z-20 flex flex-col gap-0.5 p-1.5 rounded-lg border border-card-border bg-surface shadow-lg text-[0.8125rem]"
     >
-      <span class="px-2 pt-1 pb-1.5 text-xs uppercase tracking-wide text-txtsecondary">Tools</span>
+      <span class="px-2 pt-1 pb-1.5 text-xs text-txtsecondary">Tools</span>
       {#each items as item (item.key)}
         {@const Icon = item.icon}
         <button

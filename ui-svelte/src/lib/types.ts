@@ -327,6 +327,8 @@ export interface HistogramData {
 }
 
 export interface VersionInfo {
+  // This machine's name; absent for a browser that may not see the dashboard.
+  host?: string;
   build_date: string;
   commit: string;
   version: string;

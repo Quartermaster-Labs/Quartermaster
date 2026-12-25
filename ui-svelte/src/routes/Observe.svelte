@@ -1,17 +1,18 @@
 <script lang="ts">
   import { observeTab, observeWindowIdx, OBSERVE_WINDOWS, type ObserveTab } from "../stores/observe";
   import { currentRoute } from "../stores/route";
-  import { Activity as ActivityIcon, ScrollText, Gauge, Layers } from "lucide-svelte";
+  import PageTabs from "../components/PageTabs.svelte";
+  import PageTop from "../components/PageTop.svelte";
   import Activity from "./Activity.svelte";
   import LogViewer from "./LogViewer.svelte";
   import Performance from "./Performance.svelte";
   import Context from "./Context.svelte";
 
-  const tabs = [
-    { key: "activity" as ObserveTab, label: "Activity", icon: ActivityIcon },
-    { key: "logs" as ObserveTab, label: "Logs", icon: ScrollText },
-    { key: "performance" as ObserveTab, label: "Performance", icon: Gauge },
-    { key: "context" as ObserveTab, label: "Context", icon: Layers },
+  const tabs: { id: ObserveTab; label: string }[] = [
+    { id: "activity", label: "Requests" },
+    { id: "logs", label: "Log" },
+    { id: "performance", label: "Load on the machine" },
+    { id: "context", label: "Saved conversations" },
   ];
 
   // Legacy deep-links (/activity, /logs, /performance) select the matching tab.
@@ -41,37 +42,19 @@
   const showWindow = $derived($observeTab === "activity" || $observeTab === "performance");
 </script>
 
-<!-- Full-bleed, and the same toolbar the Models and Browse pages use: these are
-     dense readouts, so the window gets spent on data rather than on a gutter
-     around a rounded box. -->
-<div class="flex flex-col h-full">
-  <!-- Tab bar + shared time window -->
-  <div class="flex items-stretch gap-x-1 px-3 min-h-10 border-b border-card-border shrink-0">
-    {#each tabs as t (t.key)}
-      {@const active = $observeTab === t.key}
-      <button
-        class="flex items-center gap-2 px-3 -mb-px border-b-2 font-mono text-xs uppercase tracking-wide transition-colors {active
-          ? 'border-primary text-txtmain'
-          : 'border-transparent text-txtsecondary hover:text-txtmain'}"
-        onclick={() => observeTab.set(t.key)}
-      >
-        <t.icon size={14} strokeWidth={active ? 2.4 : 1.8} />
-        {t.label}
-      </button>
-    {/each}
-
-    {#if showWindow}
-      <!-- self-stretch + items-center: centred on the row the tabs define. -->
-      <div class="ml-auto flex items-center gap-2 shrink-0 self-stretch">
-        <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary">Window</span>
-        <div class="seg">
+<div class="flex h-full flex-col">
+  <PageTop title="Activity">
+    {#snippet actions()}
+      {#if showWindow}
+        <div class="seg" role="group" aria-label="How far back">
           {#each OBSERVE_WINDOWS as win, i (win.label)}
             <button aria-pressed={$observeWindowIdx === i} onclick={() => observeWindowIdx.set(i)}>{win.label}</button>
           {/each}
         </div>
-      </div>
-    {/if}
-  </div>
+      {/if}
+    {/snippet}
+  </PageTop>
+  <PageTabs {tabs} active={$observeTab} onpick={(t) => observeTab.set(t)} label="What to look at" />
 
   <!-- Panels stay mounted so their polling/scroll state survives tab switches. -->
   <div class="flex-1 overflow-auto min-h-0 pretty-scroll">

@@ -337,7 +337,7 @@
         </button>
       {/if}
       <span class="font-mono text-micro text-txtsecondary tabular-nums w-[4.5rem]">{clock(pos)} / {clock(duration)}</span>
-      <label class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary cursor-pointer" use:tip={"Play the chord symbols under the melody"}>
+      <label class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Play the chord symbols under the melody"}>
         <Toggle size="sm" bind:checked={chords} disabled={playing} />
         Chords
       </label>

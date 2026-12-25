@@ -1445,7 +1445,7 @@
 
           <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-3">
             <div class="flex flex-col gap-2">
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Aspect</span>
+              <span class="text-micro font-medium text-txtsecondary">Aspect</span>
               <div class="seg w-full" role="group" aria-label="Aspect ratio">
                 {#each ASPECTS as a (a.value)}
                   <button class="flex-1 !px-0 font-mono !normal-case !tracking-normal" aria-pressed={$aspectStore === a.value} onclick={() => ($aspectStore = a.value)} use:tip={a.label}>{a.value}</button>
@@ -1453,7 +1453,7 @@
               </div>
             </div>
             <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Size
                 <span class="ml-auto font-mono normal-case tracking-normal tabular-nums text-txtmain">{$selectedSizeStore.replace("x", "×")}</span>
               </span>
@@ -1477,15 +1477,15 @@
             <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
               <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
                 <label class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Steps</span>
+                  <span class="text-micro font-medium text-txtsecondary">Steps</span>
                   <input type="number" min="1" max="150" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdStepsStore} />
                 </label>
                 <label class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">CFG</span>
+                  <span class="text-micro font-medium text-txtsecondary">CFG</span>
                   <input type="number" min="1" max="30" step="0.5" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdCfgScaleStore} />
                 </label>
                 <div class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Seed</span>
+                  <span class="text-micro font-medium text-txtsecondary">Seed</span>
                   <div class="flex items-stretch gap-1.5">
                     <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdSeedStore} />
                     <button class="btn btn--sm btn--icon shrink-0" aria-pressed={$sdSeedStore === -1} onclick={() => ($sdSeedStore = -1)} use:tip={"Random seed each render (-1)"} aria-label="Random seed">
@@ -1494,7 +1494,7 @@
                   </div>
                 </div>
                 <label class="flex flex-col gap-1.5">
-                  <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                  <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                     Batch {@render hint(`Images rendered per prompt (max ${MAX_BATCH}). They render one after another - N images take N× the time - and the seed increments per image, so a pinned seed reproduces the first one.`)}
                   </span>
                   <input type="number" min="1" max={MAX_BATCH} step="1" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdBatchStore} />
@@ -1509,7 +1509,7 @@
           <!-- Advanced: the route, and the knobs most renders never touch. -->
           <div class="border-b border-card-border-inner">
             <button
-              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium uppercase tracking-wide text-txtsecondary hover:text-txtmain transition-colors"
+              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium text-txtsecondary hover:text-txtmain transition-colors"
               aria-expanded={showSettings}
               onclick={() => (showSettings = !showSettings)}
             >
@@ -1519,7 +1519,7 @@
             {#if showSettings}
               <div class="px-4 pb-3.5 flex flex-col gap-3" transition:slide={{ duration: 150 }}>
                 <div class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">API</span>
+                  <span class="text-micro font-medium text-txtsecondary">API</span>
                   <div class="seg w-full" role="group" aria-label="Image API">
                     <button class="flex-1" aria-pressed={$apiModeStore === "sdapi"} onclick={() => ($apiModeStore = "sdapi")}>SDAPI</button>
                     <button class="flex-1" aria-pressed={$apiModeStore === "openai"} onclick={() => ($apiModeStore = "openai")}>OpenAI</button>
@@ -1527,7 +1527,7 @@
                 </div>
                 {#if isSdapi}
                   <div class="flex flex-col gap-1.5">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Tweak strength {@render hint("How far each follow-up may stray from the previous image (non-Kontext models).")}
                       <span class="ml-auto font-mono normal-case tracking-normal tabular-nums text-txtmain">{$sdDenoiseStore.toFixed(2)}</span>
                     </span>
@@ -1535,22 +1535,22 @@
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                     <div class="flex flex-col gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Sampler</span>
+                      <span class="text-micro font-medium text-txtsecondary">Sampler</span>
                       <Select bind:value={$sdSamplerStore} compact options={SAMPLER_OPTIONS} />
                     </div>
                     <div class="flex flex-col gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Scheduler</span>
+                      <span class="text-micro font-medium text-txtsecondary">Scheduler</span>
                       <Select bind:value={$sdSchedulerStore} compact options={SCHEDULER_OPTIONS} />
                     </div>
                   </div>
                   <label class="flex items-center gap-2 cursor-pointer">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Tone anchor {@render hint("Pin reused-source brightness to the thread's first image so chained edits don't drift darker/brighter. Off = raw model output.")}
                     </span>
                     <span class="ml-auto"><Toggle size="sm" bind:checked={$sdToneAnchorStore} /></span>
                   </label>
                   <label class="flex items-center gap-2 cursor-pointer">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Keep resolution {@render hint("Edit at the source image's native size instead of resizing to the selected size.")}
                     </span>
                     <span class="ml-auto"><Toggle size="sm" bind:checked={$sdKeepResStore} /></span>
@@ -1559,7 +1559,7 @@
                        needs the model loaded — fetched on demand, never automatically. -->
                   <div class="flex flex-col gap-1.5 pt-2.5 border-t border-card-border-inner">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">LoRAs</span>
+                      <span class="text-micro font-medium text-txtsecondary">LoRAs</span>
                       {@render hint("Adapters found next to the model file. Listing them loads the model.")}
                       <button
                         class="btn btn--sm btn--ghost ml-auto h-6"
@@ -1797,7 +1797,7 @@
 
         {#if turns.length > 0}
           <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 border-t border-card-border-inner min-w-0">
-            <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-txtsecondary">This thread</span>
+            <span class="shrink-0 text-micro font-medium text-txtsecondary">This thread</span>
             <div bind:this={threadEl} class="flex-1 min-w-0 flex gap-2 overflow-x-auto pretty-scroll py-0.5">
               {#each turns as tt, i (i)}
                 <button

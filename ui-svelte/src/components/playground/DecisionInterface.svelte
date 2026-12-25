@@ -478,7 +478,7 @@
         <div class="flex-1"></div>
         {#if !running && answerList[0]}
           {@const a = answerList[0][1]}
-          <span class="text-micro uppercase tracking-wide text-txtsecondary">{TYPE_LABEL[a.type] ?? a.type}</span>
+          <span class="text-micro text-txtsecondary">{TYPE_LABEL[a.type] ?? a.type}</span>
           {#if a.type !== "noul" && typeof a.confidence === "number"}
             <span
               class="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2 py-0.5 text-micro text-txtmain tabular-nums"

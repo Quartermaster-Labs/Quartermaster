@@ -5,8 +5,8 @@
   // --qm-titlebar-h off that height and shortens every h-screen root by it, so a
   // taller bar is not a style tweak, it is a relayout of every full-height view
   // in both apps. The tabs are 24px pills inside the 32px bar instead.
-  import { Zap, X, Plus, ExternalLink } from "lucide-svelte";
-  import { appTabs, activeTabId, focusTab, closeTab, openTab } from "../stores/appTabs";
+  import { Zap, X, Plus, ExternalLink, House } from "lucide-svelte";
+  import { appTabs, activeTabId, focusTab, closeTab, openTab, showDashboard } from "../stores/appTabs";
   import * as native from "../lib/native";
   import { tip } from "../lib/tooltip";
 
@@ -70,13 +70,30 @@
 
 <!-- min-w-0 so long labels truncate inside the strip instead of pushing the
      window buttons off the right edge. -->
+{#if $appTabs.length}
 <div class="flex min-w-0 items-center gap-1" role="tablist">
+  <!-- Not a tab: it is what the window is, still on the page it was left on. -->
+  <button
+    type="button"
+    role="tab"
+    aria-selected={$activeTabId === ""}
+    aria-label="Quartermaster"
+    use:tip={"Back to Quartermaster"}
+    class="grid h-6 w-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors {$activeTabId === ''
+      ? 'bg-surface text-txtmain'
+      : 'text-txtsecondary hover:bg-surface hover:text-txtmain'}"
+    onmousedown={keepClickable}
+    ondblclick={keepClickable}
+    onclick={showDashboard}
+  >
+    <House size={13} strokeWidth={2} />
+  </button>
   {#each $appTabs as tab (tab.id)}
     {@const active = $activeTabId === tab.id}
     <div
       class="group/tab flex h-6 min-w-0 max-w-[14rem] shrink items-center gap-1.5 rounded-md pl-2 pr-1 text-micro transition-colors {active
-        ? 'bg-background text-txtmain'
-        : 'text-txtsecondary hover:bg-secondary/40 hover:text-txtmain'}"
+        ? 'bg-surface text-txtmain'
+        : 'text-txtsecondary hover:bg-surface hover:text-txtmain'}"
       onmousedown={keepClickable}
       ondblclick={keepClickable}
       oncontextmenu={(e) => openMenu(e, tab.id)}
@@ -124,6 +141,7 @@
     </button>
   {/if}
 </div>
+{/if}
 
 {#if menu}
   <!-- Fixed to the viewport, under the tab: the strip itself is inside a 32px

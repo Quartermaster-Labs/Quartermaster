@@ -152,7 +152,7 @@ function cacheDetail(est: PlanEstimate): string {
 // come and go: an id already fetched (or in flight) is never re-fetched, and an
 // id that leaves the ready set is dropped, so a swap costs exactly one request
 // for the model that actually arrived.
-const activeEstimates = writable<Record<string, PlanEstimate>>({});
+export const activeEstimates = writable<Record<string, PlanEstimate>>({});
 let estCache: Record<string, PlanEstimate> = {};
 // In-flight ids double as the "do we still want this?" flag: an id deleted here
 // by an unload makes the late-arriving response drop on the floor instead of

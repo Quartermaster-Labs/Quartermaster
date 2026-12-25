@@ -59,7 +59,7 @@
     onsubmit={submit}
     class="w-80 flex flex-col gap-3 p-6 rounded-lg border border-card-border bg-surface shadow-lg"
   >
-    <div class="font-mono text-[0.65rem] uppercase tracking-[0.2em] text-primary">Quartermaster</div>
+    <div class="font-mono text-micro text-primary">Quartermaster</div>
     <h1 class="font-mono text-lg font-bold text-txtmain">Playground</h1>
     <p class="text-xs text-txtsecondary">
       {signingUp
@@ -130,7 +130,7 @@
     >
       {signingUp ? "Already have an account? Sign in" : "No account? Create one"}
     </button>
-    <p class="pt-1 border-t border-card-border text-[0.7rem] leading-relaxed text-txtsecondary">
+    <p class="pt-1 border-t border-card-border text-micro leading-relaxed text-txtsecondary">
       This is a local account on this machine only. It keeps each person's chats, settings and
       generated media separate; nothing is sent anywhere and there is no password recovery.
     </p>

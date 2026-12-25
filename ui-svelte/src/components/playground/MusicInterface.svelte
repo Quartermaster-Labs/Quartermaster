@@ -909,7 +909,7 @@
   }
 
   const inputCls = "w-full rounded border border-card-border bg-background px-2 py-1 text-xs focus:outline-none focus:border-primary";
-  const labelCls = "text-micro font-medium uppercase tracking-wide text-txtsecondary";
+  const labelCls = "text-micro font-medium text-txtsecondary";
 </script>
 
 <div class="flex flex-col h-full">
@@ -1168,7 +1168,7 @@
         <!-- One volume for every player on the page, the source clip included. It
              lives here, apart from the takes, so it reads as the page's volume. -->
         <div class="shrink-0 flex items-center gap-2 px-3 h-10 border-t border-card-border-inner" use:tip={"Playback volume for every player: the source clip and all takes"}>
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0">Volume</span>
+          <span class="text-micro font-medium text-txtsecondary shrink-0">Volume</span>
           <VolumeX class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
           <input type="range" min="0" max="1" step="0.01" bind:value={$volumeStore} class="flex-1 min-w-0 accent-primary" aria-label="Playback volume, all players" />
           <Volume2 class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
@@ -1198,10 +1198,10 @@
       <!-- RIGHT: takes grid over the composer. -->
       <div class="flex-1 min-w-0 flex flex-col min-h-0 px-6 max-md:px-3">
         <div class="flex items-center gap-2.5 h-10 shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Takes</span>
+          <span class="text-micro font-medium text-txtsecondary">Takes</span>
           <span class="font-mono text-micro text-txtsecondary tabular-nums">{turns.length}</span>
           <div class="ml-auto flex items-center gap-2">
-            <label class="shrink-0 flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary cursor-pointer" use:tip={"Auto-play new takes"}>
+            <label class="shrink-0 flex items-center gap-1.5 text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new takes"}>
               <Toggle size="sm" bind:checked={$autoPlayStore} />
               Auto-play
             </label>

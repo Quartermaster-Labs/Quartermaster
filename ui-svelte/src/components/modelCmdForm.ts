@@ -1,6 +1,6 @@
 import type { CmdToken, ModelConfig } from "../stores/api";
 
-// Pure launch-command <-> form-field helpers for ModelConfigModal: parsing a
+// Pure launch-command <-> form-field helpers for ModelParameters: parsing a
 // rendered command back into form state, the flag sets the form owns, spec
 // chain manipulation, and display formatting. Nothing here touches component
 // state, so it is unit-testable and keeps the modal to wiring + markup.

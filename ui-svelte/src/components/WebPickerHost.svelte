@@ -7,7 +7,7 @@
   // Mounted once at the dashboard root.
   //
   // Native <dialog>+showModal for the same reason as ConfirmHost: Browse buttons
-  // live inside ModelConfigModal, itself a top-layer dialog, and nothing but a
+  // also live inside top-layer dialogs, and nothing but a
   // later showModal can paint above it.
   let dialogEl = $state<HTMLDialogElement | null>(null);
 
@@ -200,7 +200,7 @@
                       <File size={14} class="shrink-0 text-txtsecondary" />
                     {/if}
                     <span class="flex-1 min-w-0 truncate text-[0.8125rem] text-txtmain">{e.name}</span>
-                    <span class="shrink-0 w-20 text-right text-[0.7rem] text-txtsecondary tabular-nums">
+                    <span class="shrink-0 w-20 text-right text-micro text-txtsecondary tabular-nums">
                       {e.dir ? "" : humanBytes(e.size)}
                     </span>
                   </button>
@@ -209,7 +209,7 @@
             {/if}
           </div>
           {#if listing?.truncated}
-            <div class="px-4 py-2 border-t border-card-border text-[0.7rem] text-txtsecondary">
+            <div class="px-4 py-2 border-t border-card-border text-micro text-txtsecondary">
               Showing the first 4000 entries.
             </div>
           {/if}

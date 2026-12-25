@@ -1741,7 +1741,7 @@
   <aside class="w-[18.75rem] h-full flex flex-col min-h-0 bg-rail border-l border-card-border-inner">
     <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
       <SlidersHorizontal class="w-3.5 h-3.5 text-txtsecondary" />
-      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Configs</span>
+      <span class="text-micro font-medium text-txtsecondary">Configs</span>
       <button class="icon-btn ml-auto" onclick={() => (showSettings = false)} use:tooltip={"Close"} aria-label="Close configs">
         <X class="w-4 h-4" />
       </button>
@@ -1749,7 +1749,7 @@
 
     <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll">
       <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium uppercase tracking-wide text-txtsecondary" for="temperature">
+        <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary" for="temperature">
           Temperature {@render cfgTip("Higher gives the model more freedom to be creative and varied; lower keeps it focused and predictable.")}
           <span class="ml-auto normal-case tracking-normal text-xs font-medium text-txtmain">{TEMP_LABELS[nearestTempIdx($temperatureStore)]}</span>
         </label>
@@ -1776,7 +1776,7 @@
       </div>
 
       <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary">
           <Brain class="w-3.5 h-3.5" /> Reasoning {@render cfgTip(
             effortLadder.length > 0
               ? "How hard this model thinks before answering. The levels come from the model's own chat template. Changing it rewrites the top of the system prompt, so it re-reads the conversation, so pick one and stay on it. Thinking Budget does not apply at these levels."
@@ -1803,7 +1803,7 @@
       </div>
 
       <div class="px-4 py-2.5 border-b border-card-border-inner">
-        <div class="mt-1 mb-0.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">Tools</div>
+        <div class="mt-1 mb-0.5 text-micro font-medium text-txtsecondary">Tools</div>
         {@render toolRow("chat-websearch", Search, "Web search", "Search the web for fresh facts.", "Let the model search the web (via SearXNG) for fresh facts. Needs a tool-calling model. URL + rate limits are in the side-rail Settings.", $webSearchStore, (v) => webSearchStore.set(v))}
         {@render toolRow("chat-extratools", CloudSun, "Weather & feeds", "Live weather and any RSS/Atom feed.", "Let the model read the live weather (Open-Meteo) and any RSS/Atom feed.", $extraToolsStore, (v) => extraToolsStore.set(v))}
         {@render toolRow("chat-memory", BrainCircuit, "Memory", "Remember lasting facts about you across chats.", "Let the model remember lasting facts about you across conversations. Remembered facts are added to every chat's system prompt; read, edit and delete them in Settings → Memory.", $memoryStore, (v) => memoryStore.set(v))}
@@ -1811,7 +1811,7 @@
       </div>
 
       <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary">
           Instructions {@render cfgTip("Standing instructions for THIS chat only, layered on top of the built-in prompt. Saved with the conversation.")}
         </div>
         <button
@@ -1825,7 +1825,7 @@
 
       {#if $shoppingStore}
         <div class="px-4 py-3.5 border-b border-card-border-inner">
-          <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium uppercase tracking-wide text-txtsecondary" for="chat-shopping-prefs">
+          <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary" for="chat-shopping-prefs">
             <ShoppingCart class="w-3.5 h-3.5" /> Shopping preferences
             {@render cfgTip("Where you buy: country, currency and the shops you prefer. Standing setting - the assistant searches these first instead of asking every time.")}
           </label>
@@ -1846,7 +1846,7 @@
      up as the newest line instead of somewhere far up the scrollback. -->
 {#snippet compactMarker()}
   <div
-    class="flex items-center gap-2 my-3 text-[0.7rem] uppercase tracking-wide text-txtsecondary"
+    class="flex items-center gap-2 my-3 text-micro text-txtsecondary"
     use:tooltip={`The first ${compactedCount} messages are summarized for the model; they're still shown here but not resent.`}
   >
     <span class="flex-1 h-px bg-card-border"></span>
@@ -1869,7 +1869,7 @@
         ? `Context ~${fmtTokens(ctxUsed)} / ${fmtTokens(ctxN)} tokens (~${Math.round(ctxRatio * 100)}%), estimated for the next message after compaction · click to compact now`
         : `Context ${fmtTokens(ctxUsed)} / ${fmtTokens(ctxN)} tokens (${Math.round(ctxRatio * 100)}%) · click to compact now`}
     >
-      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Ctx</span>
+      <span class="text-micro font-medium text-txtsecondary">Ctx</span>
       <span class="h-1 w-16 rounded-full bg-secondary overflow-hidden">
         <span class="block h-full rounded-full transition-all" style="width: {Math.max(ctxRatio * 100, 3)}%; background: {ctxColor};"></span>
       </span>

@@ -1158,7 +1158,7 @@
         <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll p-4 flex flex-col gap-4">
           {#if settingsCat === "general"}
             <div class="flex flex-col gap-1">
-              <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">Theme</span>
+              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">Theme</span>
               <Select
                 bind:value={$themeMode}
                 ariaLabel="Theme"
@@ -1171,12 +1171,12 @@
             </div>
 
             <div class="flex flex-col gap-1">
-              <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">Interface Size {@render tip("Scales the whole interface. The app window has no browser zoom of its own, so this is it. Ctrl+Plus / Ctrl+Minus / Ctrl+0 work anywhere.")}</span>
+              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">Interface Size {@render tip("Scales the whole interface. The app window has no browser zoom of its own, so this is it. Ctrl+Plus / Ctrl+Minus / Ctrl+0 work anywhere.")}</span>
               <UIScaleControl />
             </div>
 
             <div class="flex flex-col gap-1">
-              <label class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary" for="max-tokens">Max Tokens {@render tip("Cap on how long a single response can be. Higher = longer possible replies.")}</label>
+              <label class="flex items-center gap-1.5 text-xs text-txtsecondary" for="max-tokens">Max Tokens {@render tip("Cap on how long a single response can be. Higher = longer possible replies.")}</label>
               <input
                 id="max-tokens"
                 type="number"
@@ -1187,7 +1187,7 @@
             </div>
 
             <div class="flex flex-col gap-1">
-              <label class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary" for="reasoning-budget">Thinking Budget {@render tip("Max reasoning tokens before the model is forced to answer. Stops it overthinking. 0 = unlimited.")}</label>
+              <label class="flex items-center gap-1.5 text-xs text-txtsecondary" for="reasoning-budget">Thinking Budget {@render tip("Max reasoning tokens before the model is forced to answer. Stops it overthinking. 0 = unlimited.")}</label>
               <input
                 id="reasoning-budget"
                 type="number"
@@ -1215,7 +1215,7 @@
                  instead of over the row. Select's menu is position:fixed. -->
             {#if $ttsModels.length > 0}
               <div class="flex flex-col gap-1">
-                <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">
+                <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
                   Read Aloud {@render tip("Model behind the speaker button under each chat reply. Loading it can evict the chat model - one GPU, one pool.")}
                 </span>
                 <!-- Bound to the EFFECTIVE model (auto-picked when nothing is
@@ -1230,7 +1230,7 @@
               </div>
 
               <div class="flex flex-col gap-1">
-                <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">
+                <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
                   Voice {@render tip("Speaker the read-aloud button uses. Remembered per model, and the same pick the Speech tab uses for that model. Refresh asks the model for the full list, including any cloned voices; on engines that keep their voices in a folder that costs nothing, on the rest it loads the model.")}
                 </span>
                 <div class="flex items-center gap-2">
@@ -1287,7 +1287,7 @@
               </div>
             {/if}
           {:else if settingsCat === "memory"}
-            <label class="flex items-center justify-between text-xs uppercase tracking-wide text-txtsecondary" for="memory-enabled">
+            <label class="flex items-center justify-between text-xs text-txtsecondary" for="memory-enabled">
               <span class="flex items-center gap-1.5">Memory {@render tip("Let the assistant remember lasting facts about you across conversations. Remembered facts are added to the system prompt of every chat, so keeping the list short keeps chats fast.")}</span>
               <Toggle id="memory-enabled" bind:checked={$memoryStore} />
             </label>
@@ -1357,7 +1357,7 @@
             </div>
           {:else if settingsCat === "search"}
             <div class="flex flex-col gap-1.5">
-              <label class="flex items-center justify-between text-xs uppercase tracking-wide text-txtsecondary" for="websearch">
+              <label class="flex items-center justify-between text-xs text-txtsecondary" for="websearch">
                 <span class="flex items-center gap-1.5">Web Search {@render tip("Let the model search the web for fresh facts. Needs a tool-calling model.")}</span>
                 <Toggle id="websearch" bind:checked={$webSearchStore} />
               </label>
@@ -1365,7 +1365,7 @@
                 <!-- Provider chain. Tried top to bottom; a provider that errors,
                      times out or returns nothing hands off to the next one. -->
                 <div class="flex flex-col gap-2 border-t border-card-border pt-2.5">
-                  <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">
+                  <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
                     Providers {@render tip("Searched in order, top first. If one times out or returns nothing, the next one is tried - so a rate-limited SearXNG no longer ends the search. Keyed providers only spend quota when the ones above them failed.")}
                   </span>
 
@@ -1374,7 +1374,7 @@
                     {@const probe = searchProbe[p.id]}
                     <div class="rounded-md border {p.enabled ? 'border-card-border' : 'border-card-border/50'} bg-surface/60 p-2 flex flex-col gap-1.5">
                       <div class="flex items-center gap-2">
-                        <span class="font-mono text-[0.7rem] text-txtsecondary w-4 shrink-0">{i + 1}</span>
+                        <span class="font-mono text-micro text-txtsecondary w-4 shrink-0">{i + 1}</span>
                         <Toggle
                           size="sm"
                           ariaLabel="Enable {meta.label}"
@@ -1383,7 +1383,7 @@
                         />
                         <span class="flex-1 min-w-0 truncate text-sm {p.enabled ? 'text-txtmain' : 'text-txtsecondary'}">{meta.label}</span>
                         {#if p.enabled && !providerReady(p)}
-                          <span class="shrink-0 text-[0.65rem] uppercase tracking-wide text-amber-500" use:tooltip={"Enabled but not configured - it is skipped, not tried."}>
+                          <span class="shrink-0 text-micro text-amber-500" use:tooltip={"Enabled but not configured - it is skipped, not tried."}>
                             needs setup
                           </span>
                         {/if}
@@ -1452,7 +1452,7 @@
                             <a class="text-xs text-txtsecondary hover:text-primary underline" href={meta.signupUrl} target="_blank" rel="noopener noreferrer">Get a key</a>
                           {/if}
                         </div>
-                        <p class="text-[0.7rem] leading-snug text-txtsecondary">{meta.hint}</p>
+                        <p class="text-micro leading-snug text-txtsecondary">{meta.hint}</p>
                       {/if}
                     </div>
                   {/each}
@@ -1465,16 +1465,16 @@
                 </div>
 
                 <div class="grid grid-cols-2 gap-2">
-                  <label class="flex flex-col gap-1 text-xs uppercase tracking-wide text-txtsecondary" for="search-max">
+                  <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-max">
                     <span class="flex items-center gap-1.5">Max / Turn {@render tip("Cap on web searches per message. Once hit, the model must answer with what it found - protects SearXNG from runaway agents. Shopping mode raises it to at least 12.")}</span>
                     <input id="search-max" type="number" min="1" max="50" class="px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary" bind:value={$searchMaxPerTurnStore} />
                   </label>
-                  <label class="flex flex-col gap-1 text-xs uppercase tracking-wide text-txtsecondary" for="search-throttle">
+                  <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-throttle">
                     <span class="flex items-center gap-1.5">Throttle ms {@render tip("Minimum gap between searches, so SearXNG's rate limiter doesn't trip. 0 = no delay.")}</span>
                     <input id="search-throttle" type="number" min="0" max="10000" step="100" class="px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary" bind:value={$searchThrottleMsStore} />
                   </label>
                 </div>
-                <label class="flex items-center justify-between text-xs uppercase tracking-wide text-txtsecondary" for="search-dedupe">
+                <label class="flex items-center justify-between text-xs text-txtsecondary" for="search-dedupe">
                   <span class="flex items-center gap-1.5">Dedupe Queries {@render tip("Reuse the result when the model repeats the same query within a turn, instead of searching again.")}</span>
                   <Toggle id="search-dedupe" bind:checked={$searchDedupeStore} />
                 </label>
@@ -1488,7 +1488,7 @@
             {/snippet}
 
             <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-xs uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
                 System Prompt {@render tip("The standing persona prepended to every chat. Pick the built-in default, one of your presets, or none. Tool/citation instructions are still added automatically when search or wiki are on.")}
               </span>
 

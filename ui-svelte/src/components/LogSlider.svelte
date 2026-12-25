@@ -38,8 +38,8 @@
 
 <div class="flex flex-col gap-1">
   <div class="flex items-baseline justify-between">
-    <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary">{label}</span>
-    <span class="font-mono text-[0.65rem] tabular-nums text-txtprimary">{format(stops[pos])}</span>
+    <span class="text-sm">{label}</span>
+    <span class="text-sm text-txtsecondary">{format(stops[pos])}</span>
   </div>
   <input
     type="range"

@@ -924,12 +924,12 @@
         <div class="flex items-center gap-2">
           <h6 >Memory budget</h6>
           {#if settings?.overridden}
-            <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+            <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
           {:else}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">default</span>
+            <span class="text-micro font-medium text-txtsecondary">default</span>
           {/if}
           {#if settings?.autoVram}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary" use:tip={"Live free-VRAM is sampled at startup; saving a target disables this."}>auto-vram</span>
+            <span class="text-micro font-medium text-txtsecondary" use:tip={"Live free-VRAM is sampled at startup; saving a target disables this."}>auto-vram</span>
           {/if}
         </div>
         <button
@@ -944,7 +944,7 @@
 
       <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-label">
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Target VRAM (GB)
             {@render hint("Total GPU memory the loader may fill. The sizer chooses GPU layers / CPU-MoE offload so the model + KV cache fit under this. Higher = more on GPU = faster, until you risk OOM.")}
           </span>
@@ -972,7 +972,7 @@
           </span>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Headroom (GB)
             {@render hint("Safety margin subtracted from Target VRAM before any model is sized - it pads Quartermaster's own estimate of what a model costs, covering CUDA context, compute buffers and allocator fragmentation. Charged ALWAYS, even on an idle card, and baked into the config at generate time. Not the same as the OOM guard's Reserve, which is about other apps and is only charged while one is actually growing. Raise this if you hit OOM right after a load; it does not account for current desktop/game usage (auto-vram does that at startup).")}
           </span>
@@ -989,7 +989,7 @@
           <span class="text-micro text-txtsecondary">default {settings?.defaults.vramOverheadGB}</span>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Max RAM (GB)
             {@render hint("Ceiling on system RAM for CPU-offloaded MoE experts + any KV kept in RAM. A model whose plan needs more than this gets sized down (fewer experts offloaded).")}
           </span>
@@ -1012,7 +1012,7 @@
            though it were part of the sizing math. -->
       <div class="mt-3 grid grid-cols-2 md:grid-cols-3 gap-3 text-label">
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Idle unload (s)
             {@render hint("Idle-eviction timeout baked into every model's ttl: a model with no requests for this many seconds is unloaded to free VRAM. 0 = never auto-unload. Saving regenerates the config and applies on each model's next load.")}
           </span>
@@ -1055,9 +1055,9 @@
         <div class="flex items-center gap-2">
           <h6>OOM guard</h6>
           {#if settings?.guardsOverridden}
-            <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+            <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
           {:else}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">default</span>
+            <span class="text-micro font-medium text-txtsecondary">default</span>
           {/if}
         </div>
         <span class="text-micro">
@@ -1077,7 +1077,7 @@
            ADMISSION path calls on every spawn regardless. Greying it out with
            the toggle said it was inert when it was still in force. -->
       <label class="flex flex-col gap-1 text-label mb-3 max-w-xs">
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+        <span class="text-txtsecondary flex items-center gap-1">
           Reserve (GB)
           {@render hint("VRAM left free for OTHER apps that are still growing, and charged only while one actually is: the live ceiling is the budget minus foreign usage above its idle baseline minus this. On a quiet machine it costs nothing. The case it exists for is a game that has just claimed 8GB and is not done allocating - loading a model into the exact leftovers puts the next allocation, from either side, into shared memory. Distinct from Headroom above, which pads every model's own size estimate and is charged always.")}
         </span>
@@ -1100,7 +1100,7 @@
       </label>
 
       <label class="flex flex-col gap-1 text-label max-w-xs" class:opacity-50={!gEvict}>
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+        <span class="text-txtsecondary flex items-center gap-1">
           Grace (s)
           {@render hint("How long the resident set must stay over the live ceiling before anything is unloaded. This is the anti-thrash delay: a shader compile or a video decode spikes VRAM for a second or two, and a short grace would evict a model because of it. Minimum 1 - to disable shedding entirely, use the toggle above.")}
         </span>
@@ -1120,7 +1120,7 @@
       </div>
 
       <label class="flex flex-col gap-1 text-label mb-3 max-w-xs">
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+        <span class="text-txtsecondary flex items-center gap-1">
           Minimum GPU share
           {@render hint("The admission floor for the spawn-time sizer: the least of a model's layers that must end up on the GPU for the load to go ahead. At 0.5, a model that could only get 40% of itself onto the card - because something else took the VRAM - is refused rather than launched at a crawl over PCIe. Lower it to allow heavier CPU offload, or set 0 to always launch whatever fits.")}
         </span>
@@ -1165,7 +1165,7 @@
         <h6 class="!m-0">Advanced</h6>
         <span class="text-micro">{advOpen ? "▾" : "▸"}</span>
         {#if settings?.advancedOverridden}
-          <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+          <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
         {/if}
       </button>
 
@@ -1178,7 +1178,7 @@
 
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-label">
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Compute buffer ×
               {@render hint("Scales the modeled GPU compute buffer (logits + activations) before it is charged against the VRAM budget. Raise it if models with very large vocabularies spill; lower it to reclaim budget on models that never do.")}
             </span>
@@ -1186,7 +1186,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.computeBufFactor}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Vision overhead (GB)
               {@render hint("VRAM reserved for a vision model's CLIP/projector weights and image buffers, which are not part of the gguf the sizer measures.")}
             </span>
@@ -1194,7 +1194,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionOverheadGB}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Min GPU VRAM (GB)
               {@render hint("Smallest adapter that counts as inference VRAM. Below this a GPU is normally ignored entirely. An integrated GPU is the exception: its own memory is a slice of system RAM, so its shared pool is what counts (see Shared memory below), and an APU with no other GPU keeps the whole budget instead of being dropped.")}
             </span>
@@ -1202,7 +1202,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.minGpuVramGB}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Shared memory
               {@render hint("How much of the system memory a GPU can address (AMD GTT, the aperture a card maps host RAM into) counts toward the VRAM budget. Auto counts it only for an integrated GPU, whose real usable pool is exactly that - a discrete card's aperture is far slower than its own memory and is not budget. On/Off override the guess.")}
             </span>
@@ -1214,7 +1214,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.sharedMemory || "auto"}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Pool integrated GPU
               {@render hint("Let an integrated GPU be a split target beside a real card (-sm layer --tensor-split). Off by default: layers on an iGPU are slower than the RAM-bound ones they replace, so splitting across one costs more than it buys. An APU with no other GPU is used either way.")}
             </span>
@@ -1224,7 +1224,7 @@
             <span class="text-micro text-txtsecondary">default off</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Vision context
               {@render hint("Default context window (tokens) for the auto-generated vision variant of a model. Images eat context fast, but a large window here costs VRAM on every vision load.")}
             </span>
@@ -1232,7 +1232,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionCtx}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               MoE context target
               {@render hint("Context window the sizer aims for on mixture-of-experts models before it starts trading context away for GPU layers.")}
             </span>
@@ -1240,7 +1240,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.moeCtxTarget}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Max parallel slots
               {@render hint("Upper bound on a model's Parallel slots (--parallel). A guard against typos, not a memory limit: the estimate charges every slot's KV, so the card decides how many fit. Raise it for a fleet of many short-context agents.")}
             </span>
@@ -1248,7 +1248,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.maxParallelSlots}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Dense min context
               {@render hint("Floor for dense models: the sizer will not walk the ladder below this, even if that means offloading more layers to the CPU.")}
             </span>
@@ -1256,7 +1256,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.denseMinCtx}</span>
           </label>
           <label class="flex flex-col gap-1 col-span-2">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Dense context ladder
               {@render hint("Context ceiling for a dense model, largest first: the top rung caps how far the sizer may grow the window, and within that cap it takes the largest context whose KV cache fits the budget (rounded to 4096). Keep the top rung at or above the trained window of your largest-context model, or that model will be pinned below it. Comma-separated; entries that are not positive numbers are dropped.")}
             </span>
@@ -1264,7 +1264,7 @@
             <span class="text-micro text-txtsecondary">default {(settings?.advancedDefaults.denseCtxLadder ?? []).join(", ")}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Threads
               {@render hint("CPU threads passed to every backend (-t). Leave at the default unless you are pinning cores; oversubscribing slows generation rather than speeding it up.")}
             </span>
@@ -1272,7 +1272,7 @@
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.threads}</span>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+            <span class="text-txtsecondary flex items-center gap-1">
               Health timeout (s)
               {@render hint("How long a backend has to come up and answer its health check before the load is declared failed. Raise it for very large models on slow disks - a load that is merely slow otherwise looks like a crash.")}
             </span>
@@ -1599,13 +1599,13 @@
         </div>
         <label class="flex items-center gap-2 text-sm">
           <Toggle size="sm" bind:checked={slotEnable} />
-          <span class="text-txtsecondary text-micro font-medium uppercase tracking-wide">Enable</span>
+          <span class="text-txtsecondary text-micro font-medium ">Enable</span>
         </label>
       </div>
 
       <div class="grid grid-cols-2 gap-3 text-label">
         <label class="flex flex-col gap-1 col-span-2">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Directory
             {@render hint("Folder for the .bin KV snapshots (also passed to llama-server as --slot-save-path). Defaults to a .cache folder next to the Quartermaster binary.")}
           </span>
@@ -1625,7 +1625,7 @@
           </div>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Min context to save
             {@render hint("Only persist a conversation whose live KV is at least this many tokens - cheap chats aren't worth the disk write.")}
           </span>
@@ -1636,7 +1636,7 @@
           <span class="text-micro text-txtsecondary">tokens · default 30000</span>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Max disk size
             {@render hint("Total budget for saved snapshots. Oldest are evicted (LRU) once this or the session cap is exceeded.")}
           </span>
@@ -1647,7 +1647,7 @@
           <span class="text-micro text-txtsecondary">GB · default 10</span>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Max sessions
             {@render hint("Cap on the number of saved conversations. Oldest evicted (LRU) past this.")}
           </span>
@@ -1658,7 +1658,7 @@
           <span class="text-micro text-txtsecondary">files · default 20</span>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Delete unused after (days)
             {@render hint("Snapshots not restored or saved for this many days are deleted. 0 = 7.")}
           </span>
@@ -1670,7 +1670,7 @@
         </label>
         <label class="col-span-2 flex items-center gap-2 pt-1">
           <Toggle size="sm" bind:checked={slotPreamble} disabled={!slotEnable} />
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
+          <span class="text-txtsecondary flex items-center gap-1">
             Preamble caches
             {@render hint("The OTHER half of the feature: one shared system+tools KV per agent (not per chat), prefilled once and reused as the seed of every cold load that sends the same preamble. Minted unprompted on an agent's first request, hundreds of MB each, and NOT counted against the disk / session caps above (only the newest 3 per model are kept), which is why it switches off separately.\n\nOff here means no model mints or restores one; a single model can also be excluded from its config editor. Conversation snapshots are unaffected either way.")}
           </span>
@@ -1709,7 +1709,7 @@
       </div>
 
       {#if backendRegOpen}
-      <p class="text-[0.7rem] text-txtsecondary mb-4">
+      <p class="text-micro text-txtsecondary mb-4">
         Blank groups fall back to the built-in defaults (llama-server on PATH, sd/tts as siblings).
       </p>
 
@@ -1718,8 +1718,8 @@
           <section class="rounded-md border border-card-border bg-surface/40">
             <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
               <span class="text-[0.8125rem] text-txtmain">{g.cls.label}</span>
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary border border-card-border rounded px-1.5 py-0.5">{g.cls.id}</span>
-              <span class="text-[0.7rem] text-txtsecondary truncate">{g.cls.blurb}</span>
+              <span class="text-micro font-medium text-txtsecondary border border-card-border rounded px-1.5 py-0.5">{g.cls.id}</span>
+              <span class="text-micro text-txtsecondary truncate">{g.cls.blurb}</span>
               <button
                 type="button"
                 class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1"
@@ -1728,7 +1728,7 @@
             </header>
 
             {#if g.rows.length === 0}
-              <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None registered.</p>
+              <p class="px-3 py-2.5 text-micro text-txtsecondary">None registered.</p>
             {:else}
               <div class="flex flex-col divide-y divide-card-border">
                 {#each g.rows as { be, i } (be.id)}
@@ -1775,7 +1775,7 @@
                       class="flex-1 min-w-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary {be.managed ? 'opacity-60' : ''}"
                     />
                     {#if be.managed}
-                      <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-primary border border-primary rounded px-1.5 py-0.5">installed</span>
+                      <span class="shrink-0 text-micro font-medium text-primary border border-primary rounded px-1.5 py-0.5">installed</span>
                     {:else}
                       <button
                         type="button" use:tip={"Browse…"} aria-label="Browse for executable"
@@ -1854,7 +1854,7 @@
         </div>
 
         {#if enhancersOpen}
-        <p class="text-[0.7rem] text-txtsecondary mb-4">
+        <p class="text-micro text-txtsecondary mb-4">
           Rows with a blank model id are dropped on save. A vision enhancer needs no separate
           projector entry: Quartermaster wires a model's mmproj on every profile of that model, so
           naming the model is enough. Its <span class="font-mono">-vision</span> id is the same
@@ -1862,7 +1862,7 @@
         </p>
 
         {#if enhancers.length === 0}
-          <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None configured.</p>
+          <p class="px-3 py-2.5 text-micro text-txtsecondary">None configured.</p>
         {:else}
           <div class="flex flex-col gap-3">
             {#each enhancers as e, i (i)}
@@ -1881,7 +1881,7 @@
                   />
                   <label class="flex items-center gap-2 shrink-0 text-txtsecondary" use:tip={"Turn on when the enhancer should also see the reference image(s) it is rewriting."}>
                     <input type="checkbox" class="accent-primary" bind:checked={e.vision} />
-                    <span class="text-micro uppercase tracking-wide">vision</span>
+                    <span class="text-micro ">vision</span>
                   </label>
                   {#if visionMismatch(e)}
                     <span class="text-micro text-warning shrink-0" use:tip={"This model has no mmproj projector wired, so the images will be ignored. Quartermaster pairs a projector automatically when it sits beside the weights; otherwise point the model's own config editor at one."}>
@@ -1940,19 +1940,19 @@
           {@render hint("For image models Quartermaster cannot detect on its own, typically single-file .safetensors diffusion models that need a separate VAE and text encoder. Each row becomes a normal model entry; tune cfg, steps and offload in that model's config editor.")}
           <button
             type="button"
-            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1 uppercase tracking-wide hover:border-primary hover:text-primary"
+            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1 hover:border-primary hover:text-primary"
             onclick={addExtraModel}
           ><Plus size={12} /> Add</button>
         </div>
 
         {#if extraOpen}
-        <p class="text-[0.7rem] text-txtsecondary mb-4">
+        <p class="text-micro text-txtsecondary mb-4">
           Use --diffusion-model for a bare DiT with separate encoders, -m for an all-in-one
           checkpoint. Rows from the generate file are read-only here, but you can remove them.
         </p>
 
         {#if extraModels.length === 0}
-          <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None configured.</p>
+          <p class="px-3 py-2.5 text-micro text-txtsecondary">None configured.</p>
         {:else}
           <div class="flex flex-col gap-3">
             {#each extraModels as m, i (i)}

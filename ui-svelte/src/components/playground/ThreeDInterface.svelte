@@ -393,7 +393,7 @@
 
           <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-3">
             <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Profile {@render hint("The coordinate resolution the model works at. 1024 is the higher-quality profile and is not safe on every GPU: it can exhaust VRAM or fail the texture bake.")}
               </span>
               <div class="seg w-full" role="group" aria-label="Profile">
@@ -409,7 +409,7 @@
               </div>
             </div>
             <div class="flex flex-col gap-2">
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Texture</span>
+              <span class="text-micro font-medium text-txtsecondary">Texture</span>
               <div class="seg w-full" role="group" aria-label="Texture size">
                 {#each TEXTURE_SIZE_OPTIONS as o (o.value)}
                   <button
@@ -422,7 +422,7 @@
               </div>
             </div>
             <label class="flex items-center gap-2 cursor-pointer">
-              <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Shape only {@render hint("Geometry with no texture bake. Much faster, and the resulting GLB is a fraction of the size.")}
               </span>
               <span class="ml-auto"><Toggle size="sm" bind:checked={$shapeOnlyStore} /></span>
@@ -432,11 +432,11 @@
           <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
             <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
               <label class="flex flex-col gap-1.5">
-                <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Steps</span>
+                <span class="text-micro font-medium text-txtsecondary">Steps</span>
                 <input type="number" min="1" max="100" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$stepsStore} />
               </label>
               <div class="flex flex-col gap-1.5">
-                <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Seed</span>
+                <span class="text-micro font-medium text-txtsecondary">Seed</span>
                 <div class="flex items-stretch gap-1.5">
                   <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$seedStore} />
                   <button class="btn btn--sm btn--icon shrink-0" aria-pressed={$seedStore === -1} onclick={() => ($seedStore = -1)} use:tip={"Random seed each run (-1)"} aria-label="Random seed">
@@ -551,14 +551,14 @@
           <div class="shrink-0 px-6 pb-3">
             <div class="max-w-3xl mx-auto flex items-center gap-3 rounded-xl border border-card-border bg-surface px-3.5 py-2.5">
               <img src={t.image} alt="source" class="h-12 w-auto rounded-md border border-card-border object-contain" />
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Source image</span>
+              <span class="text-micro font-medium text-txtsecondary">Source image</span>
             </div>
           </div>
         {/if}
 
         {#if turns.length > 0}
           <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 border-t border-card-border-inner min-w-0">
-            <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-txtsecondary">This thread</span>
+            <span class="shrink-0 text-micro font-medium text-txtsecondary">This thread</span>
             <div bind:this={threadEl} class="flex-1 min-w-0 flex gap-2 overflow-x-auto pretty-scroll py-0.5">
               {#each turns as tt, i (i)}
                 <!-- Thumbnailed by the SOURCE image: a mesh has no cheap still,

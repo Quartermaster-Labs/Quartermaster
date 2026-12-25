@@ -701,7 +701,7 @@
            type lists the server's voices. -->
       <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[35%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
         <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">{isVoiceDesign ? "Voice preset" : "Voice"}</span>
+          <span class="text-micro font-medium text-txtsecondary">{isVoiceDesign ? "Voice preset" : "Voice"}</span>
           {#if !isVoiceDesign}
             <span
               class="w-1.5 h-1.5 rounded-full {modelReady || voicesOffline ? 'bg-green-500' : 'bg-txtsecondary/40'}"
@@ -825,14 +825,14 @@
       <div class="flex-1 min-w-0 flex flex-col min-h-0 px-6 max-md:px-3">
         <!-- Takes header: playback volume + auto-play live with the clips they act on. -->
         <div class="flex items-center gap-2.5 h-10 shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Takes</span>
+          <span class="text-micro font-medium text-txtsecondary">Takes</span>
           <span class="font-mono text-micro text-txtsecondary tabular-nums">{turns.length}</span>
           <div class="ml-auto flex items-center gap-2">
             <VolumeX class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
             <input type="range" min="0" max="1" step="0.01" bind:value={$volumeStore} class="w-24 max-sm:w-14 accent-primary" aria-label="Playback volume" />
             <Volume2 class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
             <span class="font-mono text-micro text-txtsecondary tabular-nums w-9 text-right">{Math.round($volumeStore * 100)}%</span>
-            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 border-l border-card-border-inner text-micro font-medium uppercase tracking-wide text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
+            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 border-l border-card-border-inner text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
               <Toggle size="sm" bind:checked={$autoPlayStore} />
               Auto-play
             </label>

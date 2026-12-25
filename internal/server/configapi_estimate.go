@@ -513,7 +513,7 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 
 // savedLaunch is what the served config's command for this id actually
 // launches: its window and its speculative chain. The editor resolves a
-// variant's inherited fields on its own (TypeScript, ModelConfigModal) and
+// variant's inherited fields on its own (TypeScript, ModelParameters) and
 // that resolution has drifted from generate's before: a variant with a blank
 // spec previewed without the model-wide DFlash drafter and promised a 924k
 // window on a twin generated at 217k. With this beside the plan, a form with

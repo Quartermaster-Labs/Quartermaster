@@ -170,11 +170,11 @@
                   <span class="flex-1 min-w-0 truncate text-[0.8125rem] text-txtmain">{e.name}</span>
                 </button>
                 {#if e.modified}
-                  <span class="shrink-0 text-[0.7rem] text-txtsecondary/60">{asDate(e.modified)}</span>
+                  <span class="shrink-0 text-micro text-txtsecondary/60">{asDate(e.modified)}</span>
                 {/if}
-                <span class="shrink-0 w-20 text-right text-[0.7rem] text-txtsecondary tabular-nums">{sizeLabel(e)}</span>
+                <span class="shrink-0 w-20 text-right text-micro text-txtsecondary tabular-nums">{sizeLabel(e)}</span>
                 <button
-                  class="shrink-0 flex items-center gap-1 px-1 py-0.5 rounded-md text-[0.7rem] transition-colors {copied === e.path
+                  class="shrink-0 flex items-center gap-1 px-1 py-0.5 rounded-md text-micro transition-colors {copied === e.path
                     ? 'text-primary'
                     : 'text-txtsecondary/60 hover:text-txtmain'}"
                   onclick={() => copy(e.path)}
@@ -190,7 +190,7 @@
       </div>
 
       {#if folder?.truncated}
-        <div class="px-4 py-2 border-t border-card-border text-[0.7rem] text-txtsecondary">
+        <div class="px-4 py-2 border-t border-card-border text-micro text-txtsecondary">
           Showing the first 4000 entries.
         </div>
       {/if}

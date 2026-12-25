@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -575,6 +576,13 @@ func (s *Server) handleAPIVersion(w http.ResponseWriter, r *http.Request) {
 		"version":    s.build.Version,
 		"commit":     s.build.Commit,
 		"build_date": s.build.Date,
+	}
+	// The machine's name heads the side menu. This route is open to every listener,
+	// so only whoever may use the dashboard is told it.
+	if s.adminAllowed(r) && !isPlaygroundRequest(r) {
+		if host, err := os.Hostname(); err == nil {
+			out["host"] = host
+		}
 	}
 	// Surface the update status so the UI can show an "update available" banner.
 	// blocked/restart come along so the banner can say what will actually happen

@@ -32,7 +32,7 @@
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource/figtree": "^6.0.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@types/three": "^0.186.0",
     "abcjs": "^6.7.2",

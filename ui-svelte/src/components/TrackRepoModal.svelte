@@ -203,7 +203,7 @@
       <!-- Step 1: the repo. Nothing else can be filled in until its releases
            load, because every other field is a choice over real data. -->
       <div class="flex flex-col gap-1">
-        <label class="text-[0.7rem] text-txtsecondary" for="track-repo">GitHub repository</label>
+        <label class="text-micro text-txtsecondary" for="track-repo">GitHub repository</label>
         <div class="flex gap-2">
           <input
             id="track-repo"
@@ -229,7 +229,7 @@
              keeping the parts that identify the flavour. -->
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-[0.7rem] text-txtsecondary">Files in</span>
+            <span class="text-micro text-txtsecondary">Files in</span>
             <Select
               bind:value={tag}
               onchange={(v) => find(v)}
@@ -241,12 +241,12 @@
               ariaLabel="Release tag"
               class="w-56"
             />
-            <label class="ml-auto inline-flex items-center gap-1.5 text-[0.7rem] text-txtsecondary">
+            <label class="ml-auto inline-flex items-center gap-1.5 text-micro text-txtsecondary">
               <Toggle size="sm" bind:checked={showAll} />
               Show every file
             </label>
           </div>
-          <p class="text-[0.7rem] text-txtsecondary">
+          <p class="text-micro text-txtsecondary">
             Tick the build you want. Future releases are matched by what you tick here, so pick the flavour, not the
             version; the version number is filled in automatically each time.
           </p>
@@ -254,7 +254,7 @@
           <div class="max-h-56 overflow-y-auto rounded border border-card-border divide-y divide-card-border">
             {#each visibleAssets as a (a.name)}
               <label
-                class="flex items-center gap-2 px-2 py-1.5 font-mono text-[0.7rem] cursor-pointer hover:bg-card-border/30"
+                class="flex items-center gap-2 px-2 py-1.5 font-mono text-micro cursor-pointer hover:bg-card-border/30"
               >
                 <input
                   type="checkbox"
@@ -270,7 +270,7 @@
                 {/if}
               </label>
             {:else}
-              <p class="px-2 py-2 text-[0.7rem] text-txtsecondary">
+              <p class="px-2 py-2 text-micro text-txtsecondary">
                 No likely builds in this release. Switch release, or tick “Show every file”.
               </p>
             {/each}
@@ -279,7 +279,7 @@
 
         {#if picked.length}
           <div class="flex flex-col gap-2">
-            <span class="text-[0.7rem] text-txtsecondary">Selected builds</span>
+            <span class="text-micro text-txtsecondary">Selected builds</span>
             {#each picked as v (v.asset)}
               <div class="rounded border border-card-border px-2 py-2 flex flex-col gap-1.5">
                 <div class="flex items-center gap-2">
@@ -288,7 +288,7 @@
                     aria-label="Build name"
                     class="w-48 shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-xs text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
                   />
-                  <span class="font-mono text-[0.65rem] text-txtsecondary truncate">{v.asset}</span>
+                  <span class="font-mono text-micro text-txtsecondary truncate">{v.asset}</span>
                   <button
                     type="button"
                     class="ml-auto shrink-0 p-1 rounded text-txtsecondary hover:text-error"
@@ -302,7 +302,7 @@
                 <div class="flex flex-wrap items-center gap-1.5">
                   {#each v.extras ?? [] as e (e)}
                     <span
-                      class="inline-flex items-center gap-1 rounded border border-card-border px-1.5 py-0.5 font-mono text-[0.6rem] text-txtsecondary"
+                      class="inline-flex items-center gap-1 rounded border border-card-border px-1.5 py-0.5 font-mono text-micro text-txtsecondary"
                     >
                       {e}
                       <button type="button" aria-label="Remove companion file" onclick={() => dropExtra(v, e)}
@@ -336,12 +336,12 @@
              look for inside the downloaded archive. -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="flex flex-col gap-1">
-            <span class="text-[0.7rem] text-txtsecondary">What is this backend?</span>
+            <span class="text-micro text-txtsecondary">What is this backend?</span>
             <Select bind:value={kind} onchange={onKindChange} options={kindOptions} ariaLabel="What is this backend?" />
           </div>
 
           <div class="flex flex-col gap-1">
-            <label class="text-[0.7rem] text-txtsecondary" for="track-exe">Executable inside the download</label>
+            <label class="text-micro text-txtsecondary" for="track-exe">Executable inside the download</label>
             <input
               id="track-exe"
               bind:value={exe}
@@ -349,14 +349,14 @@
               disabled={bare}
               class="rounded border border-card-border bg-surface px-2 py-1 font-mono text-xs text-txtmain focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
             />
-            <label class="inline-flex items-center gap-1.5 text-[0.7rem] text-txtsecondary">
+            <label class="inline-flex items-center gap-1.5 text-micro text-txtsecondary">
               <Toggle size="sm" bind:checked={bare} />
               The download is the executable itself
             </label>
           </div>
 
           <div class="flex flex-col gap-1">
-            <label class="text-[0.7rem] text-txtsecondary" for="track-name">Name</label>
+            <label class="text-micro text-txtsecondary" for="track-name">Name</label>
             <input
               id="track-name"
               bind:value={name}
@@ -365,7 +365,7 @@
           </div>
 
           <div class="flex flex-col gap-1">
-            <label class="text-[0.7rem] text-txtsecondary" for="track-blurb">Note (optional)</label>
+            <label class="text-micro text-txtsecondary" for="track-blurb">Note (optional)</label>
             <input
               id="track-blurb"
               bind:value={blurb}
@@ -375,20 +375,20 @@
           </div>
         </div>
       {:else if !loading}
-        <p class="text-[0.7rem] text-txtsecondary">
+        <p class="text-micro text-txtsecondary">
           Paste a repository that publishes its builds as release assets. Its latest release is fetched so you can pick
           the build you want; nothing here has to be typed by hand.
         </p>
       {/if}
 
       {#if err}
-        <p class="font-mono text-[0.65rem] text-error">{err}</p>
+        <p class="font-mono text-micro text-error">{err}</p>
       {/if}
     </div>
 
     <footer class="flex items-center gap-2 px-4 py-3 border-t border-card-border">
       {#if picked.length}
-        <span class="text-[0.7rem] text-txtsecondary">
+        <span class="text-micro text-txtsecondary">
           {picked.length} build{picked.length === 1 ? "" : "s"} selected
         </span>
       {/if}

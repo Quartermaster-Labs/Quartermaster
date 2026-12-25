@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
   import { onMount } from "svelte";
-  import { Eye, EyeOff, Copy, Trash2, Plus, Check, KeyRound, X, SlidersHorizontal, HelpCircle } from "lucide-svelte";
+  import { Eye, EyeOff, Copy, Trash2, Check, X, SlidersHorizontal, HelpCircle } from "lucide-svelte";
 
+  import PageTop from "../components/PageTop.svelte";
   import MultiCombobox, { type ComboOption } from "../components/MultiCombobox.svelte";
 
   import { models, listApiKeys, upsertApiKey, deleteApiKey } from "../stores/api";
@@ -156,62 +157,47 @@
   }
 </script>
 
-<!-- Full-bleed, like Models and Browse: this is a list page, and a centred
-     column left most of the window empty while every key line was still
-     truncating. -->
-<div class="flex flex-col h-full">
-  <!-- Toolbar, matching the other list pages: title left, the page's one action
-       right. The explainer is a tooltip on the ? - it is worth reading once,
-       then it is a paragraph you scroll past forever. -->
-  <div class="flex items-center gap-2 px-3 h-10 border-b border-card-border shrink-0">
-    <h5 class="mb-0">API keys</h5>
-    <button
-      type="button"
-      class="icon-btn shrink-0 text-txtsecondary"
-      use:tip={HELP}
-      aria-label="What API keys are for"
-    >
-      <HelpCircle size={14} />
-    </button>
-    {#if available}
-      <button class="btn btn--sm btn--primary ml-auto shrink-0" onclick={startCreate} disabled={creating}>
-        <Plus size={14} class="mr-1 inline-block -mt-px" />New key
-      </button>
-    {/if}
-  </div>
+<div class="flex h-full flex-col">
+  <PageTop title="API keys">
+    <button type="button" class="icon-btn -ml-1 shrink-0" use:tip={HELP} aria-label="What API keys are for"><HelpCircle size={16} /></button>
+    {#snippet actions()}
+      {#if available}
+        <button class="btn btn--primary" onclick={startCreate} disabled={creating}>New key</button>
+      {/if}
+    {/snippet}
+  </PageTop>
 
   {#if !available}
-    <p class="px-3 py-4 text-sm text-txtsecondary">
+    <p class="px-7 py-4 text-sm text-txtsecondary">
       API-key management requires the server to run with <code class="font-mono">-generate</code>.
     </p>
   {:else}
     {#if loadErr}
-      <p class="shrink-0 border-b border-card-border-inner bg-error/10 px-3 py-2 text-sm text-error">{loadErr}</p>
+      <p class="mx-7 mb-2 shrink-0 rounded-lg bg-error/10 px-4 py-3 text-sm text-error">{loadErr}</p>
     {/if}
 
     <!-- One surface spanning the page: the create form and every key are rows on
          it, hairline-separated, rather than a stack of floating boxes. -->
-    <div class="min-h-0 flex-1 overflow-auto pretty-scroll bg-surface divide-y divide-card-border-inner">
+    <div class="min-h-0 flex-1 overflow-auto pretty-scroll divide-y divide-card-border-inner border-t border-border px-7 max-md:px-4">
       {#if creating}
-        <div class="p-4">
+        <div class="py-4">
           <div class="mb-3 flex items-center gap-2">
-            <KeyRound size={15} class="shrink-0 text-primary" />
             <h6 class="mb-0">New key</h6>
-            <button class="icon-btn ml-auto" onclick={() => (creating = false)} use:tip={"Cancel"} aria-label="Cancel"><X size={14} /></button>
+            <button class="icon-btn ml-auto" onclick={() => (creating = false)} use:tip={"Cancel"} aria-label="Cancel"><X size={16} /></button>
           </div>
 
           <div class="flex flex-wrap items-end gap-3">
             <label class="flex min-w-0 flex-col gap-1">
-              <span class="text-[0.7rem] uppercase tracking-wide text-txtsecondary">Name</span>
+              <span class="text-label text-txtsecondary">Name</span>
               <input
-                class="w-56 rounded border border-card-border bg-background px-2 py-1 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder="e.g. pi-harness"
+                class="h-9 w-64 rounded-xl bg-[var(--color-field)] px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                placeholder="For example, my-app"
                 bind:value={newName}
                 onkeydown={(e) => e.key === "Enter" && create()}
               />
             </label>
-            <button class="btn btn--sm btn--primary ml-auto" onclick={create} disabled={saving}>
-              <Plus size={14} class="mr-1 inline-block -mt-px" />Create
+            <button class="btn btn--primary ml-auto" onclick={create} disabled={saving}>
+              Create
             </button>
           </div>
 
@@ -222,38 +208,30 @@
 
       {#if visibleKeys.length === 0}
         <div class="flex flex-col items-center justify-center gap-2 px-4 py-14 text-center">
-          <KeyRound size={26} class="text-txtsecondary/50" />
           <p class="text-sm text-txtsecondary">No API keys yet.</p>
           {#if !creating}
-            <button class="btn btn--sm" onclick={startCreate}><Plus size={14} class="mr-1 inline-block -mt-px" />Create one</button>
+            <button class="btn" onclick={startCreate}>Create one</button>
           {/if}
         </div>
       {:else}
         {#each visibleKeys as k (k.name)}
           {@const scoped = !!(k.models && k.models.length)}
-          <div class="p-4">
+          <div class="py-4">
             <!-- Identity line: what it is called, how far it reaches, and the
                  secret itself - the three things you open this page for. -->
             <div class="flex flex-wrap items-center gap-2">
-              <KeyRound size={15} class="shrink-0 text-txtsecondary" />
-              <span class="font-mono text-sm font-bold text-txtmain">{k.name}</span>
-              <span
-                class="rounded-full border px-2 py-0.5 text-[0.65rem] font-medium uppercase tracking-wide {scoped
-                  ? 'border-card-border text-txtsecondary'
-                  : 'border-primary/50 text-primary'}"
-              >
-                {scopeLabel(k)}
-              </span>
+              <span class="font-medium text-txtmain">{k.name}</span>
+              <span class="text-sm text-txtsecondary">{scopeLabel(k)}</span>
 
               <div class="ml-auto flex min-w-0 items-center gap-1">
-                <code class="min-w-0 max-w-[22rem] flex-1 truncate rounded border border-card-border bg-background px-2 py-1 font-mono text-xs text-txtsecondary">
+                <code class="min-w-0 max-w-[22rem] flex-1 truncate rounded-full bg-surface px-3 py-1.5 font-mono text-xs text-txtsecondary">
                   {revealed.has(k.name) ? k.key : mask(k.key)}
                 </code>
                 <button class="icon-btn" onclick={() => (revealed = toggle(revealed, k.name))} use:tip={revealed.has(k.name) ? "Hide" : "Show"} aria-label="Reveal key">
-                  {#if revealed.has(k.name)}<EyeOff size={14} />{:else}<Eye size={14} />{/if}
+                  {#if revealed.has(k.name)}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                 </button>
                 <button class="icon-btn" onclick={() => copy(k.key)} use:tip={"Copy"} aria-label="Copy key">
-                  {#if copied === k.key}<Check size={14} class="text-primary" />{:else}<Copy size={14} />{/if}
+                  {#if copied === k.key}<Check size={16} class="text-primary" />{:else}<Copy size={16} />{/if}
                 </button>
                 <button
                   class="icon-btn"
@@ -261,8 +239,8 @@
                   onclick={() => (editingScope === k.name ? (editingScope = null) : startEdit(k))}
                   use:tip={"Edit scope"}
                   aria-label="Edit scope"
-                ><SlidersHorizontal size={14} /></button>
-                <button class="icon-btn hover:text-error" onclick={() => remove(k.name)} use:tip={"Delete key"} aria-label="Delete key"><Trash2 size={14} /></button>
+                ><SlidersHorizontal size={16} /></button>
+                <button class="icon-btn hover:text-error" onclick={() => remove(k.name)} use:tip={"Delete key"} aria-label="Delete key"><Trash2 size={16} /></button>
               </div>
             </div>
 
@@ -270,13 +248,13 @@
             {#if editingScope === k.name}
               {@render picker(editScope, (next) => (editScope = next))}
               <div class="mt-3 flex gap-2">
-                <button class="btn btn--sm btn--primary" onclick={() => saveScope(k.name)} disabled={saving}>Save scope</button>
-                <button class="btn btn--sm" onclick={() => (editingScope = null)}>Cancel</button>
+                <button class="btn btn--primary" onclick={() => saveScope(k.name)} disabled={saving}>Save scope</button>
+                <button class="btn" onclick={() => (editingScope = null)}>Cancel</button>
               </div>
             {:else if scoped}
-              <div class="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
                 {#each k.models ?? [] as m (m)}
-                  <span class="rounded bg-secondary/60 px-1.5 py-0.5 font-mono text-[0.7rem] text-txtsecondary">{m}</span>
+                  <span class="rounded-full bg-surface px-2.5 py-1 text-label text-txtsecondary">{m}</span>
                 {/each}
               </div>
             {/if}
@@ -290,7 +268,7 @@
 <!-- Scope field: search-and-tick dropdown. `sel` is the current Set; `set` swaps in a new one. -->
 {#snippet picker(sel: Set<string>, set: (next: Set<string>) => void)}
   <div class="mt-3 max-w-3xl">
-    <p class="mb-1 text-[0.7rem] uppercase tracking-wide text-txtsecondary">
+    <p class="mb-1 text-label text-txtsecondary">
       Allowed models <span class="normal-case">({sel.size === 0 ? "none selected = full access" : `${sel.size} selected`})</span>
     </p>
     <MultiCombobox

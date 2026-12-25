@@ -20,17 +20,19 @@ export type ModelCategory = "llm" | "image" | "video" | "3d" | "segment" | "musi
 
 // Sub-menu order under the Models tab. LLM is the catch-all default.
 export const MODEL_CATEGORIES: { id: ModelCategory; label: string }[] = [
-  { id: "llm", label: "LLM" },
-  { id: "image", label: "Image" },
+  { id: "llm", label: "Chat" },
+  { id: "image", label: "Pictures" },
   { id: "video", label: "Video" },
   { id: "3d", label: "3D" },
-  { id: "segment", label: "Segment" },
+  { id: "segment", label: "Cut-outs" },
   { id: "music", label: "Music" },
-  { id: "tts", label: "TTS" },
-  { id: "transcribe", label: "Transcribe" },
-  { id: "embed", label: "Embed" },
-  { id: "decision", label: "Decision" },
+  { id: "tts", label: "Voices" },
+  { id: "transcribe", label: "Transcription" },
+  { id: "embed", label: "Embeddings" },
+  { id: "decision", label: "Decisions" },
 ];
+
+export const CATEGORY_LABEL = Object.fromEntries(MODEL_CATEGORIES.map((c) => [c.id, c.label])) as Record<ModelCategory, string>;
 
 // The Models page's top tabs: categories grouped by what they work on, so the
 // bar stays three tabs however many categories exist. Every category belongs to

@@ -65,7 +65,7 @@
     {#if !blocked}
       <button
         type="button"
-        class="whitespace-nowrap bg-primary px-2.5 font-semibold uppercase tracking-wider text-btn-primary-text transition-colors hover:bg-primary-hover disabled:opacity-80 tabular-nums"
+        class="whitespace-nowrap bg-primary px-2.5 font-semibold text-btn-primary-text transition-colors hover:bg-primary-hover disabled:opacity-80 tabular-nums"
         disabled={$updateBusy}
         use:tip={installTip}
         onclick={() => applyUpdate()}

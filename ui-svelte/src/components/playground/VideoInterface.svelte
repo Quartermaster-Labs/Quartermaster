@@ -989,7 +989,7 @@
 
           <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-3">
             <div class="flex flex-col gap-2">
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Aspect</span>
+              <span class="text-micro font-medium text-txtsecondary">Aspect</span>
               <div class="seg w-full" role="group" aria-label="Aspect ratio">
                 {#each ASPECTS as a (a.value)}
                   <button class="flex-1 !px-0 font-mono !normal-case !tracking-normal" aria-pressed={$aspectStore === a.value} disabled={isGenerating} onclick={() => ($aspectStore = a.value)} use:tip={a.label}>{a.value}</button>
@@ -997,7 +997,7 @@
               </div>
             </div>
             <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Size
                 <span class="ml-auto font-mono normal-case tracking-normal tabular-nums text-txtmain">{$selectedSizeStore.replace("x", "×")}</span>
               </span>
@@ -1018,13 +1018,13 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div class="flex flex-col gap-1.5">
-                <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                   Length {@render hint("How long the clip plays. Seconds are frames divided by fps, so the rungs are not round numbers: the backend's grid is defined in FRAMES (17k+5 for MiniMax-H3, 4n+1 for the rest) and it rounds anything off-grid UP, which is why only exact values are offered. Time and VRAM both scale with length.")}
                 </span>
                 <Select bind:value={$framesStore} disabled={isGenerating} compact options={lengthOptions} />
               </div>
               <div class="flex flex-col gap-1.5">
-                <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">FPS</span>
+                <span class="text-micro font-medium text-txtsecondary">FPS</span>
                 <div class="seg w-full" role="group" aria-label="Frames per second">
                   {#each fpsOptions as f (f)}
                     <button class="flex-1 !px-0 font-mono" aria-pressed={$fpsStore === String(f)} disabled={isGenerating} onclick={() => ($fpsStore = String(f))}>{f}</button>
@@ -1037,17 +1037,17 @@
           <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
             <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
               <label class="flex flex-col gap-1.5">
-                <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Steps</span>
+                <span class="text-micro font-medium text-txtsecondary">Steps</span>
                 <input type="number" min="1" max="150" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$stepsStore} />
               </label>
               <label class="flex flex-col gap-1.5">
-                <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                   CFG {@render hint("Guidance. MiniMax-H3 is conditioned at 1.0 and washes out above it; Wan wants about 5. Nothing rejects a bad value, it just renders badly.")}
                 </span>
                 <input type="number" min="1" max="30" step="0.5" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$cfgScaleStore} />
               </label>
               <div class="col-span-2 flex flex-col gap-1.5">
-                <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Seed</span>
+                <span class="text-micro font-medium text-txtsecondary">Seed</span>
                 <div class="flex items-stretch gap-1.5">
                   <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$seedStore} />
                   <button class="btn btn--sm btn--icon shrink-0" aria-pressed={$seedStore === -1} onclick={() => ($seedStore = -1)} use:tip={"Random seed each render (-1)"} aria-label="Random seed">
@@ -1066,7 +1066,7 @@
           <!-- Advanced: the knobs most renders never touch. -->
           <div class="border-b border-card-border-inner">
             <button
-              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium uppercase tracking-wide text-txtsecondary hover:text-txtmain transition-colors"
+              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium text-txtsecondary hover:text-txtmain transition-colors"
               aria-expanded={showSettings}
               onclick={() => (showSettings = !showSettings)}
             >
@@ -1077,11 +1077,11 @@
               <div class="px-4 pb-3.5 flex flex-col gap-3" transition:slide={{ duration: 150 }}>
                 <div class="grid grid-cols-2 gap-3">
                   <div class="flex flex-col gap-1.5">
-                    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Sampler</span>
+                    <span class="text-micro font-medium text-txtsecondary">Sampler</span>
                     <Select bind:value={$samplerStore} compact options={SAMPLER_OPTIONS} />
                   </div>
                   <div class="flex flex-col gap-1.5">
-                    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Scheduler</span>
+                    <span class="text-micro font-medium text-txtsecondary">Scheduler</span>
                     <Select bind:value={$schedulerStore} compact options={SCHEDULER_OPTIONS} />
                   </div>
                 </div>
@@ -1091,7 +1091,7 @@
                      is why Steps stays at the base model's 20 until one is selected. -->
                 <div class="flex flex-col gap-1.5 pt-2.5 border-t border-card-border-inner">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">LoRAs</span>
+                    <span class="text-micro font-medium text-txtsecondary">LoRAs</span>
                     {@render hint("Adapters found next to the model file. Listing them loads the model. A turbo LoRA (4 or 8 step) also needs Steps lowered to match.")}
                     <button
                       class="btn btn--sm btn--ghost ml-auto h-6"
@@ -1286,7 +1286,7 @@
 
         {#if turns.length > 0}
           <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 border-t border-card-border-inner min-w-0">
-            <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-txtsecondary">This thread</span>
+            <span class="shrink-0 text-micro font-medium text-txtsecondary">This thread</span>
             <div bind:this={threadEl} class="flex-1 min-w-0 flex gap-2 overflow-x-auto pretty-scroll py-0.5">
               {#each turns as tt, i (i)}
                 <button

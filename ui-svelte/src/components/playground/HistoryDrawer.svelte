@@ -55,7 +55,7 @@
      reflowing the rows while it animates. -->
 <aside class="w-[16.25rem] h-full flex flex-col min-h-0 bg-rail border-r border-card-border-inner">
   <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
-    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">{heading}</span>
+    <span class="text-micro font-medium text-txtsecondary">{heading}</span>
     <span class="font-mono text-micro text-txtsecondary tabular-nums">{sessions.length}</span>
   </div>
 
@@ -83,7 +83,7 @@
 
   <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll pb-2">
     {#each groups as g (g.label)}
-      <div class="px-4 pt-3 pb-1 text-micro font-medium uppercase tracking-wide text-txtsecondary">{g.label}</div>
+      <div class="px-4 pt-3 pb-1 text-micro font-medium text-txtsecondary">{g.label}</div>
       {#each g.rows as s (s.id)}
         {@const on = s.id === activeId}
         {@const thumbs = thumbsFor ? thumbsFor(s.id) : []}

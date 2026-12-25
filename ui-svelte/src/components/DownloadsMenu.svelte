@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
-  // Downloads, as a browser does it: one icon on the status rail with a live
+  // Downloads, as a browser does it: one icon in the side menu with a live
   // count, opening a small panel of what is running and what recently landed.
   //
   // It is a menu rather than a page because monitoring a download is a glance,
@@ -167,8 +167,7 @@
     }
   }
 
-  // The panel closes behind the modal: it is a hover-ish menu on the status
-  // rail, and leaving it stacked under a dialog reads as two things open.
+  // The panel closes behind the modal: it is a menu, and leaving it stacked under a dialog reads as two things open.
   function showInApp(dir: string): void {
     folderPath = dir;
     folderOpen = true;
@@ -187,21 +186,16 @@
 />
 
 <div class="shrink-0">
-  <!-- Same read as the rail's "Unload all" button beside it: main-text coloured,
-       outlined on hover. The border is always there but transparent until
-       hovered, or the row would shift by a pixel as it appears. -->
   <button
-    class="relative flex items-center gap-1 px-1.5 py-1 rounded-md border border-transparent text-txtmain transition-colors {open
-      ? 'bg-secondary/60 border-btn-border'
-      : 'hover:border-card-border hover:bg-secondary/40'}"
+    class="icon-btn {open ? 'bg-secondary text-txtmain' : ''} {$hubActiveCount ? '!w-auto gap-1 px-2' : ''}"
     onclick={toggle}
     use:tip={"Downloads"}
     aria-label="Downloads"
     aria-expanded={open}
   >
-    <ArrowDownToLine class="w-4 h-4 {$hubActiveCount ? 'text-primary' : ''}" />
+    <ArrowDownToLine class="w-[17px] h-[17px] {$hubActiveCount ? 'text-primary' : ''}" />
     {#if $hubActiveCount}
-      <span class="text-[0.6rem] tabular-nums text-primary">{$hubActiveCount}</span>
+      <span class="text-micro tabular-nums text-primary">{$hubActiveCount}</span>
     {/if}
   </button>
 </div>
@@ -219,16 +213,15 @@
     }}
   ></div>
 
-  <!-- Fixed, not absolute: the status rail is an overflow-x-auto strip, which
-       would clip a panel positioned inside it. -->
-  <div class="fixed right-3 top-11 z-50 w-[26rem] max-w-[calc(100vw/var(--qm-scale)-1.5rem)] rounded-md border border-card-border bg-surface shadow-xl font-mono text-xs overflow-hidden">
+  <!-- Fixed, not absolute: it is wider than the side menu it opens from. -->
+  <div class="fixed bottom-14 left-3 z-50 w-[26rem] max-w-[calc(100vw/var(--qm-scale)-1.5rem)] overflow-hidden rounded-xl bg-surface-2 text-label shadow-2xl shadow-black/40">
     <div class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
-      <span class="uppercase tracking-[0.15em] text-[0.6rem] text-txtsecondary">Downloads</span>
-      <a href="/browse" use:link class="ml-auto text-[0.6rem] text-primary hover:underline" onclick={() => (open = false)}>Browse models</a>
+      <span class="text-micro text-txtsecondary">Downloads</span>
+      <a href="/browse" use:link class="ml-auto text-micro text-primary hover:underline" onclick={() => (open = false)}>Find models</a>
     </div>
 
     {#if err}
-      <div class="px-3 py-2 text-[0.65rem] text-error border-b border-card-border">{err}</div>
+      <div class="px-3 py-2 text-micro text-error border-b border-card-border">{err}</div>
     {/if}
 
     <!-- The empty state sits OUTSIDE the scroller, and the scroller only exists
@@ -238,9 +231,9 @@
          sliver. overflow-x-hidden for the same reason sideways: a sub-pixel
          horizontal bar would steal height and drag in the vertical one. -->
     {#if !active.length && !history.length}
-      <div class="px-3 py-4 text-[0.65rem] text-txtsecondary">
-        Nothing downloaded this session. Pick a quant on the
-        <a href="/browse" use:link class="text-primary underline" onclick={() => (open = false)}>Browse</a> page.
+      <div class="px-3 py-4 text-micro text-txtsecondary">
+        Nothing downloaded this session. Pick a model on the
+        <a href="/browse" use:link class="text-primary underline" onclick={() => (open = false)}>Discover</a> page.
       </div>
     {:else}
     <div class="max-h-[24rem] overflow-y-auto overflow-x-hidden pretty-scroll">
@@ -250,7 +243,7 @@
             <HubAvatar author={j.repo.split("/")[0] ?? ""} source={j.source} size="w-6 h-6" />
             <div class="min-w-0 flex-1">
               <div class="text-txtmain truncate">{j.repo}</div>
-              <div class="text-[0.6rem] text-txtsecondary tabular-nums truncate">
+              <div class="text-micro text-txtsecondary tabular-nums truncate">
                 {j.label ? j.label + " · " : ""}{j.phase}
                 {#if j.files.length > 1}· {j.files.filter((f) => f.done >= f.size && f.size).length}/{j.files.length} files{/if}
               </div>
@@ -280,7 +273,7 @@
               style="width:{pct(j)}%"
             ></div>
           </div>
-          <div class="flex items-center gap-2 text-[0.6rem] text-txtsecondary tabular-nums">
+          <div class="flex items-center gap-2 text-micro text-txtsecondary tabular-nums">
             <span>{humanBytes(j.downloaded)} / {humanBytes(j.total)}</span>
             {#if rateLabel(j)}<span>{rateLabel(j)}</span>{/if}
             {#if eta(j)}<span class="ml-auto">{eta(j)}</span>{/if}
@@ -289,7 +282,7 @@
             <!-- Inline rather than a window.confirm(): it names the amount that
                  is about to be thrown away, which is the fact the decision turns
                  on, and it can't be suppressed by the browser's "block dialogs". -->
-            <div class="flex items-center gap-2 rounded border border-error/40 bg-error/10 px-2 py-1.5 text-[0.6rem]">
+            <div class="flex items-center gap-2 rounded border border-error/40 bg-error/10 px-2 py-1.5 text-micro">
               <span class="text-txtmain">Delete {humanBytes(j.downloaded)} already downloaded?</span>
               <button class="ml-auto btn btn--sm" onclick={() => (confirming = null)}>Keep</button>
               <button class="btn btn--sm btn--danger" onclick={() => cancel(j)}>Delete</button>
@@ -312,11 +305,11 @@
               {/if}
               <span class="text-txtmain truncate">{j.repo}</span>
             </div>
-            <div class="text-[0.6rem] text-txtsecondary tabular-nums">
+            <div class="text-micro text-txtsecondary tabular-nums">
               {j.label ? j.label + " · " : ""}{j.phase} · {humanBytes(j.downloaded)}
             </div>
             {#if j.error}
-              <div class="text-[0.6rem] text-error">
+              <div class="text-micro text-error">
                 {j.error}
                 {#if j.gated}
                   <a class="underline ml-1" href={hubURL(j.repo)} target="_blank" rel="noreferrer">Accept the license</a>
@@ -325,7 +318,7 @@
             {/if}
             {#if j.phase === "done" && j.dir}
               <button
-                class="flex w-full cursor-pointer items-center gap-1 text-left text-[0.6rem] text-txtsecondary hover:text-primary hover:underline transition-colors"
+                class="flex w-full cursor-pointer items-center gap-1 text-left text-micro text-txtsecondary hover:text-primary hover:underline transition-colors"
                 use:tip={canReveal ? "Open this folder" : "Browse this folder"}
                 onclick={() => reveal(j.dir)}
               >
@@ -338,7 +331,7 @@
     </div>
     {/if}
 
-    <div class="flex items-center gap-2 px-3 py-1.5 border-t border-card-border text-[0.6rem]">
+    <div class="flex items-center gap-2 px-3 py-1.5 border-t border-card-border text-micro">
       <button class="inline-flex cursor-pointer items-center gap-1 text-primary hover:underline" onclick={() => reveal()}>
         <FolderOpen class="w-3 h-3" /> {canReveal ? "Open" : "Browse"} models folder
       </button>

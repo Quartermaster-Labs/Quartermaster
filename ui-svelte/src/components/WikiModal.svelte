@@ -81,7 +81,7 @@
           <div class="flex-1 overflow-y-auto pretty-scroll p-1.5 flex flex-col gap-2">
             {#each groups as group (group.title)}
               <div class="flex flex-col gap-0.5">
-                <div class="px-2.5 pt-1 pb-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-txtsecondary/70">
+                <div class="px-2.5 pt-1 pb-0.5 text-micro font-semibold text-txtsecondary/70">
                   {group.title}
                 </div>
                 {#each group.items as a (a.id)}

@@ -31,15 +31,15 @@
 </script>
 
 <details class="group">
-  <summary class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain">
+  <summary class="cfg-fold">
     Environment variables {!variant && count ? `(${count})` : ""}
     {#if issues.length}
-      <span class="ml-2 rounded px-1.5 py-0.5 text-[0.6rem] normal-case bg-error/10 text-error"
+      <span class="rounded-full px-2 py-0.5 text-micro bg-error/10 text-error"
         >{issues.length === 1 ? "1 issue" : `${issues.length} issues`}</span
       >
     {/if}
   </summary>
-  <p class="text-xs text-txtsecondary mt-2">
+  <p class="text-label text-txtsecondary mt-1">
     {#if variant}
       Empty = inherit the model's variables; lines here are added on top (same name wins);
       <code>none</code> = run this variant without the model's.
@@ -53,9 +53,9 @@
     spellcheck="false"
     rows="4"
     {placeholder}
-    class="mt-2 w-full bg-background rounded border {issues.length
+    class="mt-2 w-full rounded-xl border bg-[var(--color-field)] {issues.length
       ? 'border-error'
-      : 'border-card-border'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain"
+      : 'border-transparent'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain"
   ></textarea>
   {#if issues.length}
     <ul class="mt-1 space-y-1 text-xs text-error">

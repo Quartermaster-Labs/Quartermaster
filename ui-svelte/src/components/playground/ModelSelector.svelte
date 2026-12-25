@@ -294,7 +294,7 @@
              its row. Sticky so it stays reachable while scrolling a long
              catalog; that section's own heading is skipped below. -->
         <div class="sticky top-0 z-10 bg-surface flex items-center gap-2 pl-2.5 pr-2 pt-1.5 pb-1">
-          <span class="shrink-0 text-[0.65rem] uppercase tracking-wide text-txtsecondary">{headLabel}</span>
+          <span class="shrink-0 text-micro text-txtsecondary">{headLabel}</span>
           <div class="relative flex-1 min-w-0">
             <Search class="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-txtsecondary pointer-events-none" />
             <input
@@ -323,7 +323,7 @@
         {/if}
         {#each sections as sec (sec.label)}
           {#if sec.label !== headLabel}
-            <div class="px-2.5 py-1 text-[0.65rem] uppercase tracking-wide text-txtsecondary">{sec.label}</div>
+            <div class="px-2.5 py-1 text-micro text-txtsecondary">{sec.label}</div>
           {/if}
           {#each sec.families as fam (fam.key)}
             {#if fam.groups.length > 1}
@@ -334,7 +334,7 @@
                    a single continuous block. Rounded ends close each family. -->
               <div class="my-2 rounded-r border-l-2 border-l-primary/60 bg-primary/[0.06] pb-1">
                 <div
-                  class="px-2.5 pt-1 pb-0.5 font-mono text-[0.65rem] uppercase tracking-wide text-primary"
+                  class="px-2.5 pt-1 pb-0.5 font-mono text-micro text-primary"
                   use:tip={`${fam.label} - ${fam.groups.length} finetunes of one base model`}
                 >
                   {fam.label}

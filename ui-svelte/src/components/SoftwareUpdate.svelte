@@ -65,12 +65,12 @@
 <div class="mb-6">
   <div class="flex items-baseline gap-2 mb-1">
     <h6>Quartermaster</h6>
-    <span class="font-mono text-[0.65rem] text-txtsecondary truncate">
+    <span class="font-mono text-micro text-txtsecondary truncate">
       {$versionInfo.commit?.substring(0, 7) ?? ""}
       {$versionInfo.build_date && $versionInfo.build_date !== "unknown" ? `· ${$versionInfo.build_date}` : ""}
     </span>
   </div>
-  <p class="text-[0.7rem] text-txtsecondary mb-3">
+  <p class="text-micro text-txtsecondary mb-3">
     Updates swap the running executable in place, with no installer and no wizard. The previous binary is kept beside it until
     the next start, so a bad update can be rolled back.
   </p>
@@ -79,16 +79,16 @@
     <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
       <span class="text-[0.8125rem] text-txtmain">Version</span>
       <span
-        class="font-mono text-[0.6rem] rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
+        class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
         use:tip={"The build running right now"}
       >{$versionInfo.version}</span>
 
       {#if !checks}
-        <span class="font-mono text-[0.6rem] text-txtsecondary">development build (never checks)</span>
+        <span class="font-mono text-micro text-txtsecondary">development build (never checks)</span>
       {:else if available}
-        <span class="font-mono text-[0.6rem] text-primary">update: {latest}</span>
+        <span class="font-mono text-micro text-primary">update: {latest}</span>
       {:else if $updateStatus?.checked_at}
-        <span class="font-mono text-[0.6rem] text-txtsecondary inline-flex items-center gap-1">
+        <span class="font-mono text-micro text-txtsecondary inline-flex items-center gap-1">
           <Check size={11} /> up to date
         </span>
       {/if}
@@ -143,7 +143,7 @@
         {/if}
 
         {#if checkedAgo}
-          <span class="text-[0.65rem] text-txtsecondary">checked {checkedAgo}</span>
+          <span class="text-micro text-txtsecondary">checked {checkedAgo}</span>
         {/if}
       </div>
 
@@ -152,14 +152,14 @@
           <div class="h-1.5 rounded bg-card-border overflow-hidden">
             <div class="h-full bg-primary transition-[width]" style={`width:${pct}%`}></div>
           </div>
-          <span class="font-mono text-[0.65rem] text-txtsecondary">
+          <span class="font-mono text-micro text-txtsecondary">
             {label}{manualRestart ? " · restart the service afterwards to switch over" : ""}
           </span>
         </div>
       {/if}
 
       {#if $updateCheckError}
-        <span class="font-mono text-[0.65rem] text-error">{$updateCheckError}</span>
+        <span class="font-mono text-micro text-error">{$updateCheckError}</span>
       {/if}
 
       <!-- A release exists but this install cannot replace its own binary: a
@@ -167,7 +167,7 @@
            Not an error — the update is real, it just has to come from wherever
            this copy was installed from. -->
       {#if available && blocked}
-        <div class="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-[0.7rem] text-txtmain">
+        <div class="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-micro text-txtmain">
           <AlertTriangle size={13} class="mt-0.5 shrink-0 text-warning" />
           <span>
             {latest} is available, but cannot be installed from here: {blocked}.
@@ -179,7 +179,7 @@
       {/if}
 
       {#if !checks}
-        <p class="text-[0.7rem] text-txtsecondary">
+        <p class="text-micro text-txtsecondary">
           A build from source reports no release version, so there is nothing to compare against and it is never told it
           is out of date. Released builds check on start and every six hours.
         </p>

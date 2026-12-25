@@ -63,7 +63,7 @@
 
 <div class="shrink-0 mb-2.5 rounded-[0.625rem] border border-primary/50 bg-surface p-4 flex flex-col gap-3 shadow-sm">
   <div class="flex items-center gap-2 min-w-0">
-    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0">Now playing</span>
+    <span class="text-micro font-medium text-txtsecondary shrink-0">Now playing</span>
     <span class="shrink-0 rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary">{turn.voice || "Default"}</span>
     {#if turn.model}
       <span class="truncate rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary" use:tip={turn.model}>{turn.model}</span>

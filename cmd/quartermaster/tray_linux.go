@@ -13,15 +13,30 @@ import (
 	"image/png"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/quartermaster-labs/quartermaster/internal/apppaths"
 	"github.com/quartermaster-labs/quartermaster/internal/webkitgtk"
 )
 
-//go:embed favicon.ico
+// One colour, which the desktop replaces with its panel's text colour, so the icon
+// looks like its neighbours on a dark panel and on a light one. A desktop only does
+// that to an icon it reads from a file: pixels sent over the bus are shown as they are.
+//
+//go:embed tray-symbolic.svg
 var trayIcon []byte
+
+// For a panel that takes only pixels.
+//
+//go:embed tray.ico
+var trayPixels []byte
+
+// Not "quartermaster-...": KDE drops the parts after a dash one by one until it
+// knows the name, and would find the app icon.
+const trayIconName = "qmtray-symbolic"
 
 // The tray icon is a service on the session bus: a StatusNotifierItem, whose menu
 // is a com.canonical.dbusmenu. The desktop draws both and calls back on a click,
@@ -149,9 +164,14 @@ func trayVisible() bool {
 }
 
 func (t *tray) export() error {
-	icons, err := pixmaps(trayIcon)
+	icons, err := pixmaps(trayPixels)
 	if err != nil {
 		return err
+	}
+	iconName, iconDir := trayIconName, filepath.Join(apppaths.CacheDir(), "tray")
+	if err := writeTrayIcon(iconDir); err != nil {
+		slog.Warn("tray icon stays in colour", "error", err)
+		iconName, iconDir = "", "" // a name without a file can show as an empty space
 	}
 	item, menu := trayItem{t}, trayMenu{t}
 	err = errors.Join(
@@ -162,16 +182,17 @@ func (t *tray) export() error {
 			"Scroll":                    item.Scroll,
 			"ProvideXdgActivationToken": item.ProvideXdgActivationToken,
 		}, map[string]dbus.Variant{
-			"Category":   dbus.MakeVariant("ApplicationStatus"),
-			"Id":         dbus.MakeVariant("quartermaster"),
-			"Title":      dbus.MakeVariant("Quartermaster"),
-			"Status":     dbus.MakeVariant("Active"),
-			"WindowId":   dbus.MakeVariant(int32(0)),
-			"IconName":   dbus.MakeVariant(""),
-			"IconPixmap": dbus.MakeVariant(icons),
-			"ToolTip":    dbus.MakeVariant(tooltip{Title: "Quartermaster"}),
-			"ItemIsMenu": dbus.MakeVariant(false), // a left click opens the window
-			"Menu":       dbus.MakeVariant(menuPath),
+			"Category":      dbus.MakeVariant("ApplicationStatus"),
+			"Id":            dbus.MakeVariant("quartermaster"),
+			"Title":         dbus.MakeVariant("Quartermaster"),
+			"Status":        dbus.MakeVariant("Active"),
+			"WindowId":      dbus.MakeVariant(int32(0)),
+			"IconName":      dbus.MakeVariant(iconName),
+			"IconThemePath": dbus.MakeVariant(iconDir),
+			"IconPixmap":    dbus.MakeVariant(icons),
+			"ToolTip":       dbus.MakeVariant(tooltip{Title: "Quartermaster"}),
+			"ItemIsMenu":    dbus.MakeVariant(false), // a left click opens the window
+			"Menu":          dbus.MakeVariant(menuPath),
 		}),
 		t.exportInterface(menuPath, menuIface, map[string]any{
 			"GetLayout":          menu.GetLayout,
@@ -192,6 +213,13 @@ func (t *tray) export() error {
 	}
 	_, err = t.conn.RequestName(t.name, dbus.NameFlagDoNotQueue)
 	return err
+}
+
+func writeTrayIcon(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, trayIconName+".svg"), trayIcon, 0o644)
 }
 
 // exportInterface publishes functions and fixed properties.

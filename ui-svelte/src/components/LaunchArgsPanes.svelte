@@ -60,18 +60,18 @@
 </script>
 
 <details class="group">
-  <summary class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain">
+  <summary class="cfg-fold">
     Custom launch arguments {customArgs && !variant ? (customArgsOff ? "(saved, off)" : "(custom)") : ""}
     {#if issues.length}
       <span
-        class="ml-2 rounded px-1.5 py-0.5 text-[0.6rem] normal-case {blocking
+        class="rounded-full px-2 py-0.5 text-micro {blocking
           ? 'bg-error/10 text-error'
           : 'bg-warning/10 text-warning'}"
       >{issues.length === 1 ? "1 issue" : `${issues.length} issues`}</span>
     {/if}
   </summary>
   {#if variant}
-    <p class="text-xs text-txtsecondary mt-2">
+    <p class="text-label text-txtsecondary mt-1">
       Empty = inherit the model's launch arguments; <code>none</code> = run this variant
       with none.
     </p>
@@ -92,9 +92,9 @@
     rows="6"
     disabled={customArgsOff && !variant}
     placeholder={placeholder}
-    class="mt-2 w-full bg-background rounded border {blocking
+    class="mt-2 w-full rounded-xl border bg-[var(--color-field)] {blocking
       ? 'border-error'
-      : 'border-card-border'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain {customArgsOff && !variant
+      : 'border-transparent'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain {customArgsOff && !variant
       ? 'opacity-50'
       : ''}"
   ></textarea>
@@ -112,11 +112,11 @@
 </details>
 
 <details class="group">
-  <summary class="cursor-pointer font-semibold text-sm uppercase tracking-wider text-txtsecondary hover:text-txtmain">
+  <summary class="cfg-fold">
     Final launch arguments
   </summary>
   {#if layers?.tokens?.length}
-    <div class="mt-2 max-h-56 overflow-auto rounded border border-card-border bg-background p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
+    <div class="mt-2 max-h-56 overflow-auto rounded-xl bg-[var(--color-field)] p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
       {#each layers.tokens as t, i (i)}{#if t.section}<span class="block mt-2 text-txtsecondary"># {t.section}</span>{/if}<span
           class={t.suppressed
             ? "text-txtsecondary/50 line-through"
@@ -127,7 +127,7 @@
                 : "text-txtmain"}
         >{t.text}</span>{#if i < layers.tokens.length - 1}{' '}{/if}{/each}
     </div>
-    <p class="text-xs text-txtsecondary mt-1">
+    <p class="text-label text-txtsecondary mt-1.5">
       {#if strata}
         {customCount ? "Green: your flags, on the serve line." : "No custom flags."} Grey: the run config's own engine flags; the rest is set by QM from the knobs above. The reserve shown is the floor: the spawn raises it to whatever is free beyond the budget.
       {:else if layers.ownedKnobs?.length}
