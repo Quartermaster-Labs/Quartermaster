@@ -33,6 +33,24 @@ export function chipLabel(v: string): string {
   return /^\d+(?:\.\d+)?[km]$/i.test(v) ? v.toLowerCase() : niceName(v);
 }
 
+/**
+ * Which chips go on a line `room` wide: all of them, or as many as leave space for the "+N" chip
+ * (`more` wide). `first` are the ones to keep before any other, by index.
+ */
+export function fitChips(widths: readonly number[], room: number, gap: number, more: number, first: readonly number[] = []): Set<number> {
+  const all = [...widths.keys()];
+  if (widths.reduce((sum, w) => sum + w + gap, -gap) <= room) return new Set(all);
+  const kept = new Set<number>();
+  let used = more;
+  for (const i of new Set([...first, ...all])) {
+    if (used + gap + widths[i] <= room) {
+      used += gap + widths[i];
+      kept.add(i);
+    } else if (!first.includes(i)) break;
+  }
+  return kept;
+}
+
 export function modelChoices(models: readonly Model[], pins: readonly string[], query = "", names: "id" | "name" = "name"): ChoiceGroup[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const pinned = new Set(pins);

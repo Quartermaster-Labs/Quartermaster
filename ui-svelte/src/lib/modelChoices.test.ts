@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipLabel, modelChoices } from "./modelChoices";
+import { chipLabel, fitChips, modelChoices } from "./modelChoices";
 import type { Model } from "./types";
 
 const m = (id: string, o: Partial<Model> = {}): Model => ({ id, name: "", description: "", state: "stopped", unlisted: false, peerID: "", ...o }) as Model;
@@ -36,4 +36,21 @@ describe("modelChoices", () => {
     expect(modelChoices(list, [])[1]).toMatchObject({ peer: "attic", items: [{ title: "org/far-model" }] });
   });
   it("keeps chips short", () => expect(["32K", "game", "vision"].map(chipLabel)).toEqual(["32k", "Game", "Vision"]));
+});
+
+describe("fitChips", () => {
+  const fit = (room: number, first?: number[]) => [...fitChips([40, 40, 40, 60], room, 5, 30, first)].sort();
+  it("shows all when they fit, to the pixel", () => {
+    expect(fit(195)).toEqual([0, 1, 2, 3]);
+    expect(fit(194)).toEqual([0, 1, 2]);
+  });
+  it("leaves room for the +N chip", () => {
+    expect(fit(120)).toEqual([0, 1]);
+    expect(fit(30)).toEqual([]);
+  });
+  it("keeps the one in use before the others", () => {
+    expect(fit(140, [3])).toEqual([0, 3]);
+    expect(fit(80, [3])).toEqual([0]);
+  });
+  it("has nothing to show for a model without variants", () => expect(fitChips([], 0, 5, 30).size).toBe(0));
 });

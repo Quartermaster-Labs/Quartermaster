@@ -10,6 +10,7 @@
   import { matchesCapabilities, modelCategory, type ModelCategory } from "../../lib/modelUtils";
   import { panelStyle } from "../../lib/popupPlace";
   import { tip } from "../../lib/tooltip";
+  import VariantChips from "./VariantChips.svelte";
 
   interface Props {
     value: string;
@@ -54,6 +55,8 @@
 
   let open = $state(false);
   let active = $state("");
+  /** The entry whose variants are all shown. */
+  let opened = $state("");
   let style = $state("");
   let root = $state<HTMLElement | undefined>();
   let list = $state<HTMLElement | undefined>();
@@ -61,6 +64,7 @@
 
   function show(): void {
     query = "";
+    opened = "";
     active = value;
     open = true;
   }
@@ -77,7 +81,7 @@
   $effect(() => {
     if (!open || !root) return;
     const at = root;
-    const place = () => (style = panelStyle(at, { width: 34, height: 31 }, alignRight ? "right" : "left"));
+    const place = () => (style = panelStyle(at, { width: 38, height: 31 }, alignRight ? "right" : "left"));
     place();
     const down = (e: PointerEvent) => {
       if (!at.contains(e.target as Node)) open = false;
@@ -99,6 +103,10 @@
   });
   $effect(() => {
     if (open && active) list?.querySelector(`[data-id="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "nearest" });
+  });
+
+  $effect(() => {
+    if (opened) list?.querySelector(".row.is-opened")?.scrollIntoView({ block: "nearest" });
   });
 
   function onkeydown(e: KeyboardEvent): void {
@@ -156,23 +164,19 @@
           {#each groups as g (g.peer)}
             {#if g.peer}<div class="px-3 pb-1 pt-3 text-label font-medium text-txtsecondary">{g.peer}</div>{/if}
             {#each g.items as c (c.id)}
-              <div class="row" class:is-on={c.id === value} class:is-active={c.id === active}>
+              <div class="row" class:is-opened={opened === c.id} class:is-on={c.id === value} class:is-active={c.id === active}>
                 <button type="button" class="star" class:is-pinned={c.pinned} aria-label={c.pinned ? "Unpin" : "Pin to the top"} aria-pressed={c.pinned} use:tip={c.pinned ? "Unpin" : "Pin to the top"} onclick={() => togglePin(c.id)}>
                   <Star size={14} fill={c.pinned ? "currentColor" : "none"} />
                 </button>
                 <div class="what">
                   <!-- Covers the whole row, so a press beside the name counts too. -->
                   <button type="button" class="name" role="option" aria-selected={c.id === value} data-id={c.id} use:tip={c.id} onclick={() => select(c.id)}>
-                    <span class="[overflow-wrap:anywhere]">{c.title}</span>
+                    <span class="truncate">{c.title}</span>
                     {#if c.quant}<span class="quant">{c.quant}</span>{/if}
+                    {#if c.baseLive}<span class="live" role="img" aria-label="Loaded" use:tip={"Loaded"}></span>{/if}
                   </button>
-                  {#each c.variants as v (v.id)}
-                    <button type="button" class="chip" class:is-on={v.id === value} class:is-active={v.id === active} role="option" aria-selected={v.id === value} data-id={v.id} use:tip={v.live ? `${v.id}\nLoaded` : v.id} onclick={() => select(v.id)}>
-                      {#if v.live}<span class="live"></span>{/if}{v.label}
-                    </button>
-                  {/each}
+                  {#if c.variants.length}<VariantChips variants={c.variants} {value} {active} opened={opened === c.id} onselect={select} onopen={() => ((opened = c.id), search?.focus({ preventScroll: true }))} />{/if}
                 </div>
-                {#if c.baseLive}<span class="live" role="img" aria-label="Loaded" use:tip={"Loaded"}></span>{/if}
                 {#if c.gb}<span class="size">{c.gb.toFixed(1)} GB</span>{/if}
               </div>
             {/each}
@@ -253,7 +257,7 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 2.25rem;
-    padding: 0.25rem 0.75rem 0.25rem 0.375rem;
+    padding: 0.125rem 0.75rem 0.25rem 0.375rem;
     border-radius: 0.75rem;
   }
   .row:hover,
@@ -286,13 +290,25 @@
   .what {
     display: flex;
     flex: 1;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem 0.375rem;
+    gap: 0.25rem 0.75rem;
     min-width: 0;
   }
+  .row.is-opened {
+    align-items: flex-start;
+    padding-block: 0.375rem;
+  }
+  .is-opened > .size {
+    line-height: 1.5rem;
+  }
+  .is-opened > .what {
+    flex-wrap: wrap;
+  }
   .name {
-    margin-right: 0.375rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    min-width: 0;
     text-align: left;
     line-height: 1.1875rem;
   }
@@ -306,34 +322,11 @@
     font-weight: 600;
   }
   .quant {
-    margin-left: 0.25rem;
+    flex: none;
     font-size: 0.8125rem;
     font-weight: 400;
     color: var(--color-txtsecondary);
     white-space: nowrap;
-  }
-  .chip {
-    position: relative;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3125rem;
-    height: 1.5rem;
-    padding: 0 0.5625rem;
-    border-radius: 999px;
-    background: var(--color-field);
-    font-size: 0.8125rem;
-    color: var(--color-txtsecondary);
-    white-space: nowrap;
-  }
-  .chip:hover,
-  .chip.is-active {
-    background: var(--color-secondary-active);
-    color: var(--color-txtmain);
-  }
-  .chip.is-on {
-    background: var(--color-primary);
-    color: var(--color-btn-primary-text);
   }
   .live {
     position: relative;
@@ -343,9 +336,6 @@
     height: 0.4375rem;
     border-radius: 50%;
     background: var(--color-success);
-  }
-  .chip.is-on .live {
-    background: currentColor;
   }
   .size {
     flex: none;
