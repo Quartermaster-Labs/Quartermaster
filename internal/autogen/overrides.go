@@ -296,6 +296,9 @@ type Settings struct {
 	// from their own file beside the sidecar. Unexported for the same reason as
 	// autoEnhancers: they describe measurements, never a setting a user edits.
 	vramCredits map[string]VramCredit
+
+	// logf receives the generator's warnings, set by EnsureConfig; nil = silent.
+	logf func(string)
 }
 
 // ExtraImageModel is one hand-declared sd-server image model (see
@@ -788,6 +791,10 @@ type Override struct {
 	//	"ram"  the same, said out loud
 	//	"gpu"  pin the projector in VRAM here too: fastest image encode, and every
 	//	       profile pays for it in ctx/offload on every request, image or not
+	//	"hybrid" weights in pinned host RAM, the GPU encodes
+	//	       (--mmproj-offload --mmproj-host-weights): near GPU speed for a
+	//	       fraction of the VRAM. Needs a patched llama.cpp build; a backend
+	//	       whose --help lacks the flag gets "ram" (mmprojplacement.go)
 	//	"none" wire no projector at all - no image input, and no vision twin
 	//
 	// Note "none" is the only value that removes the twin, and it is not the same
@@ -1233,7 +1240,7 @@ type VariantSpec struct {
 	// NgramIo mirrors Override; empty => inherit the model-wide value.
 	NgramIo string `yaml:"ngramIo"`
 	// Mmproj pins the image projector's placement for this variant. Same
-	// vocabulary as Override.Mmproj ("gpu"/"ram"/"none"). On the reserved
+	// vocabulary as Override.Mmproj ("gpu"/"ram"/"hybrid"/"none"). On the reserved
 	// "vision" variant it places the twin's projector and blank keeps the twin's
 	// GPU default; on any other variant blank inherits the Default tab's pin, so
 	// an untouched variant changes nothing, and "none" drops image input from

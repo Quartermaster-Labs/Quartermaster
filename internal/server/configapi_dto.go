@@ -162,7 +162,8 @@ type overrideDTO struct {
 	StrataRamKeepGiB float64 `json:"strataRamKeepGiB,omitempty"`
 	StrataKvResident int     `json:"strataKvResident,omitempty"`
 	// Mmproj places the vision twin's CLIP projector: "" auto | "gpu" | "ram"
-	// (--no-mmproj-offload) | "none" (no twin at all).
+	// (--no-mmproj-offload) | "hybrid" (--mmproj-host-weights, see
+	// modelConfigResp.MmprojHybridSupported) | "none" (no twin at all).
 	Mmproj          string `json:"mmproj"`
 	Spec            string `json:"spec"`
 	ReasoningFmt    string `json:"reasoningFmt"`
@@ -323,6 +324,9 @@ type modelConfigResp struct {
 	// too can come from a family member rather than from this model's folder.
 	MmprojInherited bool   `json:"mmprojInherited"`
 	MmprojPath      string `json:"mmprojPath,omitempty"`
+	// MmprojHybridSupported reports that the backend in this model's saved
+	// command lists --mmproj-host-weights, so mmproj "hybrid" will be honoured.
+	MmprojHybridSupported bool `json:"mmprojHybridSupported,omitempty"`
 
 	// N-gram table (Qwen4): NgramRelevant says whether the editor should show
 	// the knobs, NgramPath is the table discovery pairs for --ple (empty when the

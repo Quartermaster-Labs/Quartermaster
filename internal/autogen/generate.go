@@ -109,8 +109,8 @@ type profile struct {
 	// UbShrunk marks a profile whose auto -ub was dropped to moeFallbackUb
 	// because the default cost expert layers (moeub.go); emitted as a comment.
 	UbShrunk bool
-	// MmprojPin is the resolved projector placement for this profile, "gpu" or
-	// "ram". Defaults differ by profile: the "-vision" twin is GPU-resident (it
+	// MmprojPin is the resolved projector placement for this profile, "gpu",
+	// "ram" or "hybrid". Defaults differ by profile: the "-vision" twin is GPU-resident (it
 	// exists to encode images fast), every other profile keeps it in RAM (vision
 	// is the exception there, and the text side must not pay for it). The Default
 	// tab's mmproj override sets the latter, the "vision" variant's the former,
@@ -132,6 +132,9 @@ type profile struct {
 	// the encode is a one-off per image, while VRAM spent on a projector is paid
 	// by every token of every request, image or not.
 	CpuMmproj bool
+	// HybridMmproj emits --mmproj-offload --mmproj-host-weights: the projector's
+	// weights stay in host RAM and the GPU encodes (mmprojplacement.go).
+	HybridMmproj bool
 }
 
 // Generate discovers models under gf.Settings.ModelsRoot and returns a complete
@@ -606,6 +609,17 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 				defPin = "gpu"
 			}
 		}
+		warned := false
+		resolvePin := func(pin string, v *VariantSpec) string {
+			return resolveMmprojPin(pin, override, v, s.ServerExe, func() {
+				if warned || s.logf == nil {
+					return
+				}
+				warned = true
+				s.logf(fmt.Sprintf("%s: mmproj hybrid needs %s, which %s does not list in --help; the projector runs on the CPU instead (ram)",
+					name, MmprojHostWeightsFlag, s.ServerExe))
+			})
+		}
 		for i := range profiles {
 			p := &profiles[i]
 			// A named variant may place its own projector (blank inherits the
@@ -623,14 +637,20 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 					}
 				}
 			}
+			pin = resolvePin(pin, p.Variant)
 			if pin == "none" {
 				continue
 			}
 			p.Vision = true
 			p.MmprojPin = pin
-			if pin == "ram" {
+			switch pin {
+			case "ram":
 				p.CpuMmproj = true
-			} else {
+			case MmprojHybrid:
+				p.HybridMmproj = true
+				p.MmprojGB = mmprojHybridGB
+				p.Overhead += mmprojHybridGB
+			default:
 				p.MmprojGB = oh
 				p.Overhead += oh
 			}
@@ -691,9 +711,17 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 				vp.MmprojPin = p
 			}
 		}
-		// A "ram" pin is applied here rather than at construction so the variant
-		// re-charge above (which rebuilds Overhead from scratch for a vision
-		// variant with its own spec) can't hand the projector back.
+		// A "ram" or "hybrid" pin is applied here rather than at construction so
+		// the variant re-charge above (which rebuilds Overhead from scratch for a
+		// vision variant with its own spec) can't hand the projector back.
+		if !isPE {
+			vp.MmprojPin = resolvePin(vp.MmprojPin, visionSpec)
+		}
+		if vp.MmprojPin == MmprojHybrid {
+			vp.Overhead += mmprojHybridGB - mmprojOh
+			vp.MmprojGB = mmprojHybridGB
+			vp.HybridMmproj = true
+		}
 		if vp.MmprojPin == "ram" {
 			vp.Overhead -= mmprojOh
 			vp.MmprojGB = 0
