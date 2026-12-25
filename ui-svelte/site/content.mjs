@@ -401,10 +401,12 @@ export const INSTALL_NOTE = {
 // Studio v0.1.941-beta, from their own docs and changelogs (docs.ollama.com/faq,
 // /context-length, /api/openai-compatibility, ollama v0.32.6 and v0.40.22
 // release notes; lmstudio.ai/docs ttl-and-auto-evict, anthropic-compat,
-// changelog; unsloth.ai/docs/new/studio, /basics/api, /new/changelog). Two
-// Unsloth cells come from its source, the docs being silent: loading by request
-// is off by default (utils/openai_auto_switch_settings.py), and the chat's KV is
-// saved on a model swap (core/inference/chat_swap_kv.py).
+// /cli/runtime/runtime, /developer/core/server/settings, changelog;
+// unsloth.ai/docs/new/studio, /basics/api, /new/changelog). Some Unsloth cells
+// come from its source, the docs being silent: loading by request is off by
+// default (utils/openai_auto_switch_settings.py), the chat's KV is saved on a
+// model swap (core/inference/chat_swap_kv.py), and the in-app llama.cpp update
+// only goes to the newest release (utils/llama_cpp_update.py).
 // Re-check before touching a cell: a stale "No" against a
 // competitor is the fastest way to lose a reader's trust. The rows where they
 // win stay in on purpose, for the same reason. A row all of them answer "yes"
@@ -451,12 +453,12 @@ export const COMPARE = {
       ],
     },
     {
-      label: "Image generation, speech and transcription",
+      label: "Pictures, video, speech, music and 3D models",
       cells: [
         ["yes", "Same catalog, same API"],
-        ["part", "Speech and transcription, no images"],
+        ["part", "Speech and transcription only"],
         ["no", null],
-        ["yes", null],
+        ["part", "All but 3D"],
       ],
     },
     {
@@ -478,21 +480,21 @@ export const COMPARE = {
       ],
     },
     {
-      label: "Run your own llama.cpp build",
+      label: "Several ports, each with its own list of models",
       cells: [
-        ["yes", "Or follow any GitHub repo's releases"],
-        ["no", "Engine is bundled"],
-        ["part", "Choose among its runtime versions"],
-        ["yes", null],
+        ["yes", "All sharing one graphics card"],
+        ["no", null],
+        ["no", null],
+        ["no", null],
       ],
     },
     {
-      label: "Curated model library, one click to pull",
+      label: "Pick the engine version, or use your own build",
       cells: [
-        ["part", "Hugging Face search, no curated list"],
-        ["yes", null],
-        ["yes", null],
-        ["yes", null],
+        ["yes", "Roll back, or follow any GitHub repo"],
+        ["no", "Engine is bundled"],
+        ["part", "Its own versions only"],
+        ["part", "The latest, or your own build"],
       ],
     },
     {
