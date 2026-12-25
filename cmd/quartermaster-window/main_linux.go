@@ -115,6 +115,7 @@ type window struct {
 	minWidth, minHeight int32
 
 	win, view ptr
+	corners   corners
 	ctx       ptr
 	state     state
 	painted   bool
@@ -209,7 +210,9 @@ func (w *window) open() {
 
 	gtkMinSize(w.view, w.minWidth, w.minHeight)
 	gtkAdd(w.win, w.view)
+	w.corners.init(w.win)
 	w.paintBackground()
+	connect(w.win, "window-state-event", func(_, _, _ ptr) ptr { onMain(w.updateCorners); return 0 })
 	connect(w.win, "delete-event", func(_, _, _ ptr) ptr { w.saveState(); return 0 })
 	connect(w.win, "destroy", func(_, _ ptr) ptr { gtkMainQuit(); return 0 })
 
@@ -217,6 +220,7 @@ func (w *window) open() {
 		gtkWindowMaximize(w.win)
 	}
 	gtkShowAll(w.win)
+	w.updateCorners()
 	w.load()
 	w.watchFirstPaint(firstPaintRetries)
 }
@@ -240,6 +244,10 @@ func (w *window) watchFirstPaint(retries int) {
 func (w *window) paintBackground() {
 	c := w.state.Color
 	rgba := [4]float64{c[0] / 255, c[1] / 255, c[2] / 255, 1}
+	if w.corners.radius > 0 {
+		w.corners.paint(c)
+		rgba[3] = 0 // the window behind the page shows the colour, with its corners cut
+	}
 	wkViewBackground(w.view, unsafe.Pointer(&rgba))
 }
 
@@ -274,6 +282,8 @@ func (w *window) onMessage(result ptr) {
 	switch msg[0] {
 	case "ready":
 		w.painted = true
+	case "corners":
+		w.sendCorners()
 	case "drag":
 		w.drag()
 	case "minimize":

@@ -83,6 +83,23 @@ var (
 	gtkGrabFocus       func(widget ptr)
 	gtkStyle           func(widget ptr) ptr
 	gtkClassAdd        func(style ptr, class string)
+	gtkClassRemove     func(style ptr, class string)
+	gtkClassHas        func(style ptr, class string) bool
+	gtkStyleNew        func() ptr
+	gtkStylePath       func(style, path ptr)
+	gtkStyleValue      func(style ptr, property string, state uint32, value unsafe.Pointer)
+	gtkStyleSheet      func(screen, provider ptr, priority uint32)
+	gtkCSSNew          func() ptr
+	gtkCSSLoad         func(provider ptr, css string, length int, err ptr) bool
+	gtkPathNew         func() ptr
+	gtkPathAdd         func(path, gtype ptr) int32
+	gtkPathName        func(path ptr, pos int32, name string)
+	gtkPathClass       func(path ptr, pos int32, class string)
+	gtkPathUnref       func(path ptr)
+	gtkWindowType      func() ptr
+	gtkGdkWindow       func(widget ptr) ptr
+	gdkWindowState     func(gdkWindow ptr) uint32
+	gdkScreenDefault   func() ptr
 	gtkLabelNew        func(text string) ptr
 	gtkLabelText       func(label ptr, text string)
 	gtkLabelMarkup     func(label ptr, markup string)
@@ -206,6 +223,23 @@ func loadGTK() error {
 		"gtk_widget_grab_focus":                          &gtkGrabFocus,
 		"gtk_widget_get_style_context":                   &gtkStyle,
 		"gtk_style_context_add_class":                    &gtkClassAdd,
+		"gtk_style_context_remove_class":                 &gtkClassRemove,
+		"gtk_style_context_has_class":                    &gtkClassHas,
+		"gtk_style_context_new":                          &gtkStyleNew,
+		"gtk_style_context_set_path":                     &gtkStylePath,
+		"gtk_style_context_get_property":                 &gtkStyleValue,
+		"gtk_style_context_add_provider_for_screen":      &gtkStyleSheet,
+		"gtk_css_provider_new":                           &gtkCSSNew,
+		"gtk_css_provider_load_from_data":                &gtkCSSLoad,
+		"gtk_widget_path_new":                            &gtkPathNew,
+		"gtk_widget_path_append_type":                    &gtkPathAdd,
+		"gtk_widget_path_iter_set_object_name":           &gtkPathName,
+		"gtk_widget_path_iter_add_class":                 &gtkPathClass,
+		"gtk_widget_path_unref":                          &gtkPathUnref,
+		"gtk_window_get_type":                            &gtkWindowType,
+		"gtk_widget_get_window":                          &gtkGdkWindow,
+		"gdk_window_get_state":                           &gdkWindowState,
+		"gdk_screen_get_default":                         &gdkScreenDefault,
 		"gtk_label_new":                                  &gtkLabelNew,
 		"gtk_label_set_text":                             &gtkLabelText,
 		"gtk_label_set_markup":                           &gtkLabelMarkup,

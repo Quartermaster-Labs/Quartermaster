@@ -44,8 +44,10 @@
   --color-surface-2: rgba(253, 249, 241, 1);
   /* The app chrome: title bar and side rails. Same tone as `surface`, i.e. the
      card colour - the chrome reads as one raised plane with the page recessed
-     into it, and a hairline rule draws the seam (see the border-t/border-l on
-     the dashboard's status rail and main, and on the playground's main).
+     into it. Down the side a hairline rule draws the seam (the border-l on the
+     dashboard's status rail and main, and on the playground's main). Along the
+     title bar the change of tone is enough: a rule there read as a stray line,
+     most of all on a fractionally scaled screen, which smears it over two rows.
      Its own token rather than plain `bg-surface` so the chrome can be re-tinted
      in one place. Everything from flush-with-the-page to 4 L* under it was
      tried and rejected: too dark reads as a gutter, too close erases the status
@@ -1178,6 +1180,33 @@
    bar lives INSIDE its h-screen root, so it must not be subtracted twice. */
 [data-native] {
   --qm-titlebar-h: 2rem;
+}
+
+/* The Linux window's round corners. The window behind the page is see-through
+   there, so nothing may paint them: not the root (index.html gives it a colour of
+   its own, hence [data-theme] in the selector) and not the body, whose background
+   would spread to the whole canvas. Set by cmd/quartermaster-window/bridge.js;
+   Windows rounds its windows itself.
+
+   Overflow, not clip-path: clip-path looks the same and cost 16% of the frame rate
+   when scrolling on a laptop's built-in graphics, this costs nothing. The root
+   needs its own `overflow` or the body's would apply to the viewport instead, and
+   `contain` is what makes the clip include fixed layers. A <dialog> is outside the
+   body's reach, so its backdrop is rounded separately. */
+:root[data-rounded][data-theme] {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+[data-rounded] body {
+  height: 100%;
+  overflow: hidden;
+  contain: paint;
+  border-radius: calc(var(--qm-corner) / var(--qm-scale));
+  background: transparent;
+}
+[data-rounded] dialog::backdrop {
+  border-radius: calc(var(--qm-corner) / var(--qm-scale));
 }
 
 /* ---- UI scale (stores/uiScale.ts) --------------------------------------- */

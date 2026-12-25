@@ -173,7 +173,7 @@
      container queries as the rail narrowed, and a bare "14.7/31.1G" left you
      hovering to find out which memory it was. A narrow rail scrolls instead. -->
 <div
-  class="flex items-center gap-5 rounded-tl-lg border-t border-l border-border bg-rail px-4 h-10 shrink-0 text-label overflow-x-auto whitespace-nowrap pretty-scroll"
+  class="flex items-center gap-5 rounded-tl-lg border-l border-border bg-rail px-4 h-10 shrink-0 text-label overflow-x-auto whitespace-nowrap pretty-scroll"
 >
   <!-- Loaded model(s) -->
   <div class="flex items-center gap-2 min-w-0">
