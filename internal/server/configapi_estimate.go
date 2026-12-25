@@ -463,6 +463,16 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// The projector the launch keeps in RAM instead (ramUse).
+	ramMmprojGB := 0.0
+	if form := q.Get("mmproj"); !gpuMmproj && !strings.EqualFold(form, "none") {
+		mp := mmprojPathFromCmd(cmd)
+		if mp == "" && form != "" {
+			mp, _, _ = autogen.MmprojSidecarFor(gf.Settings.RootList(), gguf)
+		}
+		ramMmprojGB = fileGB(mp)
+	}
+
 	// Custom launch arguments are the last word, exactly as they are at spawn
 	// (ComposeCmd appends them last and llama-server keeps the last flag): fold
 	// their pins over the form params so the preview sizes the launch the text
@@ -507,6 +517,8 @@ func (s *Server) handleAPIModelEstimate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	s.fillFit(r, &out, credit)
+	learnedMB, learned := autogen.PinnedExcuseMB(s.autogen.GeneratePath, realID, pinnedBaselineKey(cmd), autogen.PinnedHostGB(meta, out.Ctx, out.Ub, out.Ngl))
+	out.Ram = ramUseOf(out.EstimateResult, in, meta, ramMmprojGB, learnedMB, learned)
 	out.Saved = savedLaunchOf(cmd)
 	writeJSON(w, out)
 }
@@ -701,6 +713,9 @@ type modelEstimateResponse struct {
 	// Credit is the stored measured credit when the plan was sized without
 	// it; the client shows it as a correction segment.
 	Credit *estimateCredit `json:"credit,omitempty"`
+	// Ram is what the load takes of system memory. nil for Strata, whose
+	// EstRamGB already is the whole of it.
+	Ram *ramUse `json:"ram,omitempty"`
 }
 
 // --- Global settings editor (dashboard GPU-memory card) ---

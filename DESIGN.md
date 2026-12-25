@@ -26,8 +26,10 @@ LAN box with no internet: nothing may fetch at runtime (fonts are bundled).
    dots always mean "something is happening" (or, at rest, "this is where it happens"). Never dots
    for an amount, never an animated bar for activity.
 3. **Every number carries its unit** (`17.6 GB`, `58 tokens/s`, `34k of 100k`), at every width.
-4. **Plain words first.** "Conversation cache, keys" with a flag's name in the hint, not the flag as
-   the label. A row says what it is for in one short line under its name.
+4. **The engine's own names.** A setting or a measurement is called what llama.cpp (or sd.cpp, Strata)
+   calls it: Parallel slots, KV cache, prompt processing. Whoever looks for it knows that word, and it
+   is what the documentation and the log use. What it means goes in the tooltip on the name, with the
+   flag and what happens when it is unset; never in a friendlier name, never in a line under the row.
 5. **Colour means state, never decoration.** Orange is "active, or yours to press". Everything else
    is a neutral.
 6. **Details beside, not on top.** Picking a row fills the panel at the right. A dialog is for a

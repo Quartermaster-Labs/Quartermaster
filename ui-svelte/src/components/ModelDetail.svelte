@@ -111,7 +111,7 @@
 <p class="mb-4 mt-3 min-h-10 text-sm text-txtsecondary">
   {up ? `${$activity[model.id]?.label ?? "Running"}. Holds ${gbText(parts.model + parts.talk + parts.work + parts.other)}.` : take.text}
 </p>
-<PlanBars {parts} placed={up ? held : take.placed} detailed={up || take.detailed} ramGB={model.estRamGB} />
+<PlanBars {parts} placed={up ? held : take.placed} detailed={up || take.detailed} ramGB={take.ramGB} />
 
 {#if entry.variants.length}
   <h3 class="mb-2 mt-7 text-base">Variants</h3>

@@ -9,7 +9,7 @@ Routing is hash-based (`svelte-spa-router`); the router table lives in `App.svel
 ## The frame
 
 `components/Sidebar.svelte`: Home, Models, Discover, Activity, API keys, then the running models with a small fire each, then the memory bars (one per graphics card,
-plus main memory), then chat, version, downloads, help, settings. It folds to icons, by hand or
+plus RAM), then chat, version, downloads, help, settings. It folds to icons, by hand or
 under 900px. There is no status strip across the top any more: everything it said is here.
 
 A page starts with `PageTop` (its tabs or search, then its actions; no title, and Home has none at all),
@@ -358,7 +358,7 @@ words ("Thinkingcap Qwen3.6 27b K M"). Trailing crumbs only, never down to an em
 
 ### Rows
 
-Name and one quiet line (type, variants, what sits in main memory), a bar of the card, file size,
+Name and one quiet line (type, variants, what is offloaded to RAM), a bar of the card, file size,
 loaded size. **Loaded models float** above whatever sort is active, in both directions, under
 **pinned** ones (keyed by ROW, not by model id, so a pin survives switching quant or variant). Header
 clicks cycle **asc → desc → none** (`nextSort`): "none" is a real state returning the catalog's own
@@ -388,7 +388,7 @@ it only appears after a config regen.
 ## `/observe`, `/logs`, `/activity`, `/performance` — Activity
 
 `routes/Observe.svelte`, four tabs: **Requests** (`Activity.svelte`), **Log** (`LogViewer.svelte`), **Load on
-the machine** (`Performance.svelte`), **Saved conversations** (`Context.svelte`: the slot cache on disk and
+the machine** (`Performance.svelte`), **Slot cache** (`Context.svelte`: the slot cache on disk and
 prompt tidying). The old addresses preselect their tab.
 
 Requests is a strip per model (`BusyStrip` over `lib/timeline.ts`: which model worked when, low while it
@@ -416,15 +416,34 @@ on `playgroundPort`.
 Added on top of upstream: the per-model editor, live metrics and activity, the memory bars, the
 request/response inspector (`CaptureDialog.svelte`), the Settings modal and the API-key page.
 
-**`ModelParameters.svelte`** (the Parameters tab) does dynamic ctx / VRAM-target / variant tuning. A row
-is a name, a hint with the flag behind it, one line saying what it is for, and the control; "What it
-will take" at the right is the live `/estimate`. Its **Backend**
+**`ModelParameters.svelte`** (the Parameters tab) does dynamic ctx / VRAM-target / variant tuning. The
+variants are a list at the left (a strip above when narrow), always in view; the rest is one column with
+the live `/estimate` across the top, the sliders, then one-line rows in as many columns as fit (CSS
+`columns`, a group stays whole).
+
+- **What a row is called and says lives in `lib/params.ts`**, one table per engine: name, flag, help, what
+  unset does, the generator's knob names (a custom launch argument that sets one owns the control) and the
+  variant fields it edits. A new setting is an entry there plus one `numRow` / `selRow` / `togRow` /
+  `textRow`. The same table gives the variant's dot, its way back and its line in the list.
+- **`vf(key)` edits a variant, `plainField` / `af` Default.** Emptying a field means "not set": `null` for the
+  fields where 0 or off is a value (`NULLABLE`), else 0 or "".
+- **Context size, Target VRAM, GPU layers and context checkpoints do not come from Default** on a llama
+  variant: unset is automatic (`generate.go`). Switches are ORed, so a variant can only turn them on
+  (`addRow`). Image and Strata variants inherit everything. The preview must send the same.
+- **A variant's served id is `servedTag(v)`, not its name**: the server slugifies ("game_chat" is
+  `...-game-chat`). Comparing the raw name found neither its command nor its plan.
+- **No estimate before the form is filled** (`loading`): a plan of the empty form was drawn, and reported as
+  a wrong preview, until the next one came.
+- **RAM is `estimate.ram`** (`internal/server/ramuse.go`), not `estRamGB`, which is only what the sizer moved
+  off the card. The prompt cache is a limit, so it is shown beside the total and not in it.
+
+Its **Backend**
 dropdown lists every installed build of the model's class, labelled by variant with the version on
 the second line (the registry carries a derived row per build, not just the activated one);
 `hideDuplicateBuildRows` (`lib/backends.ts`) drops the derived row of a build another row already
 points at, while never dropping the row this model pins. Sliders are `KnobSlider` (the number is the
 knob; a tick marks where the card is full). The context slider's
-ceiling is the model's **trained** length, lifted to 4× by "Allow more than it was trained for"
+ceiling is the model's **trained** length, lifted to 4× by **RoPE extension**
 (`toggleRope` sets `adv.ropeScaling = "yarn"`; the Go sizer derives `--rope-scale` from the ctx
 picked). Turning it off pulls ctx back under the ceiling instead
 of letting the server silently clamp it. Its pure launch-command↔form helpers live in
@@ -439,8 +458,7 @@ to exactly one install, and autogen refuses a llama pin on it, so there is nothi
 knobs are window (max = `StrataTrainedCtx`, 1M for Qwen4), parallel slots (`--batch`, 1 to
 `config.strata.maxParallel`, placeholder = the run config's own count), target VRAM, KV type,
 draft tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to
-keep free, plus env, unlisted and skip. **Variants** use the image form's pill strip (default + one
-pill per variant + "+ variant"); a variant tab edits a `ModelVariant` whose blank fields inherit
+keep free, plus env, unlisted and skip. **Variants** use the same list; a variant edits a `ModelVariant` whose blank fields inherit
 the default tab, served as `<id>-<name>`, and both the estimate and `variantToOverride`'s Strata
 branch send the RESOLVED values (variant, else default). A variant's MTP select can only say
 inherit or off. The CTX readout never multiplies by slots (`estSlots` is 1): Strata's slots are

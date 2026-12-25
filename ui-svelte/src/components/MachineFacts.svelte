@@ -16,8 +16,8 @@
     const out: [string, string][] = $cards.map((c) => [c.name, busy(c.utilPct, c.tempC)]);
     if ($latestSys) {
       const cores = $latestSys.cpu_util_per_core ?? [];
-      if (cores.length) out.push(["Processor", `${Math.round(cores.reduce((a, b) => a + b, 0) / cores.length)}% busy`]);
-      out.push(["Main memory", `${($latestSys.mem_used_mb / 1024).toFixed(1)} of ${gbText($latestSys.mem_total_mb / 1024)}`]);
+      if (cores.length) out.push(["CPU", `${Math.round(cores.reduce((a, b) => a + b, 0) / cores.length)}% busy`]);
+      out.push(["RAM", `${($latestSys.mem_used_mb / 1024).toFixed(1)} of ${gbText($latestSys.mem_total_mb / 1024)}`]);
     }
     const n = buildRows($models.filter((m) => !m.peerID)).length;
     out.push(["Models", disk ? `${n}, ${disk} on disk` : String(n)]);

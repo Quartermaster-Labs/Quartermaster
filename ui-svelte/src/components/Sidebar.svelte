@@ -209,7 +209,7 @@
     <div class="shrink-0 px-[0.6875rem] pb-2 pt-4 text-label">
       {#each $cardsInUse as c (c.id)}
         <div class="flex gap-2">
-          <span class="truncate text-txtsecondary" use:tip={c.name}>{$cardsInUse.length > 1 ? c.name : "Graphics memory"}</span>
+          <span class="truncate text-txtsecondary" use:tip={c.name}>{$cardsInUse.length > 1 ? c.name : "VRAM"}</span>
           <span class="ml-auto shrink-0">{$cardsInUse.length > 3 ? gbText(c.usedGB) : `${c.usedGB.toFixed(1)} of ${gbText(c.totalGB)}`}</span>
         </div>
         <MemoryBar
@@ -224,7 +224,7 @@
         />
       {/each}
       <div class="flex gap-2">
-        <span class="text-txtsecondary">Main memory</span>
+        <span class="text-txtsecondary">RAM</span>
         <span class="ml-auto {ramTone}">{$latestSys ? `${($latestSys.mem_used_mb / 1024).toFixed(1)} of ${gbText($latestSys.mem_total_mb / 1024)}` : "-"}</span>
       </div>
       <MemoryBar
@@ -232,7 +232,7 @@
         height={6}
         totalGB={($latestSys?.mem_total_mb ?? 0) / 1024}
         segments={[{ gb: ($latestSys?.mem_used_mb ?? 0) / 1024, color: "var(--color-seg-work)" }]}
-        label="Main memory"
+        label="RAM"
       />
     </div>
     <div class="flex shrink-0 justify-center empty:hidden [&>*]:mb-1.5"><UpdatePill /></div>

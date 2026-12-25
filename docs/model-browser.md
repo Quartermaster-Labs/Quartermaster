@@ -29,7 +29,7 @@ Under **Files** is every version, with its size, a bar against the memory you al
 For text models the answer to "will this run on my card" comes from the file's own header, read without downloading it and planned against **Target VRAM (GB)** in **Settings**:
 
 - **Fits**, with how much context there is room for.
-- **Partly on CPU**: runs, but part of it sits in main memory, so it is slower.
+- **Partly on CPU**: runs, but part of it is offloaded to RAM, so it is slower.
 - **Too big**.
 
 Point at a row for the numbers behind it. For other kinds, and until the header has been read, the answer goes by size alone and is only a hint.

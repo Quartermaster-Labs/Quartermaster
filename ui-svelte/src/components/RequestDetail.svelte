@@ -29,9 +29,9 @@
     const rest = total - writing - reading;
     if (writing <= 0 && reading <= 0) return [];
     return [
-      { label: "Waiting", ms: rest, colour: "var(--color-seg-other)" },
-      { label: "Reading", ms: reading, colour: "var(--color-seg-talk)" },
-      { label: "Writing", ms: writing, colour: "var(--color-seg-model)" },
+      { label: "Queued and loading", ms: rest, colour: "var(--color-seg-other)" },
+      { label: "Prompt processing", ms: reading, colour: "var(--color-seg-talk)" },
+      { label: "Generation", ms: writing, colour: "var(--color-seg-model)" },
     ].map((p) => ({ ...p, share: (p.ms / total) * 100 }));
   });
 
@@ -39,13 +39,13 @@
   const facts = $derived.by(() => {
     const k = entry.tokens;
     const out: [string, string][] = [];
-    if (k.input_tokens > 0) out.push(["Read", `${n(k.input_tokens)} tokens`]);
-    if (k.cache_tokens > 0) out.push(["Remembered", `${n(k.cache_tokens)} tokens`]);
-    if (k.output_tokens > 0) out.push(["Wrote", `${n(k.output_tokens)} tokens`]);
-    if (k.prompt_per_second > 0) out.push(["Reading speed", `${Math.round(k.prompt_per_second).toLocaleString()} tokens/s`]);
-    if (k.tokens_per_second > 0) out.push(["Writing speed", `${k.tokens_per_second.toFixed(1)} tokens/s`]);
-    if (k.time_to_first_ms > 0) out.push(["First word after", span(k.time_to_first_ms)]);
-    out.push(["Answer code", entry.resp_status_code ? String(entry.resp_status_code) : "-"], ["Address", entry.req_path || "-"], ["Number", String(entry.id + 1)]);
+    if (k.input_tokens > 0) out.push(["Prompt tokens", n(k.input_tokens)]);
+    if (k.cache_tokens > 0) out.push(["Cached tokens", n(k.cache_tokens)]);
+    if (k.output_tokens > 0) out.push(["Generated tokens", n(k.output_tokens)]);
+    if (k.prompt_per_second > 0) out.push(["Prompt processing", `${Math.round(k.prompt_per_second).toLocaleString()} tokens/s`]);
+    if (k.tokens_per_second > 0) out.push(["Generation", `${k.tokens_per_second.toFixed(1)} tokens/s`]);
+    if (k.time_to_first_ms > 0) out.push(["Time to first token", span(k.time_to_first_ms)]);
+    out.push(["Status", entry.resp_status_code ? String(entry.resp_status_code) : "-"], ["Endpoint", entry.req_path || "-"], ["Request", String(entry.id + 1)]);
     for (const [key, v] of Object.entries(entry.metadata ?? {})) out.push([key, v]);
     return out;
   });
@@ -95,7 +95,7 @@
 
 {#if capture}
   {#if question}
-    <h3 class="mb-1.5 mt-7 text-sm font-medium">Asked</h3>
+    <h3 class="mb-1.5 mt-7 text-sm font-medium">Prompt</h3>
     <p class="line-clamp-6 whitespace-pre-wrap break-words text-sm text-txtsecondary">{question.slice(0, 1200)}</p>
   {/if}
   {#if capture.resp_thumbs?.length}
@@ -104,7 +104,7 @@
     </div>
   {/if}
   {#if reply}
-    <h3 class="mb-1.5 mt-5 text-sm font-medium">{failed ? "What went wrong" : "Answered"}</h3>
+    <h3 class="mb-1.5 mt-5 text-sm font-medium">{failed ? "Error" : "Response"}</h3>
     <p class="line-clamp-[8] whitespace-pre-wrap break-words text-sm text-txtsecondary">{reply.slice(0, 1600)}</p>
   {/if}
   <button class="btn mt-5" onclick={() => (open = true)}>Show all of it</button>

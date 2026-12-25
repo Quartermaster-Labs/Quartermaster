@@ -1,4 +1,4 @@
-// What the server did with saved conversations, in words. A file that was read back
+// What the server did with saved KV caches, in words. A file that was read back
 // is not yet a success: the model can load it and still read the whole text again,
 // so those wait for the next request to say how much of it was really used.
 import type { KvCacheEvent } from "../stores/api";
@@ -6,24 +6,27 @@ import type { KvCacheEvent } from "../stores/api";
 export type Tone = "good" | "bad" | "wait" | "plain";
 
 const LOADED: Record<NonNullable<KvCacheEvent["outcome"]>, { text: string; tone: Tone }> = {
-  pending: { text: "Read back, waiting for the next message", tone: "wait" },
-  reused: { text: "Picked up where it was", tone: "good" },
-  "no-reuse": { text: "Read back, but the text was read again anyway", tone: "bad" },
-  unconfirmed: { text: "Read back, but the model stopped first", tone: "plain" },
+  pending: { text: "Restored, waiting for the next request", tone: "wait" },
+  reused: { text: "Restored and reused", tone: "good" },
+  "no-reuse": { text: "Restored, but the prompt was processed again", tone: "bad" },
+  unconfirmed: { text: "Restored, but the model was unloaded first", tone: "plain" },
 };
 
 const DID: Record<string, { text: string; tone: Tone }> = {
-  confirm: { text: "Picked up where it was", tone: "good" },
-  "confirm-miss": { text: "The text was read again anyway", tone: "bad" },
-  "restore-hit": { text: "Read back", tone: "plain" },
-  "restore-seed": { text: "Its beginning was read back", tone: "plain" },
-  "seed-pending": { text: "Its beginning may be used", tone: "wait" },
-  "preamble-hit": { text: "Instructions read back", tone: "plain" },
-  "preamble-mint": { text: "Instructions saved", tone: "plain" },
+  confirm: { text: "Restored and reused", tone: "good" },
+  "confirm-miss": { text: "The prompt was processed again", tone: "bad" },
+  "restore-hit": { text: "Restored", tone: "plain" },
+  "restore-seed": { text: "Restored a shared prefix", tone: "plain" },
+  "seed-pending": { text: "A shared prefix may be reused", tone: "wait" },
+  "preamble-hit": { text: "Preamble restored", tone: "plain" },
+  "preamble-warm": { text: "Preamble already in the slot", tone: "plain" },
+  "preamble-mint": { text: "Preamble saved", tone: "plain" },
   save: { text: "Saved", tone: "plain" },
   "save-skip": { text: "Not saved", tone: "plain" },
-  miss: { text: "Nothing saved to pick up", tone: "plain" },
-  error: { text: "Went wrong", tone: "bad" },
+  miss: { text: "Nothing saved for this prompt", tone: "plain" },
+  "recurrent-skip-seed": { text: "Nothing saved, hybrid model cannot reuse a prefix", tone: "plain" },
+  "recurrent-skip-shorter": { text: "Chat went back, saved cache not usable", tone: "plain" },
+  error: { text: "Failed", tone: "bad" },
 };
 
 export function happened(e: Pick<KvCacheEvent, "op" | "outcome">): { text: string; tone: Tone } {

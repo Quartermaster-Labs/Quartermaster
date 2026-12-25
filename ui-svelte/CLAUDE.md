@@ -510,6 +510,8 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   moves `position: fixed` dropdowns in older engines.
 - **Text beside a control needs a floor or a wrap.** A shrinking flex child turns a sentence into a
   one-word column (`KnobSlider`'s note did).
+- **Names come from the engine, explanations go in a tooltip.** Launch settings are all in
+  `lib/params.ts`; `use:tip` takes `{ title, flag, text, foot }` for them. See principle 4 in `DESIGN.md`.
 - **Table headers:** the global `table th` rule adds `p-2` on top of whatever the cell's content pads with, so a header whose cells hold padded buttons
   needs `p-0` on the `th`.
 - **The native window is a feature test, never a build flag.** `src/lib/native.ts` reports

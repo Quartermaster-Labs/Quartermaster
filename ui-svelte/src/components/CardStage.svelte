@@ -155,7 +155,7 @@
       {/if}
     </section>
   {:else}
-    <p class="py-6 text-sm text-txtsecondary">No graphics card was found, so models run on the processor.</p>
+    <p class="py-6 text-sm text-txtsecondary">No GPU was found, so models run on the CPU.</p>
   {/each}
 </div>
 
@@ -170,11 +170,11 @@
       {#each up ? others : [] as m (m.id)}
         <span class="flex items-center gap-[7px]">{@render swatch("", true)}<span class="text-txtsecondary">{nameOf(m)}</span>{gbText(gbOf(m.id))}</span>
       {/each}
-      {#if model.estRamGB}<span class="text-txtsecondary">and {gbText(model.estRamGB)} in main memory</span>{/if}
+      {#if model.estRamGB}<span class="text-txtsecondary">and {gbText(model.estRamGB)} offloaded to RAM</span>{/if}
       <span class="ml-auto text-txtsecondary">{gbText(free)} free{up ? "" : " now"}</span>
     {:else if need > 0}
       <span>{gbText(need)} needed</span>
-      {#if model.estRamGB}<span class="text-txtsecondary">and {gbText(model.estRamGB)} in main memory</span>{/if}
+      {#if model.estRamGB}<span class="text-txtsecondary">and {gbText(model.estRamGB)} offloaded to RAM</span>{/if}
     {/if}
   </div>
 {/if}

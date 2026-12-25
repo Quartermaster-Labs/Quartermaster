@@ -9,7 +9,7 @@
 - The tabs along the top split the models by kind: **Text** (Chat, Embeddings, Decisions), **Visual** (Image, Video, 3D, Cut-outs) and **Audio** (Music, Voices, Transcription), each with its count. A second row picks the kind inside the tab when there is more than one.
 - **All / Running / Not loaded** narrows the list.
 - **Find a model** filters by name. Press `/` to jump to it, Escape to clear it.
-- Each row has the name, the file type and how many files and variants there are, a bar with how much of your graphics memory it takes, the size of the file, and the memory it needs once loaded. A model that is running has a small fire above its bar.
+- Each row has the name, the file type and how many files and variants there are, a bar with how much of your VRAM it takes, the size of the file, and the memory it needs once loaded. A model that is running has a small fire above its bar.
 - Click **Name**, **File** or **Loaded** to sort, again to turn the order round, and once more to go back to the usual order. The choice is remembered. Pinned models stay at the top, then the running ones.
 - An empty value means it is not known, not that it is zero. The estimates are written when the config is generated, so a file you just added can lack one until the next scan.
 
@@ -21,7 +21,7 @@ Click a row to see it at the right. Double-click it to open the model's own page
 
 - **Load** / **Unload** (or **Cancel** while it loads), and **Adjust**, which opens its **Parameters** tab.
 - A line saying what loading will do: how much it takes, and what has to make room.
-- The memory divided into **Model**, **Conversation**, **Working space** and **Other**.
+- The VRAM divided into **Weights**, **KV cache**, **Compute buffer** and **Other**, and the **RAM** it takes.
 - **Variants**: other profiles of the same file (more context, a vision twin). Pick one and the buttons act on it.
 - **Files**: the quantizations you have. Pick one to see and load that one.
 

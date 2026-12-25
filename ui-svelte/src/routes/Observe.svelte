@@ -12,7 +12,7 @@
     { id: "activity", label: "Requests" },
     { id: "logs", label: "Log" },
     { id: "performance", label: "Machine load" },
-    { id: "context", label: "Saved conversations" },
+    { id: "context", label: "Slot cache" },
   ];
 
   // Legacy deep-links (/activity, /logs, /performance) select the matching tab.

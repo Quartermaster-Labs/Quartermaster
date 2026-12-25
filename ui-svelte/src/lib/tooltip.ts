@@ -15,6 +15,39 @@
 
 import { cssZoom } from "./uiZoom";
 
+/** Help with parts: a name, the flag it writes, what it does, what happens without it. */
+export interface TipText {
+  title?: string;
+  flag?: string;
+  text: string;
+  foot?: string;
+}
+export type TipContent = string | TipText | undefined | null;
+
+const plain = (c: TipContent): string => (!c ? "" : typeof c === "string" ? c : [c.title, c.flag, c.text, c.foot].filter(Boolean).join("\n"));
+
+function fill(el: HTMLElement, c: TipContent): void {
+  if (!c || typeof c === "string") {
+    el.style.padding = "0.375rem 0.5rem";
+    el.textContent = c ?? "";
+    return;
+  }
+  el.style.padding = "0.5625rem 0.75rem 0.625rem";
+  const line = (text: string | undefined, css: string) => {
+    if (!text) return [];
+    const d = document.createElement("div");
+    d.style.cssText = css;
+    d.textContent = text;
+    return [d];
+  };
+  el.replaceChildren(
+    ...line(c.title, "font-weight:600;font-size:0.8125rem"),
+    ...line(c.flag, "font-family:var(--font-mono,monospace);font-size:0.6875rem;line-height:1rem;color:var(--color-txtsecondary)"),
+    ...line(c.text, c.title || c.flag ? "margin-top:0.3125rem" : ""),
+    ...line(c.foot, "margin-top:0.3125rem;color:var(--color-txtsecondary)"),
+  );
+}
+
 let tipEl: HTMLDivElement | null = null;
 let showTimer: ReturnType<typeof setTimeout> | undefined;
 let activeTarget: HTMLElement | null = null;
@@ -104,14 +137,14 @@ function hide(): void {
   }
 }
 
-function show(target: HTMLElement, content: string): void {
+function show(target: HTMLElement, content: TipContent): void {
   const el = ensureEl();
   // A showModal() <dialog> paints in the browser's top layer, which NO z-index
   // in the normal layer can beat — so for a target inside one, the tip has to
   // live in that dialog. Coordinates are viewport-relative either way.
   const host = target.closest("dialog") ?? document.body;
   if (el.parentNode !== host) host.appendChild(el);
-  el.textContent = content;
+  fill(el, content);
   el.style.left = "0px";
   el.style.top = "0px";
   activeTarget = target;
@@ -120,20 +153,20 @@ function show(target: HTMLElement, content: string): void {
   el.style.opacity = "1";
 }
 
-export function tip(node: HTMLElement, content: string | undefined | null) {
-  let text = content ?? "";
+export function tip(node: HTMLElement, content: TipContent) {
+  let text = content;
 
   // The native tooltip would otherwise show up alongside ours. Keep the string
   // reachable to assistive tech via aria-label when the node has no other name.
   function syncNative(): void {
     node.removeAttribute("title");
-    if (text && !node.getAttribute("aria-label") && !node.textContent?.trim()) {
-      node.setAttribute("aria-label", text);
+    if (plain(text) && !node.getAttribute("aria-label") && !node.textContent?.trim()) {
+      node.setAttribute("aria-label", plain(text));
     }
   }
 
   function onEnter(): void {
-    if (!text) return;
+    if (!plain(text)) return;
     if (performance.now() - lastTouchAt < TOUCH_GRACE_MS) return;
     clearTimeout(showTimer);
     showTimer = setTimeout(() => show(node, text), DELAY_MS);
@@ -158,11 +191,11 @@ export function tip(node: HTMLElement, content: string | undefined | null) {
   window.addEventListener("scroll", onLeave, true);
 
   return {
-    update(next: string | undefined | null) {
-      text = next ?? "";
+    update(next: TipContent) {
+      text = next;
       syncNative();
       if (activeTarget === node && tipEl) {
-        tipEl.textContent = text;
+        fill(tipEl, text);
         place(node, tipEl);
       }
     },

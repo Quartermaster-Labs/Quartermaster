@@ -8,6 +8,11 @@ describe("happened", () => {
     expect(happened({ op: "restore-hit", outcome: "reused" }).tone).toBe("good");
     expect(happened({ op: "restore-hit" }).tone).toBe("plain");
   });
+  // The ops slotcache.go records.
+  it("has words for every op the server sends", () => {
+    for (const op of ["save", "save-skip", "restore-hit", "restore-seed", "miss", "error", "confirm-miss", "preamble-hit", "preamble-mint", "preamble-warm", "recurrent-skip-seed", "recurrent-skip-shorter"])
+      expect(happened({ op }).text).not.toBe(op);
+  });
   it("shows an op it does not know as it is", () => {
     expect(happened({ op: "new-thing" })).toEqual({ text: "new-thing", tone: "plain" });
   });

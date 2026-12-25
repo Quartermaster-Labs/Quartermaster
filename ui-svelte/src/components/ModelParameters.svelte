@@ -28,8 +28,8 @@
   import { baseKey } from "../lib/modelTable";
   import { modelCategory } from "../lib/modelUtils";
   import { get } from "svelte/store";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { FolderOpen, HelpCircle, Plus, X } from "lucide-svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { FolderOpen, Globe, Plus, Trash2, Undo2, X } from "lucide-svelte";
   import { tip } from "../lib/tooltip";
   import { askConfirm, notify } from "../lib/confirm";
   import { teleport } from "../lib/teleport";
@@ -40,9 +40,14 @@
   import { running } from "../stores/activity";
   import { modelTitle } from "../lib/modelName";
   import { takeOf } from "../stores/fit";
+  import { wantPlan } from "../stores/plans";
+  import { room } from "../lib/room";
+  import { LLAMA, OTHER, SD, STRATA, clearFields, isOwn, ownParams, paramTip, variantFacts, type Param } from "../lib/params";
   import KnobSlider from "./KnobSlider.svelte";
   import PlanBars from "./PlanBars.svelte";
-  import Split from "./Split.svelte";
+  import MemoryBar from "./MemoryBar.svelte";
+  import { latestSys } from "../stores/perf";
+  import Menu from "./Menu.svelte";
   import LaunchArgsPanes from "./LaunchArgsPanes.svelte";
   import LaunchEnvPane from "./LaunchEnvPane.svelte";
   import Select, { type SelectOption } from "./Select.svelte";
@@ -136,7 +141,7 @@
   let device = $state<string>("gpu");
   let swapGroup = $state<string>("");
   const SWAP_GROUP_SEL = $derived<SelectOption[]>([
-    { value: "", label: "auto (follows device)" },
+    { value: "", label: "auto", detail: "Follows the device" },
     { value: "gpu", label: "GPU (VRAM budget)" },
     { value: "cpu", label: "CPU (RAM budget)", disabled: device !== "cpu" },
   ]);
@@ -372,13 +377,13 @@
   let strataKvResident = $state("");
   const STRATA_KV_WINDOWS = [20480, 32768, 65536];
   function strataKvStreamLabel(n: number): string {
-    return n > 0 ? `on, ${fmtCtx(n)} in VRAM` : "off";
+    return n > 0 ? `${fmtCtx(n)} in VRAM` : "off";
   }
-  function strataKvStreamOpts(first: string): { value: string; label: string }[] {
+  function strataKvStreamOpts(now: string, detail: string): SelectOption[] {
     return [
-      { value: "", label: first },
-      { value: "-1", label: "Off: the whole K/V in VRAM" },
-      ...STRATA_KV_WINDOWS.map((n) => ({ value: String(n), label: `On: ${fmtCtx(n)} window in VRAM` })),
+      { value: "", label: now, detail },
+      { value: "-1", label: "off", detail: "All of it in VRAM" },
+      ...STRATA_KV_WINDOWS.map((n) => ({ value: String(n), label: `${fmtCtx(n)} in VRAM` })),
     ];
   }
   // vLLM's built-in --tool-call-parser names (`vllm serve --help=tool-call-parser`).
@@ -797,20 +802,23 @@
     const base = buildOverride();
     return {
       ...base,
-      ctx: v.ctx || base.ctx || 0,
+      // Window, budget, offload and checkpoints are the variant's own or automatic:
+      // generate.go never takes these four from the model.
+      ctx: v.ctx || 0,
       kvK: v.kvK || base.kvK || "",
       kvV: v.kvV || base.kvV || "",
-      kvInRam: v.kvInRam ?? base.kvInRam ?? false,
-      vramTargetGB: v.vramTargetGB || base.vramTargetGB || 0,
-      cpuOffload: v.cpuOffload || base.cpuOffload || 0,
+      // A variant can only turn these switches on: generate.go ORs them with the model's.
+      kvInRam: v.kvInRam || base.kvInRam || false,
+      vramTargetGB: v.vramTargetGB || 0,
+      cpuOffload: v.cpuOffload || 0,
+      cpuOffloadPinned: false,
       spec: v.spec || base.spec || "",
       reasoningFmt: v.reasoningFmt || base.reasoningFmt || "",
-      // preserve-thinking defaults on for reasoning variants; off when reasoning off.
-      preserveThinking: v.reasoningFmt !== "off" && (v.preserveThinking ?? true),
+      preserveThinking: (v.reasoningFmt || base.reasoningFmt) !== "off" && (v.preserveThinking ?? base.preserveThinking ?? true),
       slotCache: v.slotCache ?? base.slotCache ?? false,
       flashAttn: v.flashAttn || base.flashAttn || "",
       mmap: v.mmap || base.mmap || "",
-      mlock: v.mlock ?? base.mlock ?? false,
+      mlock: v.mlock || base.mlock || false,
       threads: v.threads || base.threads || 0,
       parallel: v.parallel || base.parallel || 0,
       ub: v.ub || base.ub || 0,
@@ -836,16 +844,16 @@
       // Advanced knobs: variant value wins, else inherit the base (Default tab).
       threadsBatch: v.threadsBatch || base.threadsBatch || 0,
       prio: v.prio || base.prio || 0,
-      directIo: v.directIo ?? base.directIo ?? false,
-      noOpOffload: v.noOpOffload ?? base.noOpOffload ?? false,
-      noRepack: v.noRepack ?? base.noRepack ?? false,
+      directIo: v.directIo || base.directIo || false,
+      noOpOffload: v.noOpOffload || base.noOpOffload || false,
+      noRepack: v.noRepack || base.noRepack || false,
       kvKDraft: inheritStr(v.kvKDraft, base.kvKDraft),
       kvVDraft: inheritStr(v.kvVDraft, base.kvVDraft),
       kvSwa: inheritStr(v.kvSwa, base.kvSwa),
       cacheReuse: v.cacheReuse || base.cacheReuse || 0,
       cacheRamMB: v.cacheRamMB || base.cacheRamMB || 0,
       cacheIdleSlots: v.cacheIdleSlots || base.cacheIdleSlots || "",
-      swaFull: v.swaFull ?? base.swaFull ?? false,
+      swaFull: v.swaFull || base.swaFull || false,
       checkpointMinStep: v.checkpointMinStep || base.checkpointMinStep || 0,
       contextShift: v.contextShift || base.contextShift || "",
       specDraftNMin: v.specDraftNMin || base.specDraftNMin || 0,
@@ -875,6 +883,10 @@
   // Live load-plan estimate for the current (unsaved) curated fields.
   let estimate = $state<PlanEstimate | null>(null);
   let estimateError = $state<string | null>(null);
+  // Which variant that estimate is of (null = Default): it lags the selection.
+  let estimateOf = $state.raw<ModelVariant | null | undefined>();
+  /** The last size worked out here, by variant name. */
+  let lastGB = $state<Record<string, number>>({});
   // Whether estimate.saved is the launch of the tab on screen (set per reply).
   let estimateOwnLaunch = $state(false);
   let estTimer: ReturnType<typeof setTimeout> | undefined;
@@ -939,48 +951,9 @@
           : ""),
   );
 
-  // Hint on the Strata "Parallel slots" knob (Default tab and variants).
-  const STRATA_PARALLEL_HINT =
-    "Batch slots (Strata --batch): serve N requests at once. Each slot is an extra session sized to the context window, so the context here becomes the per-slot window and each slot's KV comes out of the expert cache. Batched slots do not draft with the MTP head, and a batched model leaves the slot KV cache. Blank keeps the run config's own count.";
-
   // llama.cpp's kv_cache_types. iq4_nl needs a build with its FA kernel (rdna-boosts GGML_CUDA_FA_QUANTS).
-  const KV_OPTS = ["", "f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];
+  const KV_OPTS = ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];
 
-  // Option lists for <Select>. The empty value means "not set" everywhere, but
-  // it reads as "default (auto)" on the Default tab and "inherit" on a variant
-  // tab, so each list comes in both flavours.
-  function optList(values: string[], emptyLabel: string): SelectOption[] {
-    return values.map((v) => ({ value: v, label: v === "" ? emptyLabel : v }));
-  }
-  const KV_SEL_DEFAULT = optList(KV_OPTS, "default (auto)");
-  const KV_SEL_INHERIT = optList(KV_OPTS, "inherit");
-  const SAMPLER_SEL_DEFAULT = optList(IMG_SAMPLERS,"default");
-  const SAMPLER_SEL_INHERIT = optList(IMG_SAMPLERS,"inherit");
-  const ONOFF_INHERIT: SelectOption[] = optList(["", "on", "off"], "inherit");
-  const NGRAM_IO_OPTS: SelectOption[] = [
-    { value: "", label: "Stream from disk (default)" },
-    { value: "ram", label: "Keep in RAM" },
-  ];
-  const STRATA_PLE_IO_OPTS: SelectOption[] = [
-    { value: "", label: "Auto (engine decides)" },
-    { value: "disk", label: "Stream from disk" },
-    { value: "ram", label: "Keep in RAM" },
-  ];
-  const NGRAM_IO_OPTS_VARIANT: SelectOption[] = [
-    { value: "", label: "inherit" },
-    { value: "disk", label: "Stream from disk" },
-    { value: "ram", label: "Keep in RAM" },
-  ];
-  const ONOFF_INHERIT_OFF: SelectOption[] = [
-    { value: "inherit", label: "inherit (off)" },
-    { value: "on", label: "on" },
-    { value: "off", label: "off" },
-  ];
-  const ONOFF_INHERIT_PLAIN: SelectOption[] = [
-    { value: "inherit", label: "inherit" },
-    { value: "on", label: "on" },
-    { value: "off", label: "off" },
-  ];
   // Default tab: where the projector sits on the text ids (default + ctx tiers
   // + named variants). Blank IS "ram", so the two share an entry - a stored
   // "ram" normalises to "" on load.
@@ -989,58 +962,36 @@
     { value: "native", label: "Native", detail: "The file's own types: smallest footprint" },
     { value: "f16", label: "F16", detail: "Dequantize on load: fixes the Vulkan hiss, about twice the VRAM of q8_0" },
   ]);
+  const STRATA_PLE_IO_OPTS: SelectOption[] = [
+    { value: "disk", label: "Disk" },
+    { value: "ram", label: "RAM" },
+  ];
   const STRATA_READER_SEL: SelectOption[] = [
-    { value: "", label: "in RAM (CPU reader, default, no VRAM)" },
-    { value: "gpu", label: "on GPU (fast pictures, ~1.5 GB from the expert cache)" },
-    { value: "none", label: "none (no picture input)" },
+    { value: "", label: "RAM", detail: "On the CPU, no VRAM" },
+    { value: "gpu", label: "GPU", detail: "Fast, about 1.5 GB from the expert cache" },
+    { value: "none", label: "None", detail: "No image input" },
   ];
   const MMPROJ_SEL: SelectOption[] = [
-    { value: "", label: "in RAM (default, no VRAM cost)" },
-    { value: "gpu", label: "on GPU (fast images, costs VRAM)" },
-    { value: "none", label: "none (no image input)" },
+    { value: "", label: "RAM", detail: "No VRAM, some seconds per image" },
+    { value: "gpu", label: "GPU", detail: "Fast images, costs VRAM" },
+    { value: "none", label: "None", detail: "No image input" },
   ];
   // The vision tab places the TWIN's projector, and only the twin's. Blank is
   // the twin's own default (VRAM), not the Default tab's pick.
   const MMPROJ_SEL_INHERIT: SelectOption[] = [
-    { value: "", label: "on GPU (twin default)" },
-    { value: "gpu", label: "on GPU (fast images)" },
-    { value: "ram", label: "in RAM (slow images, no VRAM)" },
-    { value: "none", label: "none (no vision twin)" },
+    { value: "", label: "GPU", detail: "What a vision variant does when unset" },
+    { value: "ram", label: "RAM", detail: "No VRAM, some seconds per image" },
+    { value: "none", label: "None", detail: "No vision variant" },
   ];
-  // Any other variant tab: blank inherits the Default tab's pick, whatever it is.
+  // Any other variant: the blank entry, which follows Default, is added in place.
   const MMPROJ_SEL_VARIANT: SelectOption[] = [
-    { value: "", label: "inherit (Default tab)" },
-    { value: "gpu", label: "on GPU (fast images, costs VRAM)" },
-    { value: "ram", label: "in RAM (slow images, no VRAM)" },
-    { value: "none", label: "none (no image input on this id)" },
+    { value: "gpu", label: "GPU", detail: "Fast images, costs VRAM" },
+    { value: "ram", label: "RAM", detail: "No VRAM, some seconds per image" },
+    { value: "none", label: "None", detail: "No image input on this id" },
   ];
-  const ROPE_SEL_AUTO = optList(["", "none", "linear", "yarn"], "auto");
-  const ROPE_SEL_INHERIT = optList(["", "none", "linear", "yarn"], "inherit");
-  const SPLIT_SEL_AUTO = optList(["", "none", "layer", "row", "tensor"], "auto");
-  const SPLIT_SEL_INHERIT = optList(["", "none", "layer", "row", "tensor"], "inherit");
   const DEVICE_SEL: SelectOption[] = [
     { value: "gpu", label: "GPU" },
     { value: "cpu", label: "CPU only" },
-  ];
-  const OFFLOAD_SEL_AUTO: SelectOption[] = [
-    { value: "", label: "auto (sizer decides)" },
-    { value: "on", label: "on (force offload)" },
-    { value: "off", label: "off (keep on GPU)" },
-  ];
-  const OFFLOAD_SEL_INHERIT: SelectOption[] = [
-    { value: "", label: "inherit" },
-    { value: "on", label: "on (force offload)" },
-    { value: "off", label: "off (keep on GPU)" },
-  ];
-  const REFEDIT_SEL_AUTO: SelectOption[] = [
-    { value: "", label: "auto (detect from name)" },
-    { value: "on", label: "on (reference edit)" },
-    { value: "off", label: "off (img2img)" },
-  ];
-  const REFEDIT_SEL_INHERIT: SelectOption[] = [
-    { value: "", label: "inherit" },
-    { value: "on", label: "on (reference edit)" },
-    { value: "off", label: "off (img2img)" },
   ];
   const backendSel = $derived<SelectOption[]>([
     { value: "", label: "Auto (default)" },
@@ -1095,8 +1046,7 @@
   const draftName = $derived(config?.draftPath ? (config.draftPath.split(/[\\/]/).pop() ?? "") : "");
   const draftVariantName = $derived(DFLASH_NAMES[config?.draftVariant ?? ""] ?? "DFlash");
   function specLabel(b: string): string {
-    if (b === "draft-dflash") return `${draftVariantName} helper`;
-    return { "draft-mtp": "Built in (MTP)", "ngram-mod": "Repeated text", "ngram-map-k4v": "Repeated text, long" }[b] ?? b;
+    return b === "draft-dflash" && draftVariantName !== "DFlash" ? `${b} (${draftVariantName})` : b;
   }
 
   // `inherited` is what a blank resolves to before the generator default: the
@@ -1365,7 +1315,7 @@
       let chosen = keepName;
       if (!chosen && openForId) {
         for (const v of [...variants, ...ctxTiers, ...defaultVariants]) {
-          if (openForId.endsWith("-" + v.name) && v.name.length > chosen.length) chosen = v.name;
+          if (openForId.endsWith(`-${servedTag(v)}`) && v.name.length > chosen.length) chosen = v.name;
         }
       }
       selectedV = chosen
@@ -1377,7 +1327,7 @@
       const cmds: Record<string, string> = {};
       await Promise.all(
         [...variants, ...ctxTiers, ...defaultVariants].map(async (v) => {
-          const vid = `${modelId}-${v.name}`;
+          const vid = `${modelId}-${servedTag(v)}`;
           if (!idSet.has(vid)) return;
           try {
             cmds[v.name] = (await getModelConfig(vid)).cmd;
@@ -1431,7 +1381,9 @@
     void deps;
     // Diffusion/TTS/vllm sizing isn't modeled by the llama sizer; skip the estimate.
     // Strata passes: its estimate has its own server-side model.
-    if (!config || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm) return;
+    // `config` arrives before the fields are filled from it, so wait for the end of the load:
+    // a plan of the empty form is not this model's, and it was reported as a wrong preview.
+    if (loading || !config || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm) return;
     clearTimeout(estTimer);
     estTimer = setTimeout(runEstimate, 100);
   });
@@ -1444,7 +1396,7 @@
   // none).
   $effect(() => {
     modelId;
-    if (!modelId || imageMode || audioMode || samMode || threeDMode || isVllm || strataMode) {
+    if (loading || !config || !modelId || imageMode || audioMode || samMode || threeDMode || isVllm || strataMode) {
       loraList = { dir: "", files: [] };
       return;
     }
@@ -1458,6 +1410,12 @@
       }
     })();
   });
+
+  // The end of a variant's served id. The server turns a text model's variant name
+  // into lowercase words with dashes (`slugify`, generate_emit.go): "game_chat" is
+  // served as "-game-chat". Image, video and Strata ids keep the name as typed.
+  const servedTag = (v: ModelVariant): string =>
+    imageMode || strataMode ? v.name.trim() : v.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
   async function runEstimate() {
     if (!modelId || !config) return;
@@ -1478,8 +1436,8 @@
       // twin). Both land on the twin id.
       const selV = selectedV;
       const estId =
-        selV && get(models).some((m) => m.id === `${modelId}-${selV.name}`)
-          ? `${modelId}-${selV.name}`
+        selV && get(models).some((m) => m.id === `${modelId}-${servedTag(selV)}`)
+          ? `${modelId}-${servedTag(selV)}`
           : modelId;
       // Strata takes only its own knobs: the llama fields below mean nothing to
       // its engine, and the server would ignore them anyway.
@@ -1501,10 +1459,10 @@
           }
         : selectedV
         ? {
-            ctx: selectedV.ctx ? Number(selectedV.ctx) : ctxAuto ? undefined : Number(ctx),
+            ctx: Number(selectedV.ctx) || undefined,
             kvK: selectedV.kvK || kvK || undefined,
             kvV: selectedV.kvV || kvV || undefined,
-            kvInRam: selectedV.kvInRam ?? kvInRam,
+            kvInRam: selectedV.kvInRam || kvInRam,
             // Send the RESOLVED spec (blank => the Default tab's, then the
             // generator default) so the server charges the draft's VRAM, matching
             // what generate bakes. A raw blank would drop to undefined and
@@ -1513,8 +1471,8 @@
             kvSwa: inheritStr(selectedV.kvSwa, adv.kvSwa) || undefined,
             kvKDraft: inheritStr(selectedV.kvKDraft, adv.kvKDraft) || undefined,
             kvVDraft: inheritStr(selectedV.kvVDraft, adv.kvVDraft) || undefined,
-            vram: selectedV.vramTargetGB ? Number(selectedV.vramTargetGB) : vramAuto ? undefined : Number(vramTarget),
-            cpuOffload: selectedV.cpuOffload ? Number(selectedV.cpuOffload) : cpuAuto ? undefined : Number(cpuOffload),
+            vram: Number(selectedV.vramTargetGB) || undefined,
+            cpuOffload: Number(selectedV.cpuOffload) || undefined,
             // Model-wide: a CPU-device pin moves every profile to RAM.
             device: device === "cpu" ? "cpu" : "gpu",
             ctxCheckpoints: selectedV.ctxCheckpoints ?? undefined,
@@ -1565,38 +1523,18 @@
       // back to the base id, and the Default tab of a config opened from a twin
       // estimates against that twin. Either way the comparison would be noise.
       const isTwinId = (id: string) =>
-        [...variants, ...ctxTiers, ...defaultVariants].some((v) => v.name && id.endsWith(`-${v.name}`));
+        [...variants, ...ctxTiers, ...defaultVariants].some((v) => v.name && id.endsWith(`-${servedTag(v)}`));
       estimateOwnLaunch = selV
-        ? estId === `${modelId}-${selV.name}` || modelId.endsWith(`-${selV.name}`)
+        ? estId === `${modelId}-${servedTag(selV)}` || modelId.endsWith(`-${servedTag(selV)}`)
         : !isTwinId(modelId);
       estimate = res;
+      estimateOf = selV ?? null;
+      lastGB[selV?.name ?? ""] = willTake.gb;
     } catch (e) {
       if (seq !== estSeq) return;
       estimateError = e instanceof Error ? e.message : String(e);
       estimate = null;
     }
-  }
-
-  // Wheel-to-adjust for numeric/range inputs: scrolling over the field nudges
-  // its value by `step` and swallows the event so the modal body doesn't scroll
-  // at the same time. Dispatches `input` so Svelte's bind:value picks it up.
-  function wheelAdjust(node: HTMLInputElement) {
-    function onwheel(e: WheelEvent) {
-      if (node.disabled) return;
-      // Only adjust when the field is focused; otherwise let the page scroll.
-      if (document.activeElement !== node) return;
-      e.preventDefault();
-      const step = Number(node.step) || 1;
-      const dir = e.deltaY < 0 ? 1 : -1;
-      const cur = node.value === "" ? 0 : Number(node.value);
-      const min = node.min !== "" ? Number(node.min) : -Infinity;
-      const max = node.max !== "" ? Number(node.max) : Infinity;
-      const next = Math.min(max, Math.max(min, cur + dir * step));
-      node.value = String(next);
-      node.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    node.addEventListener("wheel", onwheel, { passive: false });
-    return { destroy: () => node.removeEventListener("wheel", onwheel) };
   }
 
   function buildOverride(): ModelOverride {
@@ -1761,18 +1699,18 @@
 
   // Remove a tab from whichever bucket holds it (per-model variant, ctx tier, or
   // fleet-wide default variant). Fleet-wide removals save globally.
-  async function removeVariantEntry(name: string) {
+  async function removeVariantEntry(gone: ModelVariant) {
     const ok = await askConfirm({
-      title: `Delete variant "${name}"?`,
-      body: "This cannot be undone until you save.",
+      title: `Delete variant "${gone.name}"?`,
+      body: defaultVariants.includes(gone) ? "Every model loses it once you save." : "It is gone once you save.",
       confirmLabel: "Delete",
       danger: true,
     });
     if (!ok) return;
-    variants = variants.filter((v) => v.name !== name);
-    ctxTiers = ctxTiers.filter((v) => v.name !== name);
-    defaultVariants = defaultVariants.filter((v) => v.name !== name);
-    if (selectedV?.name === name) selectedV = null;
+    variants = variants.filter((v) => v !== gone);
+    ctxTiers = ctxTiers.filter((v) => v !== gone);
+    defaultVariants = defaultVariants.filter((v) => v !== gone);
+    if (selectedV === gone) selectedV = null;
   }
 
   // Variant ctx auto = 0 (sizer picks). Toggling seeds a sane starting value.
@@ -1793,26 +1731,6 @@
   // Variant offload auto = 0 (sizer picks). Seed to 1 when pinned.
   function setVOffloadAuto(auto: boolean) {
     if (selectedV) selectedV.cpuOffload = auto ? 0 : 1;
-  }
-  // Variant checkpoints: undefined/null => inherit the model-wide default.
-  function setVCheckpointsInherit(inherit: boolean) {
-    if (selectedV) selectedV.ctxCheckpoints = inherit ? null : 0;
-  }
-  // Variant DRY: null/undefined => inherit (sampler default on); else explicit.
-  function vDryValue(): string {
-    if (!selectedV || selectedV.dry == null) return "inherit";
-    return selectedV.dry ? "on" : "off";
-  }
-  function setVDry(val: string) {
-    if (selectedV) selectedV.dry = val === "inherit" ? null : val === "on";
-  }
-  // Variant slot-cache: null/undefined => inherit the model-wide flag; else explicit.
-  function vSlotCacheValue(): string {
-    if (!selectedV || selectedV.slotCache == null) return "inherit";
-    return selectedV.slotCache ? "on" : "off";
-  }
-  function setVSlotCache(val: string) {
-    if (selectedV) selectedV.slotCache = val === "inherit" ? null : val === "on";
   }
   // The selected variant's name field, so a freshly added variant can put the
   // caret in it. Only one of the two name inputs (image preset / llm variant) is
@@ -1837,22 +1755,6 @@
     // Default — just write it through.
     if (selectedV) selectedV.name = (e.currentTarget as HTMLInputElement).value;
   }
-  // A variant's "inherit by zero" number field: show blank for 0 so the
-  // placeholder (the inherited value) surfaces instead of a literal "0".
-  function vnum(n: number | null | undefined): string {
-    return n ? String(n) : "";
-  }
-  // vnum's null-aware twin for the sampler defaults, where 0 is a pinned value
-  // and only null/undefined means "inherit" — vnum would render a pinned 0 as an
-  // empty box, and the next save would read it back as inherit.
-  function vsamp(n: number | null | undefined): string {
-    return n == null ? "" : String(n);
-  }
-  function vsampSet(e: Event): number | null {
-    const s = (e.currentTarget as HTMLInputElement).value;
-    return s === "" || Number.isNaN(Number(s)) ? null : Number(s);
-  }
-
   const dirty = $derived.by(
     () =>
       origOverride !== "" &&
@@ -2007,10 +1909,29 @@
     const own = selectedV ? undefined : customKnobs("ctx")[0]?.value;
     if (own) return `Set to ${own} by the custom arguments`;
     if (!selectedV && ctxAuto && estimate?.heldBackGB && estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx) {
-      return `Meant to be ${fmtCtx(estimate.plannedCtx)}; smaller for now, see the right`;
+      return `Meant to be ${fmtCtx(estimate.plannedCtx)}; smaller for now, see above`;
     }
-    if (ctxRoom === undefined) return estimate && !allOnCard && !estimate.strata ? "Part of the model runs from main memory" : "";
+    if (ctxRoom === undefined) return estimate && !allOnCard && !estimate.strata ? "Part of the model runs on the CPU" : "";
     return ctxRoom >= maxCtx ? "Every size fits" : `Fits up to ${fmtCtx(ctxRoom)}`;
+  });
+
+  // What it takes of system memory. estRamGB alone is what was moved off the card.
+  const ramTake = $derived.by((): { gb: number; parts: { label: string; gb: number; color: string; help: string }[] } => {
+    if (!estimate) return { gb: catalog?.estRamGB ?? 0, parts: [] };
+    const r = estimate.ram ?? { offloadGB: estimate.estRamGB - (estimate.kvPinnedRamGB ?? 0), kvGB: estimate.kvPinnedRamGB ?? 0, mmprojGB: 0, hostGB: 0, totalGB: estimate.estRamGB };
+    const parts = [
+      { label: estimate.strata ? "Weights" : estimate.nCpuMoe ? "CPU MoE layers" : "CPU layers", gb: r.offloadGB, color: "var(--color-seg-model)", help: "The part of the model that runs on the CPU." },
+      { label: "KV cache", gb: r.kvGB, color: "var(--color-seg-talk)", help: "The KV cache, kept in RAM." },
+      { label: "mmproj", gb: r.mmprojGB, color: "var(--color-seg-work)", help: "The vision projector's weights, kept in RAM. mmproj offload moves them." },
+      { label: "Host buffers", gb: r.hostGB, color: "var(--color-seg-other)", help: `What llama.cpp keeps in RAM on any load: token embeddings, attention masks, staging buffers. ${r.hostMeasured ? "Measured on this model's earlier loads." : "An upper bound until this model has been loaded once."}` },
+    ];
+    return { gb: r.totalGB, parts: parts.filter((p) => p.gb > 0.05) };
+  });
+  // The prompt cache's limit in MiB: 0 = off, below 0 = no limit. llama-server's own default is 8192.
+  const promptCacheMB = $derived.by(() => {
+    if (!sized || strataMode || catalog?.capabilities?.decisions) return 0;
+    const own = selectedV ? undefined : customKnobs("cacheRam")[0]?.value;
+    return Number(own ?? (selectedV?.cacheRamMB || adv.cacheRamMB || 8192)) || 0;
   });
 
   const willTake = $derived.by(() => {
@@ -2038,59 +1959,302 @@
       }),
     };
   });
+  // ---- The rows --------------------------------------------------------------
+  // A row reads and writes one value; where that value lives (Default's state, the
+  // advanced bag, the selected variant) is all that differs between the forms.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  interface Field { get: () => any; set: (v: any) => void }
+  interface NumOpts { min?: number; max?: number; step?: number; ph?: string; w?: number; off?: boolean; label?: string }
+  interface SliderField { value: number; auto: boolean; label: string; set: (v: number) => void; setAuto: (on: boolean) => void }
+  type SpecKey = "specDraftNMax" | "specNgramSizeN" | "specNgramSizeM" | "specNgramMinHits";
+  type SampKey = "temp" | "topK" | "topP" | "minP" | "presencePenalty";
+  type DryKey = "dryMultiplier" | "dryBase" | "dryAllowedLength";
+
+  const plainField = (get: () => unknown, set: (v: any) => void): Field => ({ get, set }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  function write(k: keyof ModelVariant, v: unknown): void {
+    if (selectedV) (selectedV as unknown as Record<string, unknown>)[k] = v;
+  }
+  function writeAdv(k: keyof AdvKnobs, v: unknown): void {
+    (adv as unknown as Record<string, unknown>)[k] = v;
+  }
+  const NULL_BLANK = new Set<keyof ModelVariant>(["temp", "topK", "topP", "minP", "presencePenalty", "ctxCheckpoints"]);
+  const TEXT_FIELD = new Set<keyof ModelVariant>(["strataPrefill"]);
+  /** A field of the selected variant. Emptied goes back to "not set": null where 0 is a value, else 0 or "". */
+  const vf = (k: keyof ModelVariant): Field => ({
+    get: () => (NULL_BLANK.has(k) ? (selectedV?.[k] ?? "") : selectedV?.[k] || ""),
+    set: (v) => {
+      const num = typeof selectedV?.[k] === "number";
+      write(k, NULL_BLANK.has(k) ? (v === "" ? null : v) : v === "" && num && !TEXT_FIELD.has(k) ? 0 : k === "strataKvResident" ? Number(v) || 0 : v);
+    },
+  });
+  const af = (k: keyof AdvKnobs): Field => ({ get: () => adv[k] ?? "", set: (v) => writeAdv(k, v) });
+  const specField = (k: SpecKey): Field =>
+    ({
+      specDraftNMax: plainField(() => specDraftNMax, (v) => (specDraftNMax = v)),
+      specNgramSizeN: plainField(() => specNgramSizeN, (v) => (specNgramSizeN = v)),
+      specNgramSizeM: plainField(() => specNgramSizeM, (v) => (specNgramSizeM = v)),
+      specNgramMinHits: plainField(() => specNgramMinHits, (v) => (specNgramMinHits = v)),
+    })[k];
+  const dryField = (k: DryKey): Field =>
+    ({
+      dryMultiplier: plainField(() => dryMultiplier, (v) => (dryMultiplier = v)),
+      dryBase: plainField(() => dryBase, (v) => (dryBase = v)),
+      dryAllowedLength: plainField(() => dryAllowedLength, (v) => (dryAllowedLength = v)),
+    })[k];
+  /** What Default has for a field, as the grey text of a variant's box. */
+  const baseOf = (k: SpecKey | DryKey): string =>
+    String({ specDraftNMax, specNgramSizeN, specNgramSizeM, specNgramMinHits, dryMultiplier, dryBase, dryAllowedLength }[k] || "");
+
+  const SAMPLERS: [SampKey, Param, string, number, number, number | undefined][] = [
+    ["temp", LLAMA.temp, "--temp", 0.8, 0.05, undefined],
+    ["topK", LLAMA.topK, "--top-k", 40, 1, undefined],
+    ["topP", LLAMA.topP, "--top-p", 0.95, 0.01, 1],
+    ["minP", LLAMA.minP, "--min-p", 0.05, 0.01, 1],
+    ["presencePenalty", LLAMA.presence, "--presence-penalty", 0, 0.1, 2],
+  ];
+  const DRY: [DryKey, string, string, number][] = [
+    ["dryMultiplier", "multiplier", "0.8", 0.05],
+    ["dryBase", "base", "1.75", 0.05],
+    ["dryAllowedLength", "allowed length", "3", 1],
+  ];
+  interface AdvRow { k: keyof AdvKnobs; q: Param; kind: "num" | "sel" | "text" | "add" | "kv"; step?: number; max?: number; ph?: string; options?: string[]; browse?: string; none?: boolean }
+  const ONOFF = ["on", "off"];
+  const ADVANCED: AdvRow[] = [
+    { k: "threadsBatch", q: LLAMA.tb, kind: "num", ph: "same as -t" },
+    { k: "prio", q: LLAMA.prio, kind: "num", max: 3, ph: "0" },
+    { k: "cacheRamMB", q: LLAMA.cram, kind: "num", step: 512, ph: "8192" },
+    { k: "cacheReuse", q: LLAMA.cacheReuse, kind: "num", step: 64, ph: "off" },
+    { k: "checkpointMinStep", q: LLAMA.cms, kind: "num", step: 512, ph: "8192" },
+    { k: "slotPromptSimilarity", q: LLAMA.sps, kind: "num", step: 0.05, max: 1, ph: "0.1" },
+    { k: "cacheIdleSlots", q: LLAMA.idle, kind: "sel", options: ONOFF },
+    { k: "contextShift", q: LLAMA.shift, kind: "sel", options: ONOFF },
+    { k: "specDraftNMin", q: LLAMA.nmin, kind: "num", ph: "0" },
+    { k: "kvKDraft", q: LLAMA.ctkd, kind: "kv" },
+    { k: "kvSwa", q: LLAMA.kvSwa, kind: "text", ph: "same" },
+    { k: "swaFull", q: LLAMA.swaFull, kind: "add" },
+    { k: "ropeScaling", q: LLAMA.ropeType, kind: "sel", options: ["none", "linear", "yarn"] },
+    { k: "ropeScale", q: LLAMA.ropeScale, kind: "num", step: 0.5 },
+    { k: "ropeFreqBase", q: LLAMA.ropeBase, kind: "num", step: 10000 },
+    { k: "yarnOrigCtx", q: LLAMA.yarnCtx, kind: "num", step: 1024 },
+    { k: "splitMode", q: LLAMA.sm, kind: "sel", options: ["none", "layer", "row", "tensor"] },
+    { k: "mainGpu", q: LLAMA.mg, kind: "num" },
+    { k: "tensorSplit", q: LLAMA.ts, kind: "text", none: true },
+    { k: "overrideTensor", q: LLAMA.ot, kind: "text", ph: "regex=BUFFER", none: true },
+    { k: "chatTemplateFile", q: LLAMA.template, kind: "text", browse: "template", ph: "built in", none: true },
+    { k: "directIo", q: LLAMA.dio, kind: "add" },
+    { k: "noOpOffload", q: LLAMA.noOp, kind: "add" },
+    { k: "noRepack", q: LLAMA.noRepack, kind: "add" },
+    { k: "logVerbosity", q: LLAMA.lv, kind: "num", max: 5, ph: "default" },
+  ];
+
+  /** A closed list with its "not set" entry, which says what not set comes to. */
+  const withBlank = (values: string[], now: string): SelectOption[] => [
+    { value: "", label: now, detail: selectedV ? "Same as Default" : now === "auto" ? "Picked for you" : undefined },
+    ...values.map((v) => ({ value: v, label: v })),
+  ];
+  const triOpts = (now: string): SelectOption[] => withBlank(ONOFF, now);
+
+  // On a variant these are sized for it when not set, instead of following Default.
+  const AUTO_ON_VARIANT = new Set<Param>([LLAMA.ctx, LLAMA.ngl, LLAMA.ncmoe, LLAMA.vram, LLAMA.ckpt]);
+  function tipOf(q: Param) {
+    if (!selectedV || !q.keys || q === LLAMA.unlisted) return paramTip(q);
+    if (AUTO_ON_VARIANT.has(q)) return paramTip(q, `${q === LLAMA.vram ? "the global target in Settings" : "worked out for this variant"}, whatever Default has`);
+    if (q === LLAMA.mmprojAt && selectedV.name === "vision") return paramTip(q, "the GPU, whatever Default has");
+    return paramTip(q, "same as Default");
+  }
+  const rowOwn = (q: Param): boolean => !!selectedV && !!q.keys && isOwn(selectedV, q.keys);
+  const rowClass = (q: Param): string => (!selectedV ? "" : rowOwn(q) || q === LLAMA.suffix ? "own" : "follows");
+  const off = (q: Param, more = false): boolean => more || (!selectedV && !!q.knobs && knobOwned(q.knobs));
+
+  // A number box. While it is being typed in, its text is the user's ("0." is not
+  // 0 yet); otherwise it shows the value. The wheel turns it only while focused.
+  function num(node: HTMLInputElement, p: { value: unknown; set: (v: number | "") => void }) {
+    let typing = false;
+    const paint = () => (node.value = p.value == null ? "" : String(p.value));
+    const oninput = () => {
+      typing = true;
+      p.set(node.value === "" ? "" : Number(node.value));
+    };
+    const onblur = () => {
+      typing = false;
+      paint();
+    };
+    const onwheel = (e: WheelEvent) => {
+      if (node.disabled || document.activeElement !== node) return;
+      e.preventDefault();
+      const lim = (s: string, d: number) => (s === "" ? d : Number(s));
+      const next = Number(node.value || 0) + (e.deltaY < 0 ? 1 : -1) * (Number(node.step) || 1);
+      node.value = String(+Math.min(lim(node.max, Infinity), Math.max(lim(node.min, -Infinity), next)).toFixed(4));
+      oninput();
+    };
+    paint();
+    node.addEventListener("input", oninput);
+    node.addEventListener("blur", onblur);
+    node.addEventListener("wheel", onwheel, { passive: false });
+    return {
+      update(next: typeof p) {
+        p = next;
+        if (!(typing && document.activeElement === node)) paint();
+      },
+      destroy() {
+        node.removeEventListener("input", oninput);
+        node.removeEventListener("blur", onblur);
+        node.removeEventListener("wheel", onwheel);
+      },
+    };
+  }
+
+  function vSlider(k: "ctx" | "vramTargetGB" | "cpuOffload", setAuto: (on: boolean) => void, min = 0): SliderField {
+    return { value: selectedV?.[k] || min, auto: !selectedV?.[k], label: "Automatic", set: (v) => write(k, v), setAuto };
+  }
+  const baseVram = $derived<SliderField>({ value: vramTarget, auto: vramAuto, label: "Automatic", set: (v) => (vramTarget = v), setAuto: (on) => (vramAuto = on) });
+  const vramAutoValue = $derived(selectedV && (imageMode || strataMode) && !vramAuto ? Number(vramTarget) : globalTargetGB || maxVram);
+
+  // ---- The list of variants ----------------------------------------------------
+  const SD_ROWS: Record<string, Param> = { ...SD, unlisted: LLAMA.unlisted };
+  const STRATA_ROWS: Record<string, Param> = { ...STRATA, unlisted: LLAMA.unlisted };
+  const table = $derived<Record<string, Param>>(imageMode ? SD_ROWS : strataMode ? STRATA_ROWS : LLAMA);
+  const allVariants = $derived(imageMode || strataMode ? variants : [...variants, ...ctxTiers, ...defaultVariants]);
+  /** Show only what the variant sets itself. */
+  let onlyOwn = $state(false);
+  const adds = $derived<[string, string, () => void][]>(
+    audioMode || samMode || threeDMode ? []
+    : imageMode ? [["Add a preset", "Its own steps, CFG scale and size", addImageVariantEntry]]
+    : strataMode ? [["Add a variant", "Loads as <model id>-<suffix>", addStrataVariantEntry]]
+    : [["Add a variant", "For this model only", addVariantEntry], ["Add one for every model", "A 32k context for example", addDefaultVariantEntry]],
+  );
+  const cardsGB = $derived($cards.reduce((a, c) => a + c.totalGB, 0) || maxVram);
+  const servedAs = (v: ModelVariant | null): Model | undefined => $models.find((m) => m.id === (v ? `${modelId}-${servedTag(v)}` : modelId));
+  $effect(() => {
+    if (!config || !adds.length) return;
+    for (const v of [null, ...allVariants]) {
+      const m = servedAs(v);
+      if (m) wantPlan(m);
+    }
+  });
+  function sizeOf(v: ModelVariant | null): number {
+    if (estimate && estimateOf === v && selectedV === v) return willTake.gb;
+    const known = lastGB[v?.name ?? ""];
+    if (known) return known;
+    const m = servedAs(v);
+    return m ? $takeOf(m).gb : 0;
+  }
+  const sizedList = $derived([null, ...allVariants].some((v) => sizeOf(v) > 0));
+  function factsOf(v: ModelVariant | null): string {
+    const served = servedAs(v);
+    if (!v) {
+      if (imageMode) return [defaultSteps && `${defaultSteps} steps`, defaultCfg && `CFG ${defaultCfg}`].filter(Boolean).join(", ") || "What the presets follow";
+      const n = ctxAuto ? estimateOf === null && estimate ? estimate.ctx : autoCtx : Number(ctx);
+      return [n ? `${fmtCtx(n)} ctx` : "", strataMode ? strataKv && `${strataKv} KV` : kvK && `${kvK} KV`].filter(Boolean).join(", ") || "What the others follow";
+    }
+    // Without a projector the server has nothing to build the vision twin from.
+    if (v.name === "vision" && !imageMode && !served && $models.length) return "Not served, no mmproj file";
+    const facts = variantFacts(v);
+    if (!imageMode && !v.ctx && served?.ctx) facts.unshift(`${fmtCtx(served.ctx)} ctx`);
+    return facts.filter((f) => f !== `${v.name.toLowerCase()} ctx`).join(", ") || "Same as Default";
+  }
+
   const splitSays = $derived.by(() => {
     const s = splitOf(adv.tensorSplit.trim() ? `-ts ${adv.tensorSplit.trim()}` : "", $cards, true).map((x) => `${Math.round(x * 100)}%`);
     return `${adv.tensorSplit.trim() ? "By hand" : "Automatic"}, ${s.length > 1 ? `${s.slice(0, -1).join(", ")} and ${s[s.length - 1]}` : s[0]}`;
   });
 </script>
 
-{#snippet hint(text: string)}
-  <!-- lucide glyph rather than the hand-drawn "?" bubble: that one needed a
-       sub-11px font to fit inside its circle, which the scale no longer has. -->
-  <span class="inline-flex shrink-0 text-txtsecondary cursor-help hover:text-txtmain" use:tip={text} aria-label={text}>
-    <HelpCircle size={12} />
+<!-- ---- One setting -------------------------------------------------------------
+     Its name as the engine calls it, with the flag and what it does in the tip.
+     On a variant, a row it sets itself is marked and has a way back. -->
+{#snippet nm(q: Param, extra?: Snippet)}
+  <span class="cfg-name">
+    <span class="cfg-label" use:tip={tipOf(q)}>{q.name}</span>
+    {@render extra?.()}
+    {#if !selectedV && q.knobs}{@render knobBadge(q.knobs)}{/if}
+    {#if rowOwn(q)}
+      <button type="button" class="cfg-back" aria-label={`Unset ${q.name}`} use:tip={AUTO_ON_VARIANT.has(q) ? "Back to automatic" : "Back to Default's"} onclick={() => q.keys && selectedV && clearFields(selectedV, q.keys)}><Undo2 size={13} /></button>
+    {/if}
   </span>
 {/snippet}
 
 <!-- A setting the custom launch arguments own: the flag is the truth and
      the control under it is ignored. Paired with `disabled` at the site. -->
-<!-- The per-model system prompt lives behind a button rather than in a
-     textarea on the form: it is a multi-KB document that would push every
-     other image knob off the screen, and it is written once and then never
-     looked at again. The dot is the only thing the form has to say about
-     it - whether there is one. -->
-{#snippet enhancerPromptBtn(dir: "t2i" | "i2i", value: string, off: boolean)}
-  <button
-    type="button"
-    class="btn shrink-0"
-    disabled={off}
-    onclick={() => openPromptDialog(dir)}
-    use:tip={"The system prompt this model runs its enhancer under, overriding the Settings row's. Qwen ships the exact text as system_prompt.txt in each PE repo; paste it here."}
-  >
-    {value.trim() ? "Edit prompt" : "Prompt"}
-  </button>
-{/snippet}
-
 {#snippet knobBadge(knobs: string | string[])}
   {@const locks = customKnobs(knobs)}
   {#if locks.length}
     <span
-      class="inline-flex shrink-0 items-center rounded bg-warning/10 px-1 py-0.5 font-mono text-micro font-normal normal-case text-warning cursor-help"
+      class="inline-flex shrink-0 cursor-help items-center rounded bg-warning/10 px-1 py-0.5 font-mono text-micro font-normal text-warning"
       use:tip={`Set by ${locks.map((l) => `"${l.text}"`).join(" and ")} in Custom launch arguments. This control is ignored until ${locks.length === 1 ? "that flag is" : "those flags are"} removed.`}
       aria-label="set by custom launch arguments"
     >{locks.map((l) => l.text).join(" ")}</span>
   {/if}
 {/snippet}
 
+{#snippet numIn(q: Param, f: Field, o: NumOpts = {})}
+  {@const v = f.get()}
+  <input
+    type="number" min={o.min ?? 0} max={o.max} step={o.step ?? 1} placeholder={o.ph ?? ""} aria-label={o.label ?? q.name}
+    disabled={off(q, o.off)} use:num={{ value: v, set: f.set }} class="cfg-input cfg-num" style={o.w ? `width:${o.w}rem` : ""}
+  />
+{/snippet}
+
+{#snippet numRow(q: Param, f: Field, o: NumOpts = {})}
+  <label class="cfg-row {rowClass(q)}">{@render nm(q)}{@render numIn(q, f, o)}</label>
+{/snippet}
+
+{#snippet selRow(q: Param, f: Field, options: SelectOption[], extra?: Snippet)}
+  <div class="cfg-row {rowClass(q)}">
+    {@render nm(q, extra)}
+    <Select value={String(f.get() ?? "")} onchange={f.set} {options} ariaLabel={q.name} disabled={off(q)} />
+  </div>
+{/snippet}
+
+{#snippet togRow(q: Param, on: boolean, set: (on: boolean) => void, disabled = false)}
+  <label class="cfg-row {rowClass(q)}">
+    {@render nm(q)}
+    <Toggle checked={on} onchange={set} disabled={off(q, disabled)} ariaLabel={q.name} />
+  </label>
+{/snippet}
+
+<!-- A switch a variant can turn on but not off: the server adds it to Default's. -->
+{#snippet addRow(q: Param, k: keyof ModelVariant, base: boolean)}
+  <label class="cfg-row {rowClass(q)}">
+    {@render nm(q)}
+    <span use:tip={base ? "On in Default, which every variant follows" : ""}>
+      <Toggle checked={!!selectedV?.[k] || base} disabled={base} onchange={(on) => write(k, on)} ariaLabel={q.name} />
+    </span>
+  </label>
+{/snippet}
+
+<!-- A path or other text. `browse` is the server's file-dialog kind; `none` offers
+     the sentinel that drops Default's value on a variant. -->
+{#snippet textRow(q: Param, f: Field, o: { ph?: string; browse?: string; none?: string; extra?: Snippet; after?: Snippet } = {})}
+  <div class="cfg-row cfg-text {rowClass(q)}">
+    {@render nm(q, o.extra)}
+    <span class="cfg-ctl">
+      <input
+        type="text" value={f.get() ?? ""} oninput={(e) => f.set(e.currentTarget.value)} placeholder={o.ph ?? ""} spellcheck="false"
+        aria-label={q.name} disabled={off(q)} class="cfg-input min-w-0 flex-1 {o.browse ? 'font-mono text-label' : ''}"
+      />
+      {#if o.browse}
+        <button type="button" class="icon-btn shrink-0" use:tip={"Browse"} aria-label={`Browse for ${q.name}`} disabled={off(q)} onclick={() => browseFile(o.browse ?? "", f.set, String(f.get() ?? ""))}><FolderOpen size={14} /></button>
+      {/if}
+      {#if o.none}
+        <button type="button" class="chip-toggle shrink-0" use:tip={o.none} aria-pressed={isNone(f.get())} disabled={off(q)} onclick={() => f.set(isNone(f.get()) ? "" : NONE_SENTINEL)}>None</button>
+      {/if}
+      {@render o.after?.()}
+    </span>
+  </div>
+{/snippet}
+
+<!-- A letter right before its own control, for a setting with two halves. -->
+{#snippet half(letter: string, what: string, f: Field, options: SelectOption[], knob: string)}
+  <span class="cfg-half"><span aria-hidden="true">{letter}</span><Select value={String(f.get() ?? "")} onchange={f.set} {options} ariaLabel={what} disabled={!selectedV && knobOwned(knob)} class="w-[4.75rem]" /></span>
+{/snippet}
+
 <!-- "Borrowed" badge for a sidecar that is not in this model's folder: it
      came from a header-compatible family member (internal/autogen/family.go).
-     Without it the draft-mtp / draft-dflash chips — and the vision twin —
-     claim a capability the folder visibly has no file for, which reads as
-     a bug. Same wording for both so the badge means one thing. -->
+     Without it the draft chips and the vision twin claim a file the folder
+     visibly does not have. Same wording for both so the badge means one thing. -->
 {#snippet borrowedBadge(text: string, label: string)}
-  <span
-    class="rounded border border-card-border px-1.5 py-px text-[10px] text-txtsecondary cursor-help"
-    use:tip={text}>{label}</span>
+  <span class="cursor-help rounded bg-surface px-1.5 text-micro font-normal text-txtsecondary" use:tip={text}>{label}</span>
 {/snippet}
 {#snippet borrowedDraft()}
   {#if config?.draftInherited}
@@ -2102,123 +2266,324 @@
 {/snippet}
 {#snippet borrowedMmproj()}
   {#if mmprojPinned}
-    {@render borrowedBadge(
-      `Projector file set by hand: the vision twin loads ${mmprojPinned}. Discovery and family inheritance are ignored while this is set - clear the Projector file field to go back to them.`,
-      "pinned",
-    )}
+    {@render borrowedBadge(`Set by hand: the vision variant loads ${mmprojPinned}. Clear the mmproj file to go back to the one found automatically.`, "pinned")}
   {:else if config?.mmprojInherited}
     {@render borrowedBadge(
-      `This model's folder ships no image projector. The vision twin loads ${config.mmprojPath ?? "a sibling's projector"}, borrowed from another quant or a finetune with the same architecture, layer count, embedding width and vocabulary. Put an mmproj next to this model to use that one instead.`,
+      `This model's folder ships no projector. The vision variant loads ${config.mmprojPath ?? "a sibling's projector"}, borrowed from another quant or a finetune with the same architecture, layer count, embedding width and vocabulary. Put an mmproj next to this model to use that one instead.`,
       "borrowed",
     )}
   {/if}
 {/snippet}
 
-<!-- Speculative backend picker, shared by the Default and Variant tabs.
-     Three states in one row: Auto (spec unset => whatever the generator
-     picks, shown read-only beside the toggle), an explicit chain (chips),
-     and nothing picked (stored as "none" = speculation off). "none" is a
-     state rather than a chip of its own — as a peer checkbox it read like
-     a backend you could combine with the others. -->
-{#snippet specRow(cur: string | undefined, set: (v: string) => void, disabled = false, inherited?: string)}
+<!-- Speculative backends, on Default and on a variant. Three states in one row:
+     automatic (unset: what the generator picks, shown beside the switch), a chain
+     picked by hand (chips), and none picked (stored as "none" = off). -->
+{#snippet specControl(cur: string | undefined, set: (v: string) => void, inherited?: string)}
   {@const auto = (cur ?? "") === ""}
   {@const picked = activeSpecs(cur, inherited)}
-  <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 {disabled ? 'opacity-40' : ''}">
-    {#if auto}
-      <span class="text-sm text-txtsecondary">{picked.length ? picked.map(specLabel).join(" + ") : "Off"}</span>
-      {#if config?.isDflash && !picked.includes("draft-dflash")}
-        <!-- A button, not a tooltip-only hint: the tip was the one place that
-             said "turn Auto off", and a tap never shows a tip on a phone. -->
-        <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed="false" {disabled} onclick={() => set(specToggle(picked.join("+") || "none", "draft-dflash", true))} use:tip={`${draftName || "The drafter"} is opt-in, never auto-picked: its own weights and KV grow against the budget over a long session. This turns Auto off and pins the chain to what Auto picks now, with draft-dflash in place of any MTP drafter.`}>Use {draftVariantName} drafter</button>
+  {@const disabled = off(LLAMA.spec)}
+  <div class="cfg-row cfg-spec {rowClass(LLAMA.spec)}">
+    {@render nm(LLAMA.spec, borrowedDraft)}
+    <label class="cfg-auto"><Toggle size="sm" checked={auto} onchange={(on) => set(on ? "" : picked.length ? picked.join("+") : "none")} {disabled} /> {inherited === undefined ? "Automatic" : "Same as Default"}</label>
+    <div class="cfg-under flex flex-wrap items-center gap-1.5 {disabled ? 'opacity-40' : ''}">
+      {#if auto}
+        <span class="text-sm text-txtsecondary">{picked.length ? picked.map(specLabel).join(" + ") : "Off"}</span>
+        {#if config?.isDflash && !picked.includes("draft-dflash")}
+          <!-- A button, not only a tip: a tap never shows a tip on a phone. -->
+          <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed="false" {disabled} onclick={() => set(specToggle(picked.join("+") || "none", "draft-dflash", true))} use:tip={`${draftName || "The drafter"} is never picked automatically: its weights and KV cache grow against the budget over a long session. This turns Automatic off and uses draft-dflash in place of any MTP drafter.`}>Use {draftVariantName}</button>
+        {/if}
+      {:else}
+        {#each specBackends as b (b)}
+          <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed={picked.includes(b)} {disabled} onclick={() => set(specToggle(cur, b, !picked.includes(b)))} use:tip={b === "draft-dflash" && draftName ? `${b}: ${draftName}` : ""}>{specLabel(b)}</button>
+        {/each}
       {/if}
-    {:else}
-      {#each specBackends as b}
-        <button type="button" class="chip-toggle disabled:opacity-40" aria-pressed={picked.includes(b)} disabled={disabled} onclick={() => set(specToggle(cur, b, !picked.includes(b)))} use:tip={b === "draft-dflash" && draftName ? `${b}: ${draftName}` : b}>{specLabel(b)}</button>
-      {/each}
-    {/if}
-    <label class="flex items-center gap-1.5 text-label text-txtsecondary ml-1 whitespace-nowrap">
-      <Toggle checked={auto} onchange={(on) => set(on ? "" : picked.length ? picked.join("+") : "none")} {disabled} /> Automatic
-    </label>
+    </div>
   </div>
 {/snippet}
 
-<!-- One pill per variant. The selected one carries its own remove button. -->
-{#snippet variantPicker(lists: ModelVariant[][], adds: [string, string, () => void][])}
-  <h2 class="cfg-head">Variant</h2>
-  <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Which variant to edit">
-    <button type="button" class="pill" aria-pressed={selectedV === null} onclick={() => (selectedV = null)}>Default</button>
-    {#each lists.flat() as v (v)}
-      {@const shared = defaultVariants.includes(v)}
-      <span class="inline-flex items-center rounded-full {selectedV === v ? 'bg-sel' : ''}">
-        <button type="button" class="pill" aria-pressed={selectedV === v} onclick={() => (selectedV = v)} use:tip={shared ? "Shared by every model" : ""}>{v.name ? variantLabel(v.name) : "New variant"}</button>
-        {#if selectedV === v}
-          <button type="button" class="mr-1 grid h-6 w-6 place-items-center rounded-full text-txtsecondary hover:bg-error/12 hover:text-error" aria-label={`Remove ${v.name || "this variant"}`} use:tip={shared ? "Remove it from every model" : "Remove"} onclick={() => removeVariantEntry(v.name)}><X size={13} /></button>
+<!-- The knobs only the picked speculative backends read. -->
+{#snippet specParts(active: string[], f: (k: SpecKey) => Field, base: (k: SpecKey) => string)}
+  {#if active.includes("draft-mtp") || active.includes("draft-dflash")}
+    {@render numRow(LLAMA.nmax, f("specDraftNMax"), { ph: base("specDraftNMax") || (active.includes("draft-dflash") ? (config?.draftVariant === "dspark" ? "2" : "5") : "2") })}
+  {/if}
+  {#if active.includes("ngram-map-k4v")}
+    <div class="cfg-row {rowClass(LLAMA.ngramSize)}">
+      {@render nm(LLAMA.ngramSize)}
+      <span class="cfg-half"><span aria-hidden="true">N</span>{@render numIn(LLAMA.ngramSize, f("specNgramSizeN"), { ph: base("specNgramSizeN") || "12", w: 4, label: "N-gram size N" })}</span>
+      <span class="cfg-half"><span aria-hidden="true">M</span>{@render numIn(LLAMA.ngramSize, f("specNgramSizeM"), { ph: base("specNgramSizeM") || "48", w: 4, label: "N-gram size M" })}</span>
+    </div>
+    {@render numRow(LLAMA.ngramHits, f("specNgramMinHits"), { ph: base("specNgramMinHits") || "1" })}
+    {#if selectedV}{@render addRow(LLAMA.specDefault, "specDefault", specDefault)}
+    {:else}{@render togRow(LLAMA.specDefault, lockedToggle("specDefault") ?? specDefault, (on) => (specDefault = on))}{/if}
+  {/if}
+{/snippet}
+
+{#snippet samplingRow(f: (k: SampKey) => Field, base: (k: SampKey) => string)}
+  <div class="cfg-row cfg-stack {rowClass(LLAMA.sampling)}">
+    {@render nm(LLAMA.sampling)}
+    <div class="cfg-under flex gap-2">
+      {#each SAMPLERS as [k, q, flag, own, step, max] (k)}
+        <label class="min-w-0 flex-1 text-label text-txtsecondary"><span use:tip={paramTip(q)}>{q.name}</span>
+          <input type="number" min={k === "presencePenalty" ? -2 : 0} {max} {step} placeholder={base(k) || samplerPlaceholder(flag, own)} disabled={!selectedV && knobOwned(k)} use:num={{ value: f(k).get(), set: f(k).set }} class="cfg-input mt-0.5 w-full min-w-0 px-2" />
+        </label>
+      {/each}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet dryRow(on: boolean, set: (on: boolean) => void, f: (k: DryKey) => Field, base: (k: DryKey) => string)}
+  <div class="cfg-row {rowClass(LLAMA.dry)}">
+    {@render nm(LLAMA.dry)}
+    <Toggle checked={on} onchange={set} disabled={off(LLAMA.dry)} ariaLabel="DRY" />
+    {#if on}
+      <div class="cfg-under flex gap-2">
+        {#each DRY as [k, label, def, step] (k)}
+          <label class="min-w-0 flex-1 text-label text-txtsecondary">{label}
+            <input type="number" min="0" {step} placeholder={base(k) || def} disabled={!selectedV && knobOwned(k)} use:num={{ value: f(k).get(), set: f(k).set }} class="cfg-input mt-0.5 w-full min-w-0 px-2" />
+          </label>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet fold(title: string, body: Snippet)}
+  <details class="group" open={onlyOwn && !!selectedV}>
+    <summary class="cfg-fold">{title}</summary>
+    <div class="cfg-cols pt-1">{@render body()}</div>
+  </details>
+{/snippet}
+
+<!-- The rarely touched llama-server knobs: the same list on Default and on a variant. -->
+{#snippet advanced()}
+  {#each ADVANCED as a (a.k)}
+    {#if a.kind === "add"}
+      {#if selectedV}{@render addRow(a.q, a.k as keyof ModelVariant, !!adv[a.k])}
+      {:else}{@render togRow(a.q, (a.k === "directIo" ? lockedToggle("loadMode", ["-dio", "--direct-io", "dio"], ["--no-mmap", "none", "mmap", "mlock", "mmap+mlock"]) : lockedToggle(a.q.knobs ?? "")) ?? !!adv[a.k], (on) => writeAdv(a.k, on))}{/if}
+    {:else if !(a.k === "tensorSplit" && $cards.length > 1) && !(selectedV && !a.q.keys)}
+      {@const f = selectedV ? vf(a.k as keyof ModelVariant) : af(a.k)}
+      {@const ph = (selectedV && String(adv[a.k] ?? "")) || (a.ph ?? "auto")}
+      {#if a.kind === "kv"}
+        <div class="cfg-row {rowClass(a.q)}">
+          {@render nm(a.q)}
+          {@render half("K", "Draft KV cache type K", f, withBlank(KV_OPTS, (selectedV && adv.kvKDraft) || "same"), "kvKDraft")}
+          {@render half("V", "Draft KV cache type V", selectedV ? vf("kvVDraft") : af("kvVDraft"), withBlank(KV_OPTS, (selectedV && adv.kvVDraft) || "same"), "kvVDraft")}
+        </div>
+      {:else if a.kind === "num"}{@render numRow(a.q, f, { step: a.step, max: a.max, ph })}
+      {:else if a.kind === "sel"}{@render selRow(a.q, f, withBlank(a.options ?? [], ph))}
+      {:else}{@render textRow(a.q, f, { ph, browse: a.browse, none: selectedV && a.none ? "Drops Default's value on this variant" : undefined })}{/if}
+    {/if}
+  {/each}
+{/snippet}
+
+<!-- ---- Rows every kind of model has ---- -->
+{#snippet nameRow()}
+  {#if config}
+    <label class="cfg-row cfg-text">{@render nm(LLAMA.name)}
+      <span class="cfg-ctl"><input type="text" class="cfg-input min-w-0 flex-1" bind:value={nameDraft} placeholder={config.id} onblur={commitName} onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></span>
+    </label>
+  {/if}
+{/snippet}
+{#snippet backendRows()}
+  <!-- Strata: read-only. A run config belongs to exactly one Strata install (no
+       gguf), and a llama pin would be refused by autogen. -->
+  {#if strataMode}
+    <div class="cfg-row">{@render nm({ ...LLAMA.backend, help: "This model is a Strata run config, which belongs to this install, so there is no other backend to pick." })}
+      <Select value={strataBackendRow?.id ?? ""} options={strataBackendRow ? backendPickOptions([strataBackendRow]) : [{ value: "", label: "Strata" }]} disabled ariaLabel="Backend" />
+    </div>
+  {:else if classBackends.length > 0}
+    <div class="cfg-row">{@render nm(LLAMA.backend)}<Select bind:value={backend} options={backendSel} ariaLabel="Backend" /></div>
+    {#if audioEngineNote}<p class="cfg-note">{audioEngineNote}</p>{/if}
+    {#if isVllm}
+      <p class="cfg-note">vLLM: the llama.cpp settings are ignored. The context size sets <span class="font-mono">--max-model-len</span>.</p>
+      {@render numRow(LLAMA.gpuUtil, plainField(() => vllmGpuUtil, (v) => (vllmGpuUtil = v)), { min: 0.1, max: 1, step: 0.05, ph: "auto" })}
+      {@render numRow(LLAMA.tps, plainField(() => vllmTensorParallel, (v) => (vllmTensorParallel = v)), { min: 1, ph: "1" })}
+      {@render textRow(LLAMA.tokenizer, plainField(() => vllmTokenizer, (v) => (vllmTokenizer = v)), { ph: "Qwen/Qwen3-8B" })}
+      <div class="cfg-row cfg-text">{@render nm(LLAMA.toolParser)}<Combobox bind:value={vllmToolParser} options={VLLM_TOOL_PARSERS} class="min-w-0 flex-1" placeholder="auto" mono ariaLabel="vLLM tool-call parser" /></div>
+    {/if}
+  {/if}
+{/snippet}
+{#snippet listRows()}
+  {@render togRow(LLAMA.unlisted, unlisted, (on) => (unlisted = on))}
+  {@render togRow(LLAMA.skip, skip, (on) => (skip = on))}
+{/snippet}
+{#snippet suffixRow(ph: string)}
+  {#if selectedV}
+    <label class="cfg-row cfg-text">
+      {@render nm(LLAMA.suffix, selectedV.name === "vision" ? borrowedMmproj : undefined)}
+      <span class="cfg-ctl">
+        {#if selectedV.name === "vision"}
+          <input type="text" value="vision" readonly class="cfg-input min-w-0 flex-1 opacity-70" use:tip={visionNameTip} />
+        {:else}
+          <input type="text" bind:this={nameInput} value={selectedV.name} oninput={renameSelectedVariant} class="cfg-input min-w-0 flex-1" placeholder={ph} />
         {/if}
       </span>
-    {/each}
-    {#each adds as [label, what, run] (label)}
-      <button type="button" class="pill" use:tip={what} onclick={run}><Plus size={14} class="mr-1 inline" />{label}</button>
-    {/each}
+    </label>
+  {/if}
+{/snippet}
+{#snippet vUnlisted()}
+  {#if selectedV}{@render togRow(LLAMA.unlisted, !!selectedV.unlisted, (on) => write("unlisted", on))}{/if}
+{/snippet}
+
+<!-- The two launch panes: the user's text as written, and the composed command. -->
+{#snippet launchPanes(strata = false)}
+  {#if selectedV}
+    {@const sv = selectedV}
+    {#if !onlyOwn || sv.customArgs || sv.env}
+      <LaunchArgsPanes bind:customArgs={() => sv.customArgs ?? "", (v) => (sv.customArgs = v)} customArgsOff={false} layers={cmdLayers} inherited={customArgs} variant {strata} />
+      <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
+    {/if}
+  {:else}
+    <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} {strata} />
+    <LaunchEnvPane bind:env />
+  {/if}
+{/snippet}
+
+<!-- ---- The three sliders: what decides the memory ---- -->
+{#snippet lead(q: Param)}{@render nm(q)}{/snippet}
+{#snippet ctxSlider(q: Param, f: SliderField, o: { max: number; step: number; autoValue: number; limit?: number; mark?: number; note?: string })}
+  <div class="cfg-slide cfg-ctx {rowClass(q)}">
+    <KnobSlider label={q.name} min={CTX_MIN} max={o.max} step={o.step} value={f.value} auto={f.auto} autoValue={o.autoValue} autoLabel={f.label} onvalue={f.set} onauto={f.setAuto} disabled={off(q)} limit={o.limit} mark={o.mark} note={o.note} show={fmtCtx}>
+      {#snippet name()}{@render lead(q)}{/snippet}
+    </KnobSlider>
+    {#if q === LLAMA.ctx && !selectedV}
+      <label class="mt-1.5 flex w-fit items-center gap-2 text-label {ropeOn ? 'text-warning' : 'text-txtsecondary'}">
+        <Toggle size="sm" checked={ropeOn} onchange={toggleRope} disabled={knobOwned("ropeScaling")} /> <span class="cfg-label" use:tip={paramTip(LLAMA.rope)}>{LLAMA.rope.name}</span>
+        {#if ctxOverNative}<span>{(Math.ceil((ctx / nativeCtx) * 2) / 2).toFixed(1)}x the trained {fmtCtx(nativeCtx)}</span>{/if}
+        {@render knobBadge("ropeScaling")}
+      </label>
+    {/if}
+  </div>
+{/snippet}
+{#snippet vramSlider(q: Param, f: SliderField)}
+  <div class="cfg-slide {rowClass(q)}">
+    <KnobSlider label={q.name} max={maxVram} step={0.5} value={f.value} auto={f.auto} autoValue={vramAutoValue} autoLabel={f.label} onvalue={f.set} onauto={f.setAuto} show={gbKnob} disabled={off(q)}>
+      {#snippet name()}{@render lead(q)}{/snippet}
+    </KnobSlider>
+  </div>
+{/snippet}
+{#snippet layerSlider(f: SliderField)}
+  {@const q = moe ? LLAMA.ncmoe : LLAMA.ngl}
+  <div class="cfg-slide {rowClass(q)}">
+    <KnobSlider label={q.name} max={maxOffload} value={f.value} auto={f.auto} autoValue={autoLayers} autoLabel={f.label} onvalue={f.set} onauto={f.setAuto} disabled={off(q, device === "cpu")} end={`of ${maxOffload}`}>
+      {#snippet name()}{@render lead(q)}{/snippet}
+    </KnobSlider>
   </div>
 {/snippet}
 
-{#snippet side()}
+<!-- ---- The variants, always in sight ---- -->
+{#snippet variantItem(v: ModelVariant | null)}
+  {@const on = selectedV === v}
+  {@const gb = sizeOf(v)}
+  {@const shared = !!v && defaultVariants.includes(v)}
+  <button type="button" class="variant" aria-pressed={on} onclick={() => (selectedV = v)}>
+    <span class="flex items-center gap-1.5">
+      <span class="min-w-0 truncate {on ? 'font-semibold' : 'font-medium'}">{v ? (v.name ? variantLabel(v.name) : "New variant") : "Default"}</span>
+      {#if shared}<span class="shrink-0 text-txtsecondary" use:tip={"Shared by every model"}><Globe size={12} aria-label="Shared by every model" /></span>{/if}
+      {#if sizedList}<span class="ml-auto shrink-0 text-label narrow:hidden">{gb ? gbText(gb) : "-"}</span>{/if}
+    </span>
+    <span class="block truncate text-label text-txtsecondary">{factsOf(v)}</span>
+    {#if sizedList}
+      <span class="mt-1.5 block h-1 overflow-hidden rounded-full bg-sel narrow:hidden"><span class="block h-full rounded-full {on ? 'bg-primary' : 'bg-control-border'}" style="width: {Math.min(100, (gb / cardsGB) * 100)}%"></span></span>
+    {/if}
+  </button>
+{/snippet}
+
+<!-- ---- What it will take, across the top ---- -->
+{#snippet amount(gb: number, name: string, help: string)}
+  <div class="w-[4.75rem] shrink-0 whitespace-nowrap snug:flex snug:items-baseline snug:gap-2" use:tip={help}>
+    <div class="text-[1.25rem] font-semibold leading-7 tracking-[-0.01em]">{gb > 0 ? gbText(gb) : "-"}</div>
+    <div class="text-label text-txtsecondary">{name}</div>
+  </div>
+{/snippet}
+{#snippet takes()}
   <!-- data-shot: the crop anchor for the site's load-plan screenshot (scripts/shots.mjs). -->
-  <div data-shot="load-plan">
-    <h2 class="text-base">What it will take</h2>
+  <div data-shot="load-plan" class="mb-4">
+    <!-- VRAM and RAM share a line when there is room for both. -->
+    <div class="flex flex-wrap gap-x-11 gap-y-3 snug:block">
+    <div class="cfg-take">
+      {@render amount(willTake.gb, "VRAM", "Graphics memory this load takes, out of what the card has.")}
+      <div class="min-w-0 flex-1 pt-2 snug:pt-1">
+        <PlanBars across parts={willTake.parts} placed={willTake.placed} detailed={willTake.detailed} labels={estimate?.strata ? { model: "Weights and expert cache" } : {}} />
+      </div>
+    </div>
+    <div class="cfg-take snug:mt-3">
+      {@render amount(ramTake.gb, "RAM", "System memory this load takes, out of what the machine has.")}
+      <div class="min-w-0 flex-1 pt-2 snug:pt-1">
+        <MemoryBar totalGB={($latestSys?.mem_total_mb ?? 0) / 1024 || estimate?.maxRamGB || 0} segments={ramTake.parts} />
+        <dl class="mt-2 flex min-h-[1.125rem] flex-wrap gap-x-5 gap-y-1 text-label">
+          {#each ramTake.parts as p (p.label)}
+            <div class="flex items-center gap-1.5" use:tip={p.help}><i class="h-2 w-2 rounded-[3px]" style="background: {p.color}"></i><dt class="text-txtsecondary">{p.label}</dt><dd>{gbText(p.gb)}</dd></div>
+          {/each}
+          {#if promptCacheMB !== 0}
+            <div class="flex items-center gap-1.5" use:tip={{ title: "Prompt cache", flag: "-cram, --cache-ram", text: "Starts empty and grows as chats lose their slot, up to this limit. Not counted in the total. Set it with Cache RAM under Advanced." }}>
+              <i class="h-2 w-2 rounded-[3px] border border-control-border"></i><dt class="text-txtsecondary">Prompt cache</dt><dd>{promptCacheMB < 0 ? "no limit" : `up to ${gbText(promptCacheMB / 1024)}`}</dd>
+            </div>
+          {/if}
+          {#if !sized && !ramTake.gb}<span class="text-txtsecondary">Not estimated for this kind of model</span>{/if}
+        </dl>
+      </div>
+    </div>
+    </div>
     {#if estimateError}
-      <p class="mt-2 text-sm text-error">{estimateError}</p>
-    {:else if sized && !estimate}
-      <p class="mt-2 text-sm text-txtsecondary">Working it out</p>
+      <p class="cfg-say text-error" role="alert">{estimateError}</p>
     {:else}
-      <div class="mt-2 text-[1.6875rem] font-semibold leading-[2.125rem] tracking-[-0.02em]">{willTake.gb > 0 ? gbText(willTake.gb) : "-"}</div>
-      <p class="mb-3 min-h-12 text-sm text-txtsecondary">{willTake.text.replace(/^Takes [^.]*\.\d* GB\. /, "")}</p>
-      <PlanBars parts={willTake.parts} placed={willTake.placed} detailed={willTake.detailed} ramGB={estimate ? estimate.estRamGB : catalog?.estRamGB} labels={estimate?.strata ? { model: "Model and expert cache" } : {}} />
-      {#if estimate?.credit?.gb}
-        <p class="mt-3 text-label text-txtsecondary">{gbText(Math.abs(estimate.credit.gb))} {estimate.credit.gb > 0 ? "less" : "more"} than planned, as measured on its last load{estimate.credit.current ? "" : " (with other settings)"}.</p>
-      {/if}
-      {#if previewLie}
-        <p class="mt-3 text-label text-error" role="alert">This preview is wrong: it is {previewLie}. These numbers are not what this launches. Please report it.</p>
-      {/if}
-      {#if estimate}
+      <p class="cfg-say min-h-[1.1875rem] text-txtsecondary">
+        {sized && !estimate ? "Working out the size" : willTake.text.replace(/^Takes [^.]*\.\d* GB\. /, "")}
+        {#if estimate?.credit?.gb}
+          Measured on its last load{estimate.credit.current ? "" : ", with other settings"}: {gbText(Math.abs(estimate.credit.gb))} {estimate.credit.gb > 0 ? "less" : "more"} than planned.
+        {/if}
+      </p>
+    {/if}
+    {#if previewLie}
+      <p class="cfg-say text-error" role="alert">This preview is wrong: it is {previewLie}. These numbers are not what this launches. Please report it.</p>
+    {/if}
+    {#if estimate}
       {#if estimate.strata && !estimate.strataProfiled}
-        <p class="mt-3 text-label text-txtsecondary">
-          No VRAM profile for this Strata model yet, so the bar shows its whole budget (the engine fills exactly that much). QM measures one the first time the model loads.
-        </p>
+        <p class="cfg-say text-txtsecondary">No VRAM profile for this Strata model yet, so the bar shows its whole budget (the engine fills exactly that much). One is measured the first time the model loads.</p>
       {:else if estimate.strata && config?.strata?.fit?.source}
         {@const fit = config.strata.fit}
-        <p class="mt-3 text-label text-txtsecondary">
-          {#if fit.source === "measured"}
-            VRAM profile fitted from {fit.loads} load{fit.loads === 1 ? "" : "s"}{fit.engine ? ` (engine ${fit.engine})` : ""}.
-          {:else}
-            Built-in VRAM profile; QM refines it from this model's own loads.
-          {/if}
-          {#if fit.lastSlots}
-            Last load: {fit.lastSlots.toLocaleString()} slots{fit.lastPredicted ? `, predicted ${fit.lastPredicted.toLocaleString()}` : ""}.
-          {/if}
+        <p class="cfg-say text-txtsecondary">
+          {fit.source === "measured" ? `VRAM profile fitted from ${fit.loads} load${fit.loads === 1 ? "" : "s"}${fit.engine ? ` (engine ${fit.engine})` : ""}.` : "Built-in VRAM profile, refined from this model's own loads."}
+          {#if fit.lastSlots}Last load: {fit.lastSlots.toLocaleString()} expert slots{fit.lastPredicted ? `, predicted ${fit.lastPredicted.toLocaleString()}` : ""}.{/if}
         </p>
       {/if}
-      {#if estimate.ramExceeded}
-        <p class="mt-3 text-label text-error">Estimated RAM exceeds the configured ceiling.</p>
-      {/if}
+      {#if estimate.ramExceeded}<p class="cfg-say text-error">Estimated RAM exceeds the configured ceiling.</p>{/if}
       {#if estimate.overCardGB}
-        <p class="mt-3 text-label text-warning">
-          Too big for this card: it needs about {(estimate.needGB ?? 0).toFixed(1)} GB, and the card has {(estimate.cardRoomGB ?? 0).toFixed(1)} GB for models{estimate.cardTotalGB ? ` (${estimate.cardTotalGB.toFixed(1)} GB less the ${(estimate.desktopGB ?? 0).toFixed(1)} GB the desktop uses)` : ""}. The context and the GPU placement are both pinned, so nothing shrinks to fit: Windows pages the rest into main memory and generation slows. Lower the context{estSlots > 1 ? " or the parallel slots" : ""}, or let QM choose the placement.
+        <p class="cfg-say text-warning">
+          Too big for this card: it needs about {(estimate.needGB ?? 0).toFixed(1)} GB, and the card has {(estimate.cardRoomGB ?? 0).toFixed(1)} GB for models{estimate.cardTotalGB ? ` (${estimate.cardTotalGB.toFixed(1)} GB less the ${(estimate.desktopGB ?? 0).toFixed(1)} GB the desktop uses)` : ""}. The context and the offload are both pinned, so nothing shrinks to fit: Windows pages the rest into RAM and generation slows. Lower the context{estSlots > 1 ? " or the parallel slots" : ""}, or set the offload to automatic.
         </p>
       {:else if estimate.liveShortGB}
-        <p class="mt-3 text-label text-warning">
+        <p class="cfg-say text-warning">
           Only {(estimate.liveFreeGB ?? 0).toFixed(1)} GB is free right now, and this model needs about {(estimate.needGB ?? 0).toFixed(1)} GB, so it can't load until more is released. {otherHoldersText(estimate)}
         </p>
       {/if}
       {#if estimate.heldBackGB}
-        <p class="mt-3 text-label text-warning">
-          Next launch holds back {estimate.heldBackGB.toFixed(1)} GB: this model's last load spilled into main memory, so it is placed against {estimate.targetVramGB.toFixed(1)} GB{estimate.plannedVramGB ? ` instead of ${estimate.plannedVramGB.toFixed(1)} GB` : ""}{estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx ? ` and gets ${fmtCtx(estimate.ctx)} instead of ${fmtCtx(estimate.plannedCtx)}` : ""}. Clears once that much more memory is free, or on a restart.
+        <p class="cfg-say text-warning">
+          Next launch holds back {estimate.heldBackGB.toFixed(1)} GB: this model's last load spilled into RAM, so it is placed against {estimate.targetVramGB.toFixed(1)} GB{estimate.plannedVramGB ? ` instead of ${estimate.plannedVramGB.toFixed(1)} GB` : ""}{estimate.plannedCtx && estimate.plannedCtx !== estimate.ctx ? ` and gets ${fmtCtx(estimate.ctx)} instead of ${fmtCtx(estimate.plannedCtx)}` : ""}. Clears once that much more memory is free, or on a restart.
         </p>
-      {/if}
       {/if}
     {/if}
   </div>
-  <p class="mt-7 break-all text-label text-txtsecondary">{config?.gguf ?? ""}</p>
+{/snippet}
+
+<!-- Which variant this is, and the way to see only what it changes. -->
+{#snippet variantHead()}
+  {#if selectedV}
+    {@const n = ownParams(selectedV, table).length + (selectedV.customArgs ? 1 : 0) + (selectedV.env ? 1 : 0)}
+    <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+      <p class="min-w-0 flex-[1_1_14rem] text-txtsecondary">
+        <span class="font-medium text-txtmain">{selectedV.name ? variantLabel(selectedV.name) : "New variant"}</span>
+        sets {n || "no"} parameter{n === 1 ? "" : "s"} of its own. The rest follows Default.
+        {#if selectedIsDefault}<span class="text-warning">Every model has this variant, so a change here is for all of them.</span>{/if}
+      </p>
+      <div class="seg shrink-0" role="group" aria-label="Which parameters to show">
+        <button type="button" aria-pressed={!onlyOwn} onclick={() => (onlyOwn = false)}>Everything</button>
+        <button type="button" aria-pressed={onlyOwn} onclick={() => (onlyOwn = true)}>Only its own</button>
+      </div>
+      <button type="button" class="icon-btn hover:!text-error" aria-label={`Delete ${selectedV.name || "this variant"}`} use:tip={selectedIsDefault ? "Delete it from every model" : "Delete this variant"} onclick={() => selectedV && removeVariantEntry(selectedV)}><Trash2 size={15} /></button>
+    </div>
+  {/if}
 {/snippet}
 
 <div use:teleport={actions} class="flex items-center gap-2 {actionsShown ? '' : 'hidden'}">
@@ -2230,185 +2595,294 @@
   </button>
 </div>
 
-<Split {side}>
-  <div class="cfg -mt-1">
-    {#if loading && !config}
-      <p class="text-sm text-txtsecondary">Reading its settings</p>
-    {:else if error}
-      <p class="mb-4 whitespace-pre-wrap rounded-lg bg-error/12 px-4 py-3 text-sm text-error" role="alert">{error}</p>
+<div class="flex min-h-0 flex-1 flex-col" use:room>
+  <div class="flex min-h-0 flex-1 narrow:flex-col">
+    {#if config && adds.length}
+      <nav class="variants pretty-scroll" aria-label="Variants">
+        <div class="mb-1 flex items-center pl-3 pr-1 narrow:hidden">
+          <h2 class="text-sm font-semibold">Variants</h2>
+          <span class="ml-auto">{@render addVariant()}</span>
+        </div>
+        {@render variantItem(null)}
+        {#each allVariants as v (v)}{@render variantItem(v)}{/each}
+        <span class="hidden shrink-0 self-center narrow:block">{@render addVariant()}</span>
+      </nav>
     {/if}
-    {#if config}
-      <h2 class="cfg-head">General</h2>
-      <label class="cfg-row">
-        <span class="cfg-name">Name {@render hint("What apps and lists show. The id keeps working. Variants take the name too. Empty = the id.")}<span class="cfg-sub">What lists and apps show</span></span>
-        <input type="text" class="cfg-input wide" bind:value={nameDraft} placeholder={config.id} onblur={commitName} onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
-      </label>
-      <!-- Strata: the same row, read-only. A run config belongs to exactly one
-           Strata install (no gguf), and a llama pin would be refused by
-           autogen, so the picker lists only that install's row. -->
-      {#if strataMode && config.strata}
-        {@const st = config.strata}
-        <div class="cfg-row"><span class="cfg-name">Backend {@render hint(`Strata engine. This model is a Strata run config${st.family ? ` (${st.family}${st.baseModel ? `, ${st.baseModel}` : ""})` : ""}, which belongs to this install, so there is no other backend to pick.`)}<span class="cfg-sub">The program that runs it</span></span>
-          <Select
-            value={strataBackendRow?.id ?? ""}
-            options={strataBackendRow ? backendPickOptions([strataBackendRow]) : [{ value: "", label: "Strata" }]}
-            disabled
-            ariaLabel="Backend"
-           
-          />
+    <div class="pretty-scroll min-w-0 flex-1 overflow-y-auto">
+      <div use:room>
+        <div class="cfg px-7 pb-10 pt-4 snug:px-4" class:only={onlyOwn && !!selectedV}>
+          {#if loading && !config}
+            <p class="text-sm text-txtsecondary">Reading its settings</p>
+          {:else if error}
+            <p class="mb-4 whitespace-pre-wrap rounded-lg bg-error/12 px-4 py-3 text-sm text-error" role="alert">{error}</p>
+          {/if}
+          {#if config}
+            {@render takes()}
+            {@render variantHead()}
+            {#if imageMode}{@render imageForm()}
+            {:else if audioMode || samMode || threeDMode}{@render smallForm()}
+            {:else if strataMode && config.strata}{@render strataForm(config.strata)}
+            {:else}{@render textForm()}{/if}
+            <p class="mt-5 break-all text-label text-txtsecondary">{config.gguf ?? ""}</p>
+          {/if}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{#snippet addVariant()}
+  {#if adds.length > 1}
+    <Menu icon={Plus} label="Add a variant" items={adds.map(([label, note, run]) => ({ label, note, run }))} />
+  {:else}
+    {#each adds as [label, note, run] (label)}
+      <button type="button" class="icon-btn" aria-label={label} use:tip={note} onclick={run}><Plus size={17} /></button>
+    {/each}
+  {/if}
+{/snippet}
+
+<!-- ---- llama-server ------------------------------------------------------------ -->
+{#snippet textForm()}
+  {@const v = selectedV}
+  <div class="cfg-slides">
+    {@render ctxSlider(LLAMA.ctx, v ? vSlider("ctx", setVCtxAuto, CTX_MIN) : { value: Number(ctx), auto: ctxAuto, label: "Automatic", set: (x) => (ctx = x), setAuto: (on) => (ctxAuto = on) }, {
+      max: maxCtx, step: v ? 4096 : ctxStep, autoValue: estimate?.ctx || (v ? 0 : autoCtx) || CTX_MIN, limit: ctxRoom, mark: maxCtx > nativeCtx ? nativeCtx : undefined, note: ctxNote,
+    })}
+    {@render layerSlider(v
+      ? { ...vSlider("cpuOffload", setVOffloadAuto), value: moe ? v.cpuOffload || 0 : maxOffload - (v.cpuOffload || 0), set: (x) => (v.cpuOffload = moe ? x : maxOffload - x) }
+      : { value: moe ? Number(cpuOffload) : maxOffload - Number(cpuOffload), auto: cpuAuto, label: "Automatic", set: (x) => (cpuOffload = moe ? x : maxOffload - x), setAuto: (on) => (cpuAuto = on) })}
+    {@render vramSlider(LLAMA.vram, v ? vSlider("vramTargetGB", setVVramAuto) : baseVram)}
+  </div>
+  <div class="cfg-cols">
+    <section>
+      <h2 class="cfg-head">Context</h2>
+      <div class="cfg-row {rowClass(LLAMA.kv)}">
+        {@render nm(LLAMA.kv)}
+        {@render half("K", "KV cache type K", v ? vf("kvK") : plainField(() => kvK, (x) => (kvK = x)), withBlank(KV_OPTS, (v && kvK) || "auto"), "kvK")}
+        {@render half("V", "KV cache type V", v ? vf("kvV") : plainField(() => kvV, (x) => (kvV = x)), withBlank(KV_OPTS, (v && kvV) || "auto"), "kvV")}
+      </div>
+      {#if v}
+        <label class="cfg-row {rowClass(LLAMA.kvo)}">
+          {@render nm(LLAMA.kvo)}
+          <span use:tip={kvInRam ? "Off in Default, which every variant follows" : ""}><Toggle checked={!(v.kvInRam || kvInRam)} disabled={kvInRam} onchange={(on) => (v.kvInRam = !on)} ariaLabel="KV offload" /></span>
+        </label>
+      {:else}
+        {@render togRow(LLAMA.kvo, !(lockedToggle("kvInRam", ["--no-kv-offload", "-nkvo"], ["--kv-offload", "-kvo"]) ?? kvInRam), (on) => (kvInRam = !on))}
+      {/if}
+      {@render numRow(LLAMA.parallel, v ? vf("parallel") : plainField(() => parallel, (x) => (parallel = x)), { max: MAX_SLOTS, ph: (v && String(parallel ?? "")) || "1" })}
+      {@render numRow(LLAMA.ckpt, v ? vf("ctxCheckpoints") : plainField(() => ctxCheckpoints ?? "", (x) => (ctxCheckpoints = x === "" ? null : x)), { ph: "auto" })}
+      {#if v}{@render togRow(LLAMA.slotSave, v.slotCache ?? slotCacheOn, (on) => (v.slotCache = on === slotCacheOn ? null : on))}
+      {:else}
+        {@render togRow(LLAMA.slotSave, knobOwned("slotSavePath") ? true : slotCacheOn, (on) => (slotCacheOn = on))}
+        {@render togRow(LLAMA.preamble, slotCacheOn && slotCachePreambleOn, (on) => (slotCachePreambleOn = on), !slotCacheOn)}
+      {/if}
+    </section>
+    <section>
+      <h2 class="cfg-head">Speed</h2>
+      {#if v}
+        {@render specControl(v.spec, (x) => (v.spec = x), spec)}
+        {@render specParts(vEffSpecs, vf, (k) => baseOf(k))}
+      {:else}
+        {@render specControl(spec, (x) => (spec = x))}
+        {@render specParts(effSpecs, specField, () => "")}
+      {/if}
+      {@render numRow(LLAMA.ub, v ? vf("ub") : plainField(() => ub, (x) => (ub = x)), { step: 64, ph: (v && String(ub ?? "")) || "auto" })}
+      {@render numRow(LLAMA.threads, v ? vf("threads") : plainField(() => threads, (x) => (threads = x)), { ph: (v && String(threads ?? "")) || "global" })}
+      {#if v}{@render togRow(LLAMA.fa, v.flashAttn ? v.flashAttn !== "off" : flashOn, (on) => (v.flashAttn = on === flashOn ? "" : on ? "on" : "off"))}
+      {:else}{@render togRow(LLAMA.fa, lockedToggle("flashAttn") ?? flashOn, (on) => (flashOn = on))}{/if}
+    </section>
+    <section>
+      <h2 class="cfg-head">Reasoning and sampling</h2>
+      {#if v}
+        {@const thinks = v.reasoningFmt ? v.reasoningFmt !== "off" : reasoningOn}
+        {@render togRow(LLAMA.reasoning, thinks, (on) => (v.reasoningFmt = on === reasoningOn ? "" : on ? "auto" : "off"))}
+        {@render togRow(LLAMA.preserve, thinks && (v.preserveThinking ?? preserveThinking), (on) => (v.preserveThinking = on === preserveThinking ? null : on), !thinks)}
+        {@render samplingRow(vf, (k) => String(adv[k] ?? ""))}
+        {@render dryRow(v.dry ?? dryOn, (on) => (v.dry = on === dryOn ? null : on), vf, (k) => baseOf(k))}
+      {:else}
+        {@render togRow(LLAMA.reasoning, lockedToggle("reasoningFmt") ?? reasoningOn, (on) => (reasoningOn = on))}
+        {@render togRow(LLAMA.preserve, reasoningOn && (lockedToggle("reasoningPreserve", [], ["--no-reasoning-preserve"]) ?? preserveThinking), (on) => (preserveThinking = on), !reasoningOn)}
+        {@render numRow(LLAMA.budget, plainField(() => reasoningBudget, (x) => (reasoningBudget = x)), { step: 1000, ph: "none", off: !reasoningOn })}
+        {@render samplingRow(af, () => "")}
+        {@render dryRow(knobOwned(LLAMA.dry.knobs ?? "") || dryOn, (on) => (dryOn = on), dryField, () => "")}
+      {/if}
+    </section>
+    <section>
+      <h2 class="cfg-head">Placement</h2>
+      {#if !v}
+        {@render backendRows()}
+        <div class="cfg-row">{@render nm(LLAMA.device)}
+          <Select bind:value={device} options={DEVICE_SEL} ariaLabel="Device" onchange={(x) => { if (x !== "cpu" && swapGroup === "cpu") swapGroup = ""; }} />
+        </div>
+        <div class="cfg-row">{@render nm(LLAMA.swapGroup)}<Select bind:value={swapGroup} options={SWAP_GROUP_SEL} ariaLabel="Swap group" /></div>
+        {#if device === "cpu"}<p class="cfg-note">Runs with no GPU at all. In the CPU swap group it is checked against the RAM budget and never unloads a model on the GPU.</p>{/if}
+      {/if}
+      {#if $cards.length > 1}
+        {@render textRow(LLAMA.ts, v ? vf("tensorSplit") : af("tensorSplit"), { ph: (v && adv.tensorSplit) || "auto", none: v ? "Drops Default's split on this variant" : undefined })}
+        {#if !v}<p class="cfg-note !pt-0">{splitSays}</p>{/if}
+      {/if}
+      {#if v ? v.name === "vision" || mmprojResolved || v.mmproj || v.mmprojFile : mmprojResolved}
+        {@render selRow(LLAMA.mmprojAt, v ? vf("mmproj") : plainField(() => mmprojMode, (x) => (mmprojMode = x)), v ? (v.name === "vision" ? MMPROJ_SEL_INHERIT : [{ value: "", label: MMPROJ_SEL.find((o) => o.value === mmprojMode)?.label ?? "RAM", detail: "Same as Default" }, ...MMPROJ_SEL_VARIANT]) : MMPROJ_SEL)}
+      {/if}
+      {#if v}
+        {@render togRow(LLAMA.mmap, variantMmapOn(v), (on) => (v.mmap = on === variantMmapInherit(v) ? "" : on ? "on" : "off"))}
+        {@render addRow(LLAMA.mlock, "mlock", mlock)}
+      {:else}
+        {@render togRow(LLAMA.mmap, lockedToggle("loadMode", ["mmap", "mlock", "mmap+mlock", "--mlock"], ["--no-mmap", "-dio", "--direct-io", "none", "dio"]) ?? mmapOn, (on) => (mmapOn = on))}
+        {@render togRow(LLAMA.mlock, lockedToggle("loadMode", ["mlock", "mmap+mlock", "--mlock"], ["none", "mmap", "dio"]) ?? mlock, (on) => (mlock = on))}
+      {/if}
+    </section>
+    <section>
+      <h2 class="cfg-head">{v ? "Id and files" : "Name and files"}</h2>
+      {#if v}{@render suffixRow("game, long, judge")}{:else}{@render nameRow()}{/if}
+      {#if !v || v.name === "vision" || mmprojResolved || v.mmprojFile}
+        {@render textRow(LLAMA.mmproj, v ? vf("mmprojFile") : af("mmprojFile"), {
+          browse: "mmproj", extra: v ? undefined : borrowedMmproj, ph: (v && adv.mmprojFile) || config?.mmprojPath || "auto",
+          none: v ? "Ignores Default's file and goes back to the one found automatically" : undefined,
+        })}
+      {/if}
+      {#if config?.ngramRelevant || (v ? v.ngramFile || v.ngramIo : adv.ngramFile || adv.ngramIo)}
+        {@render textRow(LLAMA.ple, v ? vf("ngramFile") : af("ngramFile"), {
+          browse: "ngram", none: "Load without a table (no --ple)", ph: (v && adv.ngramFile) || config?.ngramPath || "auto",
+        })}
+        <div class="cfg-row {rowClass(LLAMA.ple)}">
+          <span class="cfg-name pl-3 font-normal text-txtsecondary">Read from{#if config?.ngramSizeGB}, {config.ngramSizeGB.toFixed(1)} GB{/if}{#if config?.ngramInherited}{@render borrowedBadge("This build ships without a table, so it uses a family member's.", "borrowed")}{/if}</span>
+          <Select value={(v ? v.ngramIo : adv.ngramIo) ?? ""} onchange={(x) => (v ? (v.ngramIo = x) : (adv.ngramIo = x))} options={v ? [{ value: "", label: adv.ngramIo === "ram" ? "RAM" : "Disk", detail: "Same as Default" }, { value: "disk", label: "Disk" }, { value: "ram", label: "RAM" }] : [{ value: "", label: "Disk" }, { value: "ram", label: "RAM" }]} ariaLabel="N-gram table read from" />
         </div>
       {/if}
-      {#if classBackends.length > 0 && !strataMode}
-        <div class="cfg-row"><span class="cfg-name">Backend {@render hint("Which inference backend serves this model. Auto uses the ★ default for the model's class (Settings → Backends). Switching backend kind changes which knobs apply.")}<span class="cfg-sub">The program that runs it</span></span>
-          <Select bind:value={backend} options={backendSel} ariaLabel="Backend" />
-        </div>
-        {#if audioEngineNote}
-          <p class="cfg-note">{audioEngineNote}</p>
-        {/if}
-        {#if isVllm}
-          <div class="rounded border border-card-border p-3 space-y-2">
-            <p class="cfg-note">vLLM backend - llama.cpp knobs below are ignored. Context sets <span class="font-mono">--max-model-len</span>; blank sizes it against the VRAM budget.</p>
-            <label class="cfg-row"><span class="cfg-name">GPU memory utilization {@render hint("--gpu-memory-utilization: fraction of each GPU vLLM may fill (weights + KV + activations). Blank derives it from the VRAM budget and the card's size, and pins the KV pool with --kv-cache-memory-bytes. Setting it hands KV sizing back to vLLM (needed for vLLM older than 0.11).")}</span>
-              <input type="number" min="0.1" max="1" step="0.05" bind:value={vllmGpuUtil} class="cfg-input" placeholder="0.90" />
-            </label>
-            <label class="cfg-row"><span class="cfg-name">Tensor parallel size {@render hint("--tensor-parallel-size: shard the model across N GPUs. Default 1 (single GPU).")}</span>
-              <input type="number" min="1" step="1" bind:value={vllmTensorParallel} class="cfg-input" placeholder="1" />
-            </label>
-            <label class="cfg-row"><span class="cfg-name">Tokenizer {@render hint("--tokenizer: the base model's tokenizer (Hugging Face repo id or a local path). vLLM recommends this over the one converted out of the GGUF, which is slow and unstable. Blank omits the flag - it is never guessed, since the discovered model only knows its local folder name.")}</span>
-              <input type="text" bind:value={vllmTokenizer} class="cfg-input flex-1 ml-auto" placeholder="Qwen/Qwen3-8B" />
-            </label>
-            <div class="cfg-row">
-              <span class="cfg-name">Tool-call parser {@render hint("--tool-call-parser (with --enable-auto-tool-choice): the model family's tool-call format. vLLM rejects every request carrying tools without one. Blank picks it from the architecture when known (the launch parameters show the result); 'none' turns tool calling off. A wrong parser does not error, it leaves tool calls as plain text in the reply.")}</span>
-              <Combobox bind:value={vllmToolParser} options={VLLM_TOOL_PARSERS} class="flex-1 ml-auto" placeholder="auto" mono ariaLabel="vLLM tool-call parser" />
-            </div>
+      {#if !v}
+        {#if !isVllm}
+          <!-- No badge: --lora is Additive, so a copy in the launch box ADDS an
+               adapter rather than taking the knob over. -->
+          <div class="cfg-row">
+            {@render nm(LLAMA.lora)}
+            <button type="button" class="chip-toggle gap-1" onclick={() => (loras = [...loras, { path: "", scale: null }])}><Plus size={13} /> Add</button>
+            {#each loras as l, i (i)}
+              <div class="cfg-under flex items-center gap-2">
+                <Combobox bind:value={l.path} options={loraSuggestions} mono class="min-w-0 flex-1" placeholder="adapter.gguf" ariaLabel="LoRA adapter path" />
+                <!-- Emptied is null, not 0: 0 means "load it inert". -->
+                <input type="number" step="0.05" value={l.scale ?? ""} oninput={(e) => (l.scale = e.currentTarget.value === "" ? null : Number(e.currentTarget.value))} class="cfg-input cfg-num" placeholder="1.0" aria-label="LoRA strength" />
+                <button type="button" use:tip={"Remove this adapter"} aria-label="Remove this LoRA adapter" class="icon-btn shrink-0" onclick={() => (loras = loras.filter((_, n) => n !== i))}><X size={14} /></button>
+              </div>
+            {/each}
+            {#if loras.length && loraList.dir}<span class="cfg-under truncate font-mono text-micro text-txtsecondary" use:tip={loraList.dir}>{loraList.files.length} in {loraList.dir}</span>{/if}
           </div>
         {/if}
+        {@render listRows()}
+      {:else}
+        {@render vUnlisted()}
       {/if}
-      {#if imageMode}
-      <!-- Image (diffusion / sd-server) form. Mirrors the Default tab's design
-           but with diffusion-relevant knobs: external component paths, placement,
-           and per-model generation defaults. No KV/ctx/spec; no estimate. Variants
-           are generation presets (steps/cfg/size) inheriting the model's paths. -->
-      {@render variantPicker([variants], [["Add a preset", "Its own steps, guidance and size; the files stay this model's", addImageVariantEntry]])}
+    </section>
+  </div>
+  <div class="cfg-folds">
+    {#if !(onlyOwn && v) || ADVANCED.some((a) => a.q.keys && isOwn(v, a.q.keys))}{@render fold("Advanced", advanced)}{/if}
+    {@render launchPanes()}
+  </div>
+{/snippet}
 
-      {#if selectedV === null}
-      <div class="cfg-rows">
-        <h2 class="cfg-head">Files it needs</h2>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            VAE
-            {@render hint("--vae. External VAE file (decodes the latent to pixels). A diffusion-only GGUF needs this supplied separately.")}
-            {@render knobBadge("vaePath")}
-          </span>
-          <input type="text" bind:value={vaePath} class="cfg-input" placeholder="e.g. /models/ae.safetensors" spellcheck="false" disabled={knobOwned("vaePath")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Text encoder (LLM)
-            {@render hint("--llm. Text-encoder model for Z-Image / Lumina-family diffusion (e.g. a Qwen3 GGUF). Use this OR the CLIP/T5 encoders below, per the model family.")}
-            {@render knobBadge("textEncoderPath")}
-          </span>
-          <input type="text" bind:value={textEncoderPath} class="cfg-input" placeholder="e.g. /models/qwen3-4b-q8_0.gguf" spellcheck="false" disabled={knobOwned("textEncoderPath")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            CLIP-L
-            {@render hint("--clip_l. CLIP-L text encoder (SD/SDXL/Flux).")}
-            {@render knobBadge("clipLPath")}
-          </span>
-          <input type="text" bind:value={clipLPath} class="cfg-input" placeholder="clip_l.safetensors" spellcheck="false" disabled={knobOwned("clipLPath")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            CLIP-G
-            {@render hint("--clip_g. CLIP-G text encoder (SDXL).")}
-            {@render knobBadge("clipGPath")}
-          </span>
-          <input type="text" bind:value={clipGPath} class="cfg-input" placeholder="clip_g.safetensors" spellcheck="false" disabled={knobOwned("clipGPath")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            T5-XXL
-            {@render hint("--t5xxl. T5-XXL text encoder (Flux / SD3).")}
-            {@render knobBadge("t5Path")}
-          </span>
-          <input type="text" bind:value={t5Path} class="cfg-input" placeholder="t5xxl.safetensors" spellcheck="false" disabled={knobOwned("t5Path")} />
-        </label>
+<!-- ---- Strata -------------------------------------------------------------------
+     The engine streams MoE experts from host RAM through a GPU cache that takes
+     whatever the budget leaves, so every knob here trades against cache slots.
+     answer_room and the routing tail skip are not knobs: QM forces them off
+     because they change the output (internal/autogen/strata.md). -->
+{#snippet strataForm(st: StrataInfo)}
+  {@const v = selectedV}
+  <div class="cfg-slides two">
+    {@render ctxSlider(STRATA.ctx, v ? { ...vSlider("ctx", setVStrataCtxAuto, CTX_MIN), label: "Same as Default" } : { value: Number(ctx), auto: ctxAuto, label: "Automatic", set: (x) => (ctx = x), setAuto: (on) => (ctxAuto = on) }, {
+      max: nativeCtx, step: v ? 4096 : ctxStep, autoValue: (v && !ctxAuto ? Number(ctx) : autoCtx) || CTX_MIN,
+    })}
+    {@render vramSlider(STRATA.vram, v ? { ...vSlider("vramTargetGB", setVVramAuto), label: "Same as Default" } : baseVram)}
+  </div>
+  <div class="cfg-cols">
+    <section>
+      <h2 class="cfg-head">Context</h2>
+      {@render selRow(STRATA.kv, v ? vf("strataKv") : plainField(() => strataKv, (x) => (strataKv = x)), [{ value: "", label: (v && strataKv) || st.kv || "auto", detail: v ? "Same as Default" : "Automatic" }, ...st.kvTypes.map((k) => ({ value: k, label: k }))])}
+      {@render selRow(STRATA.resident, v ? vf("strataKvResident") : plainField(() => strataKvResident, (x) => (strataKvResident = x)), strataKvStreamOpts(strataKvStreamLabel((v && Number(strataKvResident)) || st.kvResident || 0), v ? "Same as Default" : "Automatic"))}
+      {@render numRow(STRATA.parallel, v ? vf("parallel") : plainField(() => parallel, (x) => (parallel = x)), { min: 1, max: st.maxParallel, ph: (v && Number(parallel) ? String(parallel) : strataAutoParallel) })}
+      {@render togRow(STRATA.slotSave, v ? (v.slotCache ?? slotCacheOn) : slotCacheOn, (on) => (v ? (v.slotCache = on === slotCacheOn ? null : on) : (slotCacheOn = on)))}
+    </section>
+    <section>
+      <h2 class="cfg-head">Speed</h2>
+      {#if st.hasMtp}
+        {#if v}
+          <label class="cfg-row {rowClass(STRATA.mtp)}">{@render nm(STRATA.mtp)}
+            <span use:tip={strataMtpOff ? "Off in Default, which every variant follows" : ""}><Toggle checked={!vStrataMtpOff} disabled={strataMtpOff} onchange={(on) => (v.strataMtp = on ? "" : "off")} ariaLabel="MTP head" /></span>
+          </label>
+        {:else}{@render togRow(STRATA.mtp, !strataMtpOff, (on) => (strataMtpOff = !on))}{/if}
+      {/if}
+      {@render selRow(STRATA.spec, v ? { get: () => v.strataSpec || "", set: (x) => (v.strataSpec = Number(x) || 0) } : plainField(() => strataSpec, (x) => (strataSpec = x)), [{ value: "", label: String((v ? Number(strataSpec) || vStrataAutoSpec : strataAutoSpec) || "auto"), detail: v ? "Same as Default" : "Automatic" }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))])}
+      {@render textRow(STRATA.prefill, v ? vf("strataPrefill") : plainField(() => strataPrefill, (x) => (strataPrefill = x)), { ph: (v && strataPrefill.trim()) || strataAutoPrefill(st, (v && v.ctx) || strataWindow, (v && v.parallel) || strataSlots) || "engine default" })}
+    </section>
+    <section>
+      <h2 class="cfg-head">Placement</h2>
+      {#if !v}{@render backendRows()}{/if}
+      {@render numRow(STRATA.ramKeep, v ? vf("strataRamKeepGiB") : plainField(() => strataRamKeepGiB, (x) => (strataRamKeepGiB = x)), { ph: String((v && Number(strataRamKeepGiB)) || st.ramKeepGiB || 0) })}
+      {#if st.pleGB || (v ? v.ngramIo : strataPleIo)}
+        {@render selRow(STRATA.ple, v ? vf("ngramIo") : plainField(() => strataPleIo, (x) => (strataPleIo = x)), [{ value: "", label: (v && STRATA_PLE_IO_OPTS.find((o) => o.value === strataPleIo)?.label) || "auto", detail: v ? "Same as Default" : "RAM when it fits, else disk" }, ...STRATA_PLE_IO_OPTS])}
+      {/if}
+      {#if !v}
+        {#if st.ownVision}<p class="cfg-note">Images: the run config has its own vision section, which is used as written.</p>
+        {:else if st.mmproj || mmprojMode === "none" || mmprojMode === "gpu"}
+          {@render selRow(STRATA.vision, plainField(() => mmprojMode, (x) => (mmprojMode = x)), STRATA_READER_SEL)}
+        {/if}
+      {/if}
+    </section>
+    <section>
+      <h2 class="cfg-head">{v ? "Id" : "Name"}</h2>
+      {#if v}{@render suffixRow("fast, long, wide")}{@render vUnlisted()}{:else}{@render nameRow()}{@render listRows()}{/if}
+    </section>
+  </div>
+  <div class="cfg-folds">{@render launchPanes(true)}</div>
+{/snippet}
 
+<!-- ---- sd-server: images and video ---- -->
+{#snippet imageForm()}
+  {@const v = selectedV}
+  <div class="cfg-slides one">
+    {@render vramSlider(SD.vram, v ? { ...vSlider("vramTargetGB", setVVramAuto), label: "Same as Default" } : baseVram)}
+  </div>
+  <div class="cfg-cols">
+    <section>
+      <h2 class="cfg-head">Generation defaults</h2>
+      {@render numRow(SD.steps, v ? vf("defaultSteps") : plainField(() => defaultSteps, (x) => (defaultSteps = x)), { ph: (v && String(defaultSteps ?? "")) || "default" })}
+      {@render numRow(SD.cfg, v ? vf("defaultCfg") : plainField(() => defaultCfg, (x) => (defaultCfg = x)), { step: 0.5, ph: (v && String(defaultCfg ?? "")) || "default" })}
+      {@render selRow(SD.sampler, v ? vf("defaultSampler") : plainField(() => defaultSampler, (x) => (defaultSampler = x)), withBlank(IMG_SAMPLERS, (v && defaultSampler) || "default"))}
+      {@render numRow(SD.width, v ? vf("defaultWidth") : plainField(() => defaultWidth, (x) => (defaultWidth = x)), { step: 64, ph: (v && String(defaultWidth ?? "")) || "512" })}
+      {@render numRow(SD.height, v ? vf("defaultHeight") : plainField(() => defaultHeight, (x) => (defaultHeight = x)), { step: 64, ph: (v && String(defaultHeight ?? "")) || "512" })}
+      {@render selRow(SD.refEdit, v ? vf("refEdit") : plainField(() => refEdit, (x) => (refEdit = x)), triOpts((v && refEdit) || "auto"))}
+    </section>
+    <section>
+      <h2 class="cfg-head">Placement</h2>
+      {#if !v}{@render backendRows()}{/if}
+      {@render selRow(SD.offload, v ? vf("offloadToCpu") : plainField(() => offloadToCpu, (x) => (offloadToCpu = x)), triOpts((v && offloadToCpu) || "auto"))}
+      {#if !v}
+        {@render togRow(SD.te, lockedToggle("sdBackend") ?? teOnCpu !== "off", (on) => (teOnCpu = on ? "" : "off"))}
+        {@render togRow(SD.vaeCpu, lockedToggle(["sdBackend", "vaeOnCpu"]) ?? vaeOnCpu === "on", (on) => (vaeOnCpu = on ? "on" : ""))}
+        {@render togRow(SD.tiling, lockedToggle("vaeTiling") ?? vaeTiling !== "off", (on) => (vaeTiling = on ? "" : "off"))}
+        {#if videoMode}
+          {@render togRow(SD.temporal, lockedToggle("temporalTiling") ?? temporalTiling !== "off", (on) => (temporalTiling = on ? "" : "off"))}
+          {@render togRow(SD.stream, lockedToggle("streamLayers") ?? streamLayers !== "off", (on) => (streamLayers = on ? "" : "off"))}
+        {/if}
+        {@render togRow(SD.fa, lockedToggle("diffusionFa") ?? diffusionFa !== "off", (on) => (diffusionFa = on ? "" : "off"))}
+        {@render numRow(SD.threads, plainField(() => threads, (x) => (threads = x)), { ph: "global" })}
+      {/if}
+    </section>
+    {#if !v}
+      <section>
+        <h2 class="cfg-head">Component files</h2>
+        {@render textRow(SD.vae, plainField(() => vaePath, (x) => (vaePath = x)), { ph: "ae.safetensors" })}
+        {@render textRow(SD.llm, plainField(() => textEncoderPath, (x) => (textEncoderPath = x)), { ph: "qwen3-4b-q8_0.gguf" })}
+        {@render textRow(SD.clipL, plainField(() => clipLPath, (x) => (clipLPath = x)), { ph: "clip_l.safetensors" })}
+        {@render textRow(SD.clipG, plainField(() => clipGPath, (x) => (clipGPath = x)), { ph: "clip_g.safetensors" })}
+        {@render textRow(SD.t5, plainField(() => t5Path, (x) => (t5Path = x)), { ph: "t5xxl.safetensors" })}
+      </section>
+      <section>
+        <h2 class="cfg-head">Prompt enhancer</h2>
         <div class="cfg-row">
-          <span class="cfg-name">Memory it may use {@render hint("How much VRAM to size this model against (--max-vram). Auto = the global target. sd.cpp graph-cuts to fit it; lower it to leave headroom for other apps.")}{@render knobBadge("maxVram")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-          <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={vramTarget} auto={vramAuto} autoValue={globalTargetGB || maxVram} autoLabel="Automatic" onvalue={(v) => (vramTarget = v)} onauto={(on) => (vramAuto = on)} show={gbKnob} disabled={knobOwned("maxVram")} />
-        </div>
-
-        <h2 class="cfg-head">Picture defaults</h2>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Steps
-            {@render hint("--steps. Default sampling steps when a request omits it. Turbo/LCM models need few (e.g. 8); standard models 20-30. Empty = sd-server default.")}
-            {@render knobBadge("defaultSteps")}
-          </span>
-          <input type="number" min="0" step="1" bind:value={defaultSteps} use:wheelAdjust class="cfg-input" placeholder="default" disabled={knobOwned("defaultSteps")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Guidance
-            {@render hint("--cfg-scale. Prompt-adherence strength. Turbo/distilled models REQUIRE 1.0 (higher blurs output); standard models ~7. Empty = sd-server default.")}
-            {@render knobBadge("defaultCfg")}
-          </span>
-          <input type="number" min="0" step="0.5" bind:value={defaultCfg} use:wheelAdjust class="cfg-input" placeholder="default" disabled={knobOwned("defaultCfg")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Sampler
-            {@render hint("--sampling-method. Default sampling method when a request omits it. Empty = sd-server default.")}
-            {@render knobBadge("defaultSampler")}
-          </span>
-          <Select bind:value={defaultSampler} options={SAMPLER_SEL_DEFAULT} ariaLabel="Default sampler" disabled={knobOwned("defaultSampler")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Default width
-            {@render hint("--width. Default image width in px when a request omits it. Empty = sd-server default (512).")}
-            {@render knobBadge("defaultWidth")}
-          </span>
-          <input type="number" min="0" step="64" bind:value={defaultWidth} use:wheelAdjust class="cfg-input" placeholder="default" disabled={knobOwned("defaultWidth")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Default height
-            {@render hint("--height. Default image height in px when a request omits it. Empty = sd-server default (512).")}
-            {@render knobBadge("defaultHeight")}
-          </span>
-          <input type="number" min="0" step="64" bind:value={defaultHeight} use:wheelAdjust class="cfg-input" placeholder="default" disabled={knobOwned("defaultHeight")} />
-        </label>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Parts in main memory
-            {@render hint("--offload-to-cpu. Page the diffusion weights to RAM (loaded to VRAM on use) to fit a tight budget. Auto = the sizer offloads when weights + compute don't fit the target.")}
-            {@render knobBadge("offloadToCpu")}
-          </span>
-          <Select bind:value={offloadToCpu} options={OFFLOAD_SEL_AUTO} ariaLabel="Offload to CPU" disabled={knobOwned("offloadToCpu")} />
-        </label>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Pictures as reference
-            {@render hint("Does this model take an input image as an edit reference (Kontext / Qwen-Image-Edit / LongCat) rather than an img2img base? Reference edits keep the full step count; img2img cuts it by the denoise strength, which is what causes heavy artifacting on a low-step turbo model. Auto detects it from the model name.")}
-          </span>
-          <Select bind:value={refEdit} options={REFEDIT_SEL_AUTO} ariaLabel="Reference edit" />
-        </label>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Prompt enhancer ({videoMode ? "text-to-video" : "txt2img"})
-            {@render hint(
-              videoMode
+          <span class="cfg-name"><span class="cfg-label" use:tip={videoMode
                 ? "Id of a chat model that rewrites this model's prompt into a more precise one before rendering. Used when the request carries no first-frame reference, and for first-frame renders too unless the field below names a different one. Any model id is accepted; the suggestions are the enhancers configured in Settings, which is also where each one's fixed system prompt lives. The Video tab then offers an Enhance button that shows you the rewrite before you render it. Never applied automatically. Worth setting for LTX, which was trained on long single-paragraph audio-visual captions and degrades on a short prompt: Lightricks drives it with a stock Gemma-4-E2B-it and ships the two system prompts (gemma4_t2v / gemma4_i2v) in the LTX-2 repo."
-                : "Id of a chat model that rewrites this model's prompt into a more precise one before rendering. Used when the request carries no reference image, and for img2img too unless the field below names a different one. Any model id is accepted; the suggestions are the enhancers configured in Settings, which is also where each one's fixed system prompt lives. The Images tab then offers an Enhance button that shows you the rewrite before you render it. Never applied automatically.",
-            )}
-          </span>
-          <div class="flex items-center gap-1">
+                : "Id of a chat model that rewrites this model's prompt into a more precise one before rendering. Used when the request carries no reference image, and for img2img too unless the field below names a different one. Any model id is accepted; the suggestions are the enhancers configured in Settings, which is also where each one's fixed system prompt lives. The Images tab then offers an Enhance button that shows you the rewrite before you render it. Never applied automatically."}>Prompt enhancer ({videoMode ? "text-to-video" : "txt2img"})</span></span>
+          <div class="cfg-under flex items-center gap-2 !pb-1">
             <Combobox
               bind:value={promptEnhancer}
               options={suggestT2I}
@@ -2423,11 +2897,11 @@
                means three different sources end up in one box, and which one
                won is the thing that is otherwise invisible. -->
           {#if textDisabled}
-            <span class="text-micro text-txtsecondary">
+            <span class="cfg-under text-label text-txtsecondary">
               No enhancer: the prompt renders exactly as typed.
             </span>
           {:else if !promptEnhancer.trim() && autoText}
-            <span class="text-micro text-txtsecondary">
+            <span class="cfg-under text-label text-txtsecondary">
               Auto-detected beside this model. <button
                 type="button"
                 class="underline hover:text-txtmain"
@@ -2436,7 +2910,7 @@
             </span>
           {:else if textMissing}
             {@const near = enhancerDidYouMean(promptEnhancer)}
-            <span class="text-micro text-warning">
+            <span class="cfg-under text-label text-warning">
               No model with this id is in the catalog: Enhance will fail with a 404.
               {#if near}
                 <button
@@ -2447,13 +2921,13 @@
               {/if}
             </span>
           {:else if promptEnhancer.trim() && !enhancerMatch}
-            <span class="text-micro {promptEnhancerPrompt.trim() ? 'text-txtsecondary' : 'text-warning'}">
+            <span class="cfg-under text-label {promptEnhancerPrompt.trim() ? 'text-txtsecondary' : 'text-warning'}">
               {promptEnhancerPrompt.trim()
                 ? "Using this model's own system prompt."
                 : "No Settings row and no system prompt here: it will be called with none."}
             </span>
           {:else if enhancerMatch}
-            <span class="text-micro text-txtsecondary">
+            <span class="cfg-under text-label text-txtsecondary">
               {enhancerMatch.vision ? "Reads the reference image." : "Text only."}
               {promptEnhancerPrompt.trim()
                 ? "This model's own system prompt overrides the Settings one."
@@ -2462,18 +2936,13 @@
                   : "No system prompt configured."}
             </span>
           {/if}
-        </label>
+        </div>
 
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Prompt enhancer ({videoMode ? "first frame" : "img2img"})
-            {@render hint(
-              videoMode
+        <div class="cfg-row">
+          <span class="cfg-name"><span class="cfg-label" use:tip={videoMode
                 ? "Used instead of the one above when the request carries a first-frame reference. The two are not interchangeable: this one has to describe a frame that already exists and narrate forward from it, the other composes a shot from nothing. It should be a vision enhancer, since it is shown the frame. Leave empty to use the text-to-video enhancer in both directions."
-                : "Used instead of the one above when the request carries a reference image. Qwen ships the pair (PE-T2I, PE-I2I) and they are not interchangeable: the img2img one rewrites an instruction about a picture that already exists, the txt2img one composes a scene from nothing. Leave empty to use the txt2img enhancer in both directions.",
-            )}
-          </span>
-          <div class="flex items-center gap-1">
+                : "Used instead of the one above when the request carries a reference image. Qwen ships the pair (PE-T2I, PE-I2I) and they are not interchangeable: the img2img one rewrites an instruction about a picture that already exists, the txt2img one composes a scene from nothing. Leave empty to use the txt2img enhancer in both directions."}>Prompt enhancer ({videoMode ? "first frame" : "img2img"})</span></span>
+          <div class="cfg-under flex items-center gap-2 !pb-1">
             <Combobox
               bind:value={promptEnhancerEdit}
               options={suggestI2I}
@@ -2489,11 +2958,11 @@
             {@render enhancerPromptBtn("i2i", promptEnhancerEditPrompt, editDisabled)}
           </div>
           {#if editDisabled}
-            <span class="text-micro text-txtsecondary">
+            <span class="cfg-under text-label text-txtsecondary">
               No enhancer for edits, even if the txt2img one is set.
             </span>
           {:else if !promptEnhancerEdit.trim() && autoEdit}
-            <span class="text-micro text-txtsecondary">
+            <span class="cfg-under text-label text-txtsecondary">
               Auto-detected beside this model. <button
                 type="button"
                 class="underline hover:text-txtmain"
@@ -2502,7 +2971,7 @@
             </span>
           {:else if editMissing}
             {@const near = enhancerDidYouMean(promptEnhancerEdit)}
-            <span class="text-micro text-warning">
+            <span class="cfg-under text-label text-warning">
               No model with this id is in the catalog: Enhance will fail with a 404.
               {#if near}
                 <button
@@ -2513,7 +2982,7 @@
               {/if}
             </span>
           {:else if promptEnhancerEdit.trim() && !enhancerEditMatch}
-            <span class="text-micro {promptEnhancerEditPrompt.trim() ? 'text-txtsecondary' : 'text-warning'}">
+            <span class="cfg-under text-label {promptEnhancerEditPrompt.trim() ? 'text-txtsecondary' : 'text-warning'}">
               {promptEnhancerEditPrompt.trim()
                 ? "Using this model's own system prompt."
                 : "No Settings row and no system prompt here: it will be called with none."}
@@ -2521,1614 +2990,75 @@
           {:else if enhancerEditMatch && !enhancerEditMatch.vision}
             <!-- An edit rewriter that cannot see the picture it is rewriting an
                  instruction about is the pairing most likely to be wrong. -->
-            <span class="text-micro text-warning">
+            <span class="cfg-under text-label text-warning">
               This enhancer is text only, so it will not see the image being edited.
             </span>
           {:else if enhancerEditMatch}
-            <span class="text-micro text-txtsecondary">Reads the reference image.</span>
-          {/if}
-        </label>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Processor threads
-            {@render hint("-t. CPU threads. Empty = the global default. Matters for the CPU-side text encoder / offloaded weights.")}
-            {@render knobBadge("threads")}<span class="cfg-sub">For what runs from main memory</span>
-          </span>
-          <input type="number" min="0" step="1" bind:value={threads} use:wheelAdjust class="cfg-input" placeholder="global default" disabled={knobOwned("threads")} />
-        </label>
-      </div>
-
-      <!-- Toggles: the on/off knobs, grouped at the bottom (mirrors the LLM tab). -->
-      <div>
-        <h2 class="cfg-head">Memory and lists</h2>
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("sdBackend") ?? (teOnCpu !== "off")} onchange={(on) => (teOnCpu = on ? "" : "off")} disabled={knobOwned("sdBackend")} />
-            <span class="cfg-name">
-              Text encoder on CPU
-              {@render hint("--backend te=cpu. Run the text encoder on the CPU (on by default). It runs once per generation, so it's the cheapest component to keep off the GPU. Turn off only if you have VRAM headroom.")}
-              {@render knobBadge("sdBackend")}
-            </span>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle(["sdBackend", "vaeOnCpu"]) ?? (vaeOnCpu === "on")} onchange={(on) => (vaeOnCpu = on ? "on" : "")} disabled={knobOwned(["sdBackend", "vaeOnCpu"])} />
-            <span class="cfg-name">
-              VAE on CPU
-              {@render hint("--backend vae=cpu. Force the VAE decoder onto the CPU (off by default - it decodes on the GPU). Turn on if the GPU VAE outputs a blank/white image (a bf16 VAE whitens on some backends); costs decode speed.")}
-              {@render knobBadge(["sdBackend", "vaeOnCpu"])}
-            </span>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("vaeTiling") ?? (vaeTiling !== "off")} onchange={(on) => (vaeTiling = on ? "" : "off")} disabled={knobOwned("vaeTiling")} />
-            <span class="cfg-name">
-              VAE tiling
-              {@render hint("--vae-tiling. Tile the VAE decode to cap its VRAM spike (on by default). Decoding a full latent whole can OOM on a tight card. Quality is steps/cfg, not this.")}
-              {@render knobBadge("vaeTiling")}
-            </span>
-          </label>
-          {#if videoMode}
-            <label class="cfg-row">
-              <Toggle checked={lockedToggle("temporalTiling") ?? (temporalTiling !== "off")} onchange={(on) => (temporalTiling = on ? "" : "off")} disabled={knobOwned("temporalTiling")} />
-              <span class="cfg-name">
-                Temporal tiling <span class="text-micro opacity-50">video</span>
-                {@render hint("--temporal-tiling. Tile the VAE decode along TIME as well. VAE tiling above chunks the decode spatially, which is all a still needs; a clip's decode also grows with frame count and this is the only flag that chunks that axis. On by default only where the VAE can actually do it (Wan today, NOT MiniMax-H3, whose decode ignores the flag and processes every frame at once). Turning it on here forces it out anyway, for a backend build that has since gained support.")}
-                {@render knobBadge("temporalTiling")}
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={lockedToggle("streamLayers") ?? (streamLayers !== "off")} onchange={(on) => (streamLayers = on ? "" : "off")} disabled={knobOwned("streamLayers")} />
-              <span class="cfg-name">
-                Stream layers <span class="text-micro opacity-50">video</span>
-                {@render hint("--stream-layers. Stream the diffusion weights against the max-VRAM budget with prefetch instead of holding them resident (on by default, video models only). Hands that headroom back to the sampler, which is what buys longer clips. Turn off if renders that already fit get slower. Emitted only for video models.")}
-                {@render knobBadge("streamLayers")}
-              </span>
-            </label>
-          {/if}
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("diffusionFa") ?? (diffusionFa !== "off")} onchange={(on) => (diffusionFa = on ? "" : "off")} disabled={knobOwned("diffusionFa")} />
-            <span class="cfg-name">
-              Flash attention
-              {@render hint("--diffusion-fa. Flash attention for the diffusion model (on by default). Near-free VRAM saver.")}
-              {@render knobBadge("diffusionFa")}
-            </span>
-          </label>
-          <label class="cfg-row">
-            <Toggle bind:checked={unlisted} />
-            <span class="cfg-name">
-              Hide from apps
-              {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-            </span>
-          </label>
-          <label class="cfg-row">
-            <Toggle bind:checked={skip} />
-            <span class="cfg-name">
-              Leave it out
-              {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Launch arguments: the user's text verbatim, and the composed command
-           it produces. Same one-way composition as the LLM tab, resolved against
-           sd-server's flag table, so a pinned flag REPLACES the generated one
-           instead of being appended beside it (ui-svelte/launch-args.md). -->
-      <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} />
-      <LaunchEnvPane bind:env />
-      {:else if selectedV}
-        {@const sv = selectedV}
-        <p class="cfg-note">
-          Editing preset <span class="font-mono text-txtmain">{config.id}-{sv.name || "(unnamed)"}</span>.
-          It uses this model's files and memory settings; set only what differs.
-        </p>
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Name
-              {@render hint("The preset's id suffix. Loads as <base-id>-<name>.")}<span class="cfg-sub">Added to the end of the model id</span>
-            </span>
-            <input type="text" bind:this={nameInput} value={sv.name} oninput={renameSelectedVariant} class="cfg-input" placeholder="e.g. fast, quality, hd" />
-          </label>
-
-          <h2 class="cfg-head">Picture defaults</h2>
-          <label class="cfg-row">
-            <span class="cfg-name">Steps{@render hint("--steps for this preset. Empty / 0 = inherit the model default.")}</span>
-            <input type="number" min="0" step="1" bind:value={sv.defaultSteps} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Guidance{@render hint("--cfg-scale for this preset. Empty / 0 = inherit. Turbo/distilled need 1.0.")}</span>
-            <input type="number" min="0" step="0.5" bind:value={sv.defaultCfg} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Sampler{@render hint("--sampling-method for this preset. 'inherit' = the model default.")}</span>
-            <Select bind:value={sv.defaultSampler} options={SAMPLER_SEL_INHERIT} ariaLabel="Sampler" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Width{@render hint("--width for this preset. Empty / 0 = inherit.")}</span>
-            <input type="number" min="0" step="64" bind:value={sv.defaultWidth} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Height{@render hint("--height for this preset. Empty / 0 = inherit.")}</span>
-            <input type="number" min="0" step="64" bind:value={sv.defaultHeight} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-          </label>
-
-          <div class="cfg-row">
-            <span class="cfg-name">Memory it may use {@render hint("Size this preset against this VRAM budget (--max-vram). Auto = inherit the model/global target.")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-            <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={sv.vramTargetGB || 0} auto={!sv.vramTargetGB} autoValue={vramAuto ? globalTargetGB || maxVram : Number(vramTarget)} autoLabel="Same as Default" onvalue={(v) => (sv.vramTargetGB = v)} onauto={setVVramAuto} show={gbKnob} />
-          </div>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Parts in main memory
-              {@render hint("--offload-to-cpu for this preset. Inherit = use the model's setting.")}
-            </span>
-            <Select bind:value={sv.offloadToCpu} options={OFFLOAD_SEL_INHERIT} ariaLabel="Offload to CPU" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Pictures as reference
-              {@render hint("Treat an input image as an edit reference for this preset. Inherit = use the model's setting.")}
-            </span>
-            <Select bind:value={sv.refEdit} options={REFEDIT_SEL_INHERIT} ariaLabel="Reference edit" />
-          </label>
-          <label class="cfg-row">
-            <Toggle bind:checked={sv.unlisted} />
-            <span class="cfg-name">
-              Hide from apps
-              {@render hint("Hide this preset from /v1/models, but keep it loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-            </span>
-          </label>
-        </div>
-
-        <!-- Launch arguments for this preset: the text overrides the model's,
-             the composed command is read-only. -->
-        <LaunchArgsPanes
-          bind:customArgs={() => sv.customArgs ?? "", (v) => (sv.customArgs = v)}
-          customArgsOff={false}
-          layers={cmdLayers}
-          inherited={customArgs}
-          variant
-        />
-        <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
-      {/if}
-      {:else if audioMode}
-      <!-- Audio (Qwen3-TTS / qwentts.cpp tts-server) form. No KV/ctx/spec/estimate:
-           the talker + paired codec are tiny and fully resident. Voice, temperature,
-           top_k etc. are per-request (/v1/audio/speech), not launch flags — so the
-           only launch knobs are extraArgs passthrough + listing toggles. No variants
-           (base/customvoice/voicedesign ship as separate ggufs = separate models). -->
-      <div class="cfg-rows">
-        <p class="cfg-note">
-          {#if audioCppMode}
-            Served by audio.cpp <code>audiocpp_server</code> (OpenAI <code>/v1/audio/speech</code>
-            and <code>/v1/audio/transcriptions</code>). The model is named in a JSON config
-            written at spawn, not on the command line, so there is no <code>--model</code> flag
-            below; voice and sampling are chosen per request.
-          {:else if ttscppMode}
-            Served by TTS.cpp <code>tts-server</code> (OpenAI <code>/v1/audio/speech</code>).
-            Self-contained gguf, CPU only; voice is chosen per request.
-          {:else}
-            Served by qwentts.cpp <code>tts-server</code> (OpenAI <code>/v1/audio/speech</code>).
-            The talker loads with its paired codec gguf; voice is chosen per request.
-          {/if}
-        </p>
-        {#if audioCppMode}
-          <!-- Which adapter, not whether to use one. audio.cpp takes device 0 of
-               its backend when left alone, and that is the integrated GPU on any
-               box enumerating one first: the model quietly runs from shared
-               system memory. Auto reads the backend's own --list-devices and
-               pins the first discrete GPU. -->
-          <label class="cfg-row">
-            <span class="cfg-name">
-              GPU device
-              {@render hint("Which adapter audio.cpp loads onto (--device N), numbered within the backend it was built for. Auto reads the backend's --list-devices and pins the first discrete GPU, so an integrated one that enumerates first is skipped. Set -1 to emit no flag and take audio.cpp's own default. The composed command below shows the result.")}
-            </span>
-            <div class="flex items-center gap-2">
-              <Toggle size="sm" checked={audioDevice == null} onchange={(on) => (audioDevice = on ? null : 0)} />
-              <span class="cfg-note">Auto</span>
-              {#if audioDevice != null}
-                <input type="number" min="-1" step="1" bind:value={audioDevice} use:wheelAdjust class="cfg-input flex-1" />
-              {/if}
-            </div>
-          </label>
-          {#if config?.audioWeightTypeAuto}
-            <!-- MiniMax Music 3 only. Auto converts the quantized packages to
-                 f16 on Vulkan, where they otherwise render a hiss; the pin is
-                 for a backend or build where that trade is wrong. -->
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Weight storage
-                {@render hint("How the weights are held once loaded (weight_type). F16 dequantizes the q8_0/q4_0 components on load: needed on Vulkan, where they otherwise render a hiss instead of music, but it costs q4_0 the VRAM of q8_0. Native keeps the file's own types and the smaller footprint. The VRAM estimate follows the choice.")}
-              </span>
-              <Select bind:value={audioWeightType} options={audioWeightSel} ariaLabel="Weight storage" />
-            </label>
-          {/if}
-        {/if}
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Extra launch arguments
-            {@render hint("Appended verbatim to the tts-server command, for flags autogen doesn't model.")}<span class="cfg-sub">Added to the command as they are</span>
-          </span>
-          <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --temperature 0.7" spellcheck="false" />
-        </label>
-        <div class="col-span-2"><LaunchEnvPane bind:env /></div>
-        <label class="cfg-row">
-          <Toggle bind:checked={unlisted} />
-          <span class="cfg-name">
-            Hide from apps
-            {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={skip} />
-          <span class="cfg-name">
-            Leave it out
-            {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-          </span>
-        </label>
-      </div>
-
-      <details class="group">
-        <summary class="cfg-fold">
-          Launch parameters {config.hasOverride ? "(custom)" : "(automatic)"}
-        </summary>
-        <textarea value={cmdDraft} readonly spellcheck="false" rows="4" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
-      </details>
-      {:else if samMode}
-      <!-- SAM segmentation (sam3.cpp tts-server sibling: sam3_server) form. No
-           KV/ctx/spec/estimate - SAM models are tiny and fully resident. Box/
-           point prompts are per-request (/v1/segment), not launch flags. CPU vs
-           GPU placement is auto (VRAM-aware, coexists with the loaded model);
-           pin it with extraArgs --no-gpu. Only launch knobs are the backend pick
-           (above) + extraArgs passthrough + listing toggles. No variants. -->
-      <div class="cfg-rows">
-        <p class="cfg-note">
-          Served by <code>sam3_server</code> (<code>POST /v1/segment</code>) with box / point
-          prompts. Runs alongside the loaded model - auto-placed on CPU when VRAM is tight
-          (pin with <code>--no-gpu</code> below). Used from the image playground's AI-select tool.
-        </p>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Extra launch arguments
-            {@render hint("Appended verbatim to the sam3_server command, for flags autogen doesn't model. Use --no-gpu to force CPU regardless of the auto placement.")}<span class="cfg-sub">Added to the command as they are</span>
-          </span>
-          <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --no-gpu" spellcheck="false" />
-        </label>
-        <div class="col-span-2"><LaunchEnvPane bind:env /></div>
-        <label class="cfg-row">
-          <Toggle bind:checked={unlisted} />
-          <span class="cfg-name">
-            Hide from apps
-            {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={skip} />
-          <span class="cfg-name">
-            Leave it out
-            {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-          </span>
-        </label>
-      </div>
-
-      <details class="group">
-        <summary class="cfg-fold">
-          Launch parameters {config.hasOverride ? "(custom)" : "(automatic)"}
-        </summary>
-        <textarea value={cmdDraft} readonly spellcheck="false" rows="4" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
-      </details>
-      {:else if threeDMode}
-      <!-- TRELLIS.2 image-to-mesh (trellis2-server) form. No KV/ctx/spec/
-           estimate: the checkpoints are streamed through a bounded GPU stage
-           cache (--model-cache-budget-mib, emitted by autogen) and the source
-           image arrives per request, not as a launch flag. Resolution, steps
-           and texture size are per-request query options; extraArgs bakes a
-           different default in. -->
-      <div class="cfg-rows">
-        <p class="cfg-note">
-          Served by <code>trellis2-server</code>
-          (<code>POST /v1/3d/generations?model=&lt;id&gt;</code> with the source image as the
-          body), which writes a textured GLB you fetch from
-          <code>/upstream/&lt;id&gt;/output/&lt;name&gt;</code> when <code>?keep=1</code> is set,
-          or receive as the response body when it is not.
-          The 512 profile is the tested default; <code>--pipeline 1024</code> resets RDNA3
-          drivers, so leave it alone on AMD.
-        </p>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Extra launch arguments
-            {@render hint("Appended verbatim to the trellis2-server command, for flags autogen doesn't model. --pipeline / --steps / --texture-size change the quality profile; --model-cache-budget-mib trades VRAM for speed.")}<span class="cfg-sub">Added to the command as they are</span>
-          </span>
-          <input type="text" bind:value={extraArgs} class="cfg-input" placeholder="e.g. --texture-size 2048" spellcheck="false" />
-        </label>
-        <div class="col-span-2"><LaunchEnvPane bind:env /></div>
-        <label class="cfg-row">
-          <Toggle bind:checked={unlisted} />
-          <span class="cfg-name">
-            Hide from apps
-            {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={skip} />
-          <span class="cfg-name">
-            Leave it out
-            {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-          </span>
-        </label>
-      </div>
-
-      <details class="group">
-        <summary class="cfg-fold">
-          Launch parameters {config.hasOverride ? "(custom)" : "(automatic)"}
-        </summary>
-        <textarea value={cmdDraft} readonly spellcheck="false" rows="4" class="mt-2 w-full bg-background rounded border border-card-border p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain opacity-90"></textarea>
-      </details>
-      {:else if strataMode && config.strata}
-      <!-- Strata form. The engine streams MoE experts from host RAM through a
-           GPU cache that takes whatever the budget leaves, so every knob here
-           trades against cache slots (the bar above shows the split). A
-           variant (default pill + one per variant, as on an image model) is
-           served as <id>-<name> and inherits every knob it leaves blank. Blank
-           / Auto = the value in each label, which is what QM launches with
-           today. answer_room and the routing tail skip are not knobs: QM forces
-           them off because they change the output (internal/autogen/strata.md). -->
-      {@const st = config.strata}
-      {@render variantPicker([variants], [["Add a variant", "Its own context, memory, slots or cache type, served as <id>-<name>; the rest follows Default", addStrataVariantEntry]])}
-
-      {#if selectedV === null}
-      <div class="cfg-rows">
-        <p class="cfg-note">
-          The experts stream from host RAM through a GPU cache sized to whatever the VRAM budget
-          leaves after the weights, KV, draft head and scratch, so a bigger window or KV type
-          costs cache slots rather than VRAM.
-        </p>
-
-        <div class="cfg-row">
-          <span class="cfg-name">Context {@render hint("--max-context. Auto = the run config's own window. The KV for the whole window is reserved up front, out of the expert cache.")}<span class="cfg-sub">How much it can keep in mind</span></span>
-          <KnobSlider label="Context" min={CTX_MIN} max={nativeCtx} step={ctxStep} value={Number(ctx)} auto={ctxAuto} autoValue={autoCtx || CTX_MIN} onvalue={(v) => (ctx = v)} onauto={(on) => (ctxAuto = on)} show={fmtCtx} />
-        </div>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Answers at the same time
-            {@render hint(STRATA_PARALLEL_HINT)}<span class="cfg-sub">Each one keeps its own conversation</span>
-          </span>
-          <input type="number" min="1" max={st.maxParallel} step="1" bind:value={parallel} use:wheelAdjust class="cfg-input" placeholder={strataAutoParallel} />
-        </label>
-
-        <div class="cfg-row">
-          <span class="cfg-name">Memory it may use {@render hint("The budget Strata fills. Auto = the global target. At spawn QM reserves everything beyond it, so the engine uses exactly this much and the expert cache grows or shrinks to fit.")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-          <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={vramTarget} auto={vramAuto} autoValue={globalTargetGB || maxVram} autoLabel="Automatic" onvalue={(v) => (vramTarget = v)} onauto={(on) => (vramAuto = on)} show={gbKnob} />
-        </div>
-
-        <div class="cfg-row">
-          <span class="cfg-name">
-            Conversation cache
-            {@render hint("--kv. Smaller types leave more expert slots; int8 also measured ~10% faster prefill than fp16 on Qwen4.")}<span class="cfg-sub">Smaller saves memory, may cost accuracy</span>
-          </span>
-          <Select
-            bind:value={strataKv}
-            options={[{ value: "", label: `Auto (${st.kv || "engine default"})` }, ...st.kvTypes.map((k) => ({ value: k, label: k }))]}
-            ariaLabel="Strata KV cache type"
-          />
-        </div>
-
-        <div class="cfg-row">
-          <span class="cfg-name">
-            Guesses per step
-            {@render hint("--spec: tokens proposed per step. The model verifies every draft, so this sets speed, not the answer. Auto = 3 with the MTP head (measured best on Qwen4), else the run config's own.")}<span class="cfg-sub">Checked by the model, so answers stay the same</span>
-          </span>
-          <Select
-            bind:value={strataSpec}
-            options={[{ value: "", label: `Auto (${strataAutoSpec || "engine default"})` }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))]}
-            ariaLabel="Strata draft tokens"
-          />
-        </div>
-
-        {#if st.hasMtp}
-          <label class="cfg-row">
-            <Toggle checked={!strataMtpOff} onchange={(on) => (strataMtpOff = !on)} />
-            <span class="cfg-name">
-              Guessing ahead
-              {@render hint("--mtp: the multi-token-prediction head drafts the tokens above. Off frees its weights and KV for expert slots, at the cost of decode speed.")}<span class="cfg-sub">Uses the model's own draft layers</span>
-            </span>
-          </label>
-        {/if}
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Prompt batch
-            {@render hint("--prefill: how much prompt each prefill step takes. auto:N lets the engine pick up to N tokens. The chunk's scratch is borrowed from the expert cache while a prompt is processed. Blank = Auto.")}<span class="cfg-sub">Larger reads faster, needs more memory</span>
-          </span>
-          <input type="text" bind:value={strataPrefill} class="cfg-input font-mono" placeholder={strataAutoPrefill(st, strataWindow, strataSlots) || "engine default"} spellcheck="false" />
-        </label>
-
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Main memory to keep free (GB)
-            {@render hint("--ram-keep-gib: Strata keeps a full RAM copy of the experts only when this much stays free after it; otherwise it copies the hottest and reads the rest from the model files. Blank = Auto.")}
-          </span>
-          <input type="number" min="0" step="1" bind:value={strataRamKeepGiB} use:wheelAdjust class="cfg-input" placeholder={st.ramKeepGiB ? String(st.ramKeepGiB) : "0"} />
-        </label>
-
-        {#if st.pleGB || strataPleIo}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              N-gram table{st.pleGB ? ` (${st.pleGB.toFixed(1)} GiB)` : ""}
-              {@render hint("--ple-io: where Strata reads this model's n-gram (PLE) table. Auto leaves it to the engine, which keeps it in RAM when it and the expert copy fit, and otherwise streams it. Stream from disk always reads it from the file (--ple-io direct): no RAM held, a little slower per token. Keep in RAM loads it whole (--ple-io ram), which is charged to the RAM budget and competes with the RAM copy of the experts. VRAM is not an option: the engine reads the table on the CPU.")}
-            </span>
-            <Select bind:value={strataPleIo} options={STRATA_PLE_IO_OPTS} ariaLabel="N-gram table residency" />
-          </label>
-        {/if}
-
-        <div class="cfg-row">
-          <span class="cfg-name">
-            Conversation in main memory
-            {@render hint("--kv-resident: keep only a window of each attention layer's K/V in VRAM and the whole K/V in pinned RAM; the VRAM it frees goes to expert slots. Pays off at long contexts (it does nothing at or under the window), costs some decode speed, and the pinned RAM cannot be paged out. Auto = the run config's own.")}<span class="cfg-sub">Only a window of it stays on the card</span>
-          </span>
-          <Select
-            bind:value={strataKvResident}
-            options={strataKvStreamOpts(`Auto (${strataKvStreamLabel(st.kvResident ?? 0)})`)}
-            ariaLabel="Strata KV streaming"
-          />
-        </div>
-
-        {#if st.ownVision}
-          <p class="cfg-note">Pictures: the run config has its own vision section, so Strata setup's choice of reader is used as written.</p>
-        {:else if st.mmproj || mmprojMode === "none" || mmprojMode === "gpu"}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Pictures
-              {@render hint("Where Strata reads an attached picture (strata-vision with this model's projector). In RAM is the default: no VRAM at all, a few seconds per picture on the CPU, up to 300 image tokens each. On GPU (strata-vision-hip on AMD) reads in a fraction of a second at up to 1024 image tokens, but stays loaded and takes about 1.5 GB out of the expert cache whether a picture comes or not, so decode is a little slower. If the GPU reader cannot start, that load runs text-only (see the engine log). None turns pictures off.")}<span class="cfg-sub">Where the part that reads pictures lives</span>
-            </span>
-            <Select bind:value={mmprojMode} options={STRATA_READER_SEL} ariaLabel="Picture reader placement" />
-          </label>
-        {/if}
-
-        <div class="col-span-2"><LaunchEnvPane bind:env /></div>
-        <label class="cfg-row">
-          <Toggle bind:checked={unlisted} />
-          <span class="cfg-name">
-            Hide from apps
-            {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={skip} />
-          <span class="cfg-name">
-            Leave it out
-            {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={slotCacheOn} />
-          <span class="cfg-name">
-            Keep conversations on disk
-            {@render hint("Strata's session files (slot_save_path): a conversation is saved when the model is swapped out or another chat takes its place, and restored instead of reprocessed when it comes back. About 1.2 GB per 63K tokens. Exact restores only, no preamble caches. Needs the global slot-cache toggle on (Settings -> KV cache).")}<span class="cfg-sub">A long chat comes back without being read again</span>
-          </span>
-        </label>
-      </div>
-
-      <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} strata />
-      {:else if selectedV}
-        {@const sv = selectedV}
-        <p class="cfg-note">
-          Editing variant <span class="font-mono text-txtmain">{config.id}{config.id.endsWith(`-${sv.name}`) ? "" : `-${sv.name || "(unnamed)"}`}</span>.
-          Anything left unset inherits from <button type="button" class="underline hover:text-txtmain" onclick={() => (selectedV = null)}>Default</button>.
-        </p>
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Name
-              {@render hint("The variant's id suffix. The model loads as <base-id>-<name>.")}<span class="cfg-sub">Added to the end of the model id</span>
-            </span>
-            <input type="text" bind:this={nameInput} value={sv.name} oninput={renameSelectedVariant} class="cfg-input" placeholder="e.g. fast, long, wide" />
-          </label>
-
-          <div class="cfg-row">
-            <span class="cfg-name">Context {@render hint("--max-context for this variant. Auto = inherit the Default tab's window. The KV for the whole window is reserved up front, out of the expert cache.")}<span class="cfg-sub">How much it can keep in mind</span></span>
-            <KnobSlider label="Context" min={CTX_MIN} max={nativeCtx} step={4096} value={sv.ctx || CTX_MIN} auto={!sv.ctx} autoValue={ctxAuto ? autoCtx || CTX_MIN : Number(ctx)} autoLabel="Same as Default" onvalue={(v) => (sv.ctx = v)} onauto={setVStrataCtxAuto} show={fmtCtx} />
-          </div>
-
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Answers at the same time
-              {@render hint(STRATA_PARALLEL_HINT)}<span class="cfg-sub">Each one keeps its own conversation</span>
-            </span>
-            <input
-              type="number" min="1" max={st.maxParallel} step="1"
-              value={vnum(sv.parallel)}
-              oninput={(e) => (sv.parallel = Number((e.currentTarget as HTMLInputElement).value) || 0)}
-              use:wheelAdjust class="cfg-input"
-              placeholder={`inherit (${Number(parallel) ? parallel : strataAutoParallel})`}
-            />
-          </label>
-
-          <div class="cfg-row">
-            <span class="cfg-name">Memory it may use {@render hint("The budget this variant's Strata fills. Auto = inherit the Default tab's budget.")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-            <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={sv.vramTargetGB || 0} auto={!sv.vramTargetGB} autoValue={vramAuto ? globalTargetGB || maxVram : Number(vramTarget)} autoLabel="Same as Default" onvalue={(v) => (sv.vramTargetGB = v)} onauto={setVVramAuto} show={gbKnob} />
-          </div>
-
-          <div class="cfg-row">
-            <span class="cfg-name">
-              Conversation cache
-              {@render hint("--kv for this variant. Inherit = the Default tab's type. Smaller types leave more expert slots.")}<span class="cfg-sub">Smaller saves memory, may cost accuracy</span>
-            </span>
-            <Select
-              bind:value={sv.strataKv}
-              options={[{ value: "", label: `Inherit (${strataKv || st.kv || "engine default"})` }, ...st.kvTypes.map((k) => ({ value: k, label: k }))]}
-              ariaLabel="Strata KV cache type"
-            />
-          </div>
-
-          <div class="cfg-row">
-            <span class="cfg-name">
-              Guesses per step
-              {@render hint("--spec for this variant: tokens proposed per step. Inherit = the Default tab's count, else Auto (3 with the MTP head, else the run config's own).")}<span class="cfg-sub">Checked by the model, so answers stay the same</span>
-            </span>
-            <Select
-              value={sv.strataSpec ? String(sv.strataSpec) : ""}
-              onchange={(v) => (sv.strataSpec = Number(v) || 0)}
-              options={[{ value: "", label: `Inherit (${Number(strataSpec) || vStrataAutoSpec || "engine default"})` }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: String(n), label: String(n) }))]}
-              ariaLabel="Strata draft tokens"
-            />
-          </div>
-
-          {#if st.hasMtp}
-            <div class="cfg-row">
-              <span class="cfg-name">
-                Guessing ahead
-                {@render hint("--mtp for this variant. Off frees the head's weights and KV for expert slots, at the cost of decode speed. A variant can only turn the head off: with it off on the Default tab, every variant runs without it too.")}<span class="cfg-sub">Uses the model's own draft layers</span>
-              </span>
-              <Select
-                value={sv.strataMtp ?? ""}
-                onchange={(v) => (sv.strataMtp = v)}
-                options={[{ value: "", label: `Inherit (${strataMtpOff ? "off" : "on"})` }, { value: "off", label: "Off" }]}
-                ariaLabel="Strata MTP draft head"
-              />
-            </div>
-          {/if}
-
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Prompt batch
-              {@render hint("--prefill for this variant. auto:N lets the engine pick up to N tokens. Blank = inherit.")}<span class="cfg-sub">Larger reads faster, needs more memory</span>
-            </span>
-            <input
-              type="text" value={sv.strataPrefill ?? ""}
-              oninput={(e) => (sv.strataPrefill = (e.currentTarget as HTMLInputElement).value)}
-              class="cfg-input font-mono" spellcheck="false"
-              placeholder={`inherit (${strataPrefill.trim() || strataAutoPrefill(st, sv.ctx || strataWindow, sv.parallel || strataSlots) || "engine default"})`}
-            />
-          </label>
-
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Main memory to keep free (GB)
-              {@render hint("--ram-keep-gib for this variant. Blank = inherit.")}
-            </span>
-            <input
-              type="number" min="0" step="1"
-              value={vnum(sv.strataRamKeepGiB)}
-              oninput={(e) => (sv.strataRamKeepGiB = Number((e.currentTarget as HTMLInputElement).value) || 0)}
-              use:wheelAdjust class="cfg-input"
-              placeholder={`inherit (${Number(strataRamKeepGiB) || st.ramKeepGiB || 0})`}
-            />
-          </label>
-
-          {#if st.pleGB || sv.ngramIo}
-            <label class="cfg-row">
-              <span class="cfg-name">
-                N-gram table
-                {@render hint("--ple-io for this variant. Blank = inherit.")}
-              </span>
-              <Select bind:value={sv.ngramIo} options={[{ value: "", label: `inherit (${STRATA_PLE_IO_OPTS.find((o) => o.value === strataPleIo)?.label ?? "Auto"})` }, ...STRATA_PLE_IO_OPTS.slice(1)]} ariaLabel="N-gram table residency" />
-            </label>
-          {/if}
-
-          <div class="cfg-row">
-            <span class="cfg-name">
-              Conversation in main memory
-              {@render hint("--kv-resident for this variant. Inherit = the Default tab's choice. Useful on a long-context variant: the window stays in VRAM, the rest of the K/V in pinned RAM.")}<span class="cfg-sub">Only a window of it stays on the card</span>
-            </span>
-            <Select
-              value={sv.strataKvResident ? String(sv.strataKvResident) : ""}
-              onchange={(v) => (sv.strataKvResident = Number(v) || 0)}
-              options={strataKvStreamOpts(`Inherit (${strataKvStreamLabel(Number(strataKvResident) || st.kvResident || 0)})`)}
-              ariaLabel="Strata KV streaming"
-            />
-          </div>
-
-          <label class="cfg-row">
-            <Toggle bind:checked={sv.unlisted} />
-            <span class="cfg-name">
-              Hide from apps
-              {@render hint("Hide this variant from /v1/models, but keep it loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-            </span>
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Keep conversations on disk
-              {@render hint("Persist this variant's Strata session files so a conversation is restored instead of reprocessed. inherit = use the Default tab's setting. Needs the global slot-cache toggle on. A batched variant (more than one parallel slot) leaves the slot KV cache.")}<span class="cfg-sub">A long chat comes back without being read again</span>
-            </span>
-            <Select value={vSlotCacheValue()} onchange={setVSlotCache} options={ONOFF_INHERIT_PLAIN} ariaLabel="Slot cache" />
-          </label>
-        </div>
-
-        <!-- Launch arguments for this variant: the text overrides the model's,
-             the composed command is read-only. -->
-        <LaunchArgsPanes
-          bind:customArgs={() => sv.customArgs ?? "", (v) => (sv.customArgs = v)}
-          customArgsOff={false}
-          layers={cmdLayers}
-          inherited={customArgs}
-          variant
-          strata
-        />
-        <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
-      {/if}
-      {:else}
-      <!-- Entry selector: Default is a pinned, non-deletable entry; variants
-           follow. Editing one shows its fields below - everything a variant
-           doesn't set inherits from Default. -->
-      {@render variantPicker([variants, ctxTiers, defaultVariants], [["Add a variant", "For this model only", addVariantEntry], ["Add one for every model", "Shared by all models, a 32k context for example", addDefaultVariantEntry]])}
-
-      {#if selectedV === null}
-      <div class="cfg-rows">
-        <h2 class="cfg-head">Memory</h2>
-        <div class="cfg-row">
-          <span class="cfg-name">Context {@render hint("Tokens the model can attend to. Auto = the size the autogen sizer picked to fit free VRAM (shown). Slider ranges 4k to the model's trained max, or 4x that with RoPE extension on.")}{@render knobBadge("ctx")}<span class="cfg-sub">How much it can keep in mind</span></span>
-          <KnobSlider
-            label="Context" min={CTX_MIN} max={maxCtx} step={ctxStep} value={Number(ctx)} auto={ctxAuto} autoValue={estimate?.ctx || autoCtx || CTX_MIN}
-            onvalue={(v) => (ctx = v)} onauto={(on) => (ctxAuto = on)} disabled={knobOwned("ctx")}
-            limit={ctxRoom} mark={maxCtx > nativeCtx ? nativeCtx : undefined} note={ctxNote} show={fmtCtx}
-          />
-          <label class="mt-2 flex items-center gap-2 text-label {ropeOn ? 'text-warning' : 'text-txtsecondary'}" use:tip={`Extend past the trained ${fmtCtx(nativeCtx)} with YaRN RoPE scaling (--rope-scaling yarn). The scale factor is derived from the context you pick. Quality degrades the further past it you go.`}>
-            <Toggle size="sm" checked={ropeOn} onchange={(on) => toggleRope(on)} disabled={knobOwned("ropeScaling")} /> Allow more than it was trained for
-            {@render knobBadge("ropeScaling")}
-          </label>
-          {#if ctxOverNative}
-            <p class="cfg-note text-warning">Past the trained {fmtCtx(nativeCtx)}, stretched {(Math.ceil((ctx / nativeCtx) * 2) / 2).toFixed(1)}x. It forgets more over a long text; check before relying on it.</p>
+            <span class="cfg-under text-label text-txtsecondary">Reads the reference image.</span>
           {/if}
         </div>
-        <div class="cfg-row">
-          <span class="cfg-name">{moe ? "Expert layers in main memory" : "Layers on the graphics card"} {@render hint("Force how many layers run on the CPU, overriding the auto sizer. Auto = let the sizer pick. MoE models offload expert layers (--n-cpu-moe); dense models drop GPU layers. More offload = less VRAM, slower.")}{@render knobBadge(["ngl", "nCpuMoe"])}<span class="cfg-sub">{moe ? "The rest stays on the graphics card" : "The rest runs from main memory"}</span></span>
-          <KnobSlider
-            label={moe ? "Expert layers in main memory" : "Layers on the graphics card"} max={maxOffload} value={moe ? Number(cpuOffload) : maxOffload - Number(cpuOffload)}
-            auto={cpuAuto} autoValue={autoLayers} onvalue={(v) => (cpuOffload = moe ? v : maxOffload - v)} onauto={(on) => (cpuAuto = on)}
-            disabled={device === "cpu" || knobOwned(["ngl", "nCpuMoe"])} end={`${maxOffload} layers`}
-          />
-        </div>
-        {#if $cards.length > 1}
-          <label class="cfg-row">
-            <span class="cfg-name">Graphics cards {@render hint("-ts. Each card's part of the model, a comma list, 3,1 for example. Empty = Quartermaster divides it by how much each card has room for.")}{@render knobBadge("tensorSplit")}<span class="cfg-sub">{splitSays}</span></span>
-            <input type="text" bind:value={adv.tensorSplit} disabled={knobOwned("tensorSplit")} class="cfg-input disabled:opacity-40" placeholder="Automatic" />
-          </label>
-        {/if}
-        <div class="cfg-row">
-          <span class="cfg-name">Memory it may use {@render hint("How much VRAM to size this model against. Auto = the global target. Lower it to leave headroom for other apps (e.g. a game); the sizer recomputes the offload to fit.")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-          <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={vramTarget} auto={vramAuto} autoValue={globalTargetGB || maxVram} autoLabel="Automatic" onvalue={(v) => (vramTarget = v)} onauto={(on) => (vramAuto = on)} show={gbKnob} />
-        </div>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Conversation cache, keys
-            {@render hint("Quantization of the attention key cache. Lower bits = less VRAM, but quantized KV costs long-context recall well before it shows in perplexity. Default is f16, dropping to q8_0 only when f16 cannot reach the minimum context in the VRAM budget.")}
-            {@render knobBadge("kvK")}<span class="cfg-sub">Smaller saves memory, may cost accuracy</span>
-          </span>
-          <Select bind:value={kvK} options={KV_SEL_DEFAULT} ariaLabel="KV cache K" disabled={knobOwned("kvK")} />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Conversation cache, values
-            {@render hint("Quantization of the attention value cache. Must match K for flash-attention. Same default as K.")}
-            {@render knobBadge("kvV")}<span class="cfg-sub">Best kept the same as the keys</span>
-          </span>
-          <Select bind:value={kvV} options={KV_SEL_DEFAULT} ariaLabel="KV cache V" disabled={knobOwned("kvV")} />
-        </label>
-        <label class="cfg-row" class:opacity-40={knobOwned("kvInRam")}>
-          <Toggle checked={lockedToggle("kvInRam", ["--no-kv-offload", "-nkvo"]) ?? kvInRam} onchange={(on) => (kvInRam = on)} disabled={knobOwned("kvInRam")} />
-          <span class="cfg-name">
-            Conversation in main memory
-            {@render hint("Keep the KV cache in system RAM instead of VRAM (--no-kv-offload). Frees VRAM at the cost of speed.")}
-            {@render knobBadge("kvInRam")}<span class="cfg-sub">Frees the card, answers slower</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Answers at the same time
-            {@render hint("--parallel. Concurrent conversation slots, each holding its own chat. Empty = 1, max set by Settings > Max parallel slots. The context above is the window ONE conversation gets: N slots reserve N x that KV. On an auto-sized context, raising this shrinks the window. A pinned context stays as set, so N x it plus a pinned placement can run past the card (the estimate warns).")}
-            {@render knobBadge("parallel")}<span class="cfg-sub">Each one keeps its own conversation</span>
-          </span>
-          <input type="number" min="0" max={MAX_SLOTS} step="1" bind:value={parallel} disabled={knobOwned("parallel")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="1" />
-        </label>
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Runs on
-              {@render hint("Where the model runs. CPU only launches with no GPU at all (--device none): every layer, the KV cache and the compute buffer live in RAM.")}
-            </span>
-            <Select
-              bind:value={device}
-              options={DEVICE_SEL}
-              ariaLabel="Device"
-              onchange={(v) => {
-                if (v !== "cpu" && swapGroup === "cpu") swapGroup = "";
-              }}
-            />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Makes room among
-              {@render hint("Which pool this model is admitted against. A CPU group is checked against the RAM budget and never evicts GPU models. Auto follows the device.")}<span class="cfg-sub">Which models it may push out</span>
-            </span>
-            <Select bind:value={swapGroup} options={SWAP_GROUP_SEL} ariaLabel="Swap group" />
-          </label>
-          {#if device === "cpu"}
-            <p class="cfg-note">
-              Runs with no GPU at all (--device none). CPU swap group models are admitted against the RAM budget and never evict GPU models.
-            </p>
-          {/if}
-        </div>
-        <h2 class="cfg-head">Speed</h2>
-        <div class="cfg-row">
-          <span class="cfg-name">
-            Guessing ahead
-            {@render hint("Speculative decoding backends. Auto = the generator's pick. Turn Auto off to chain them by hand (e.g. draft-mtp + ngram-map-k4v); draft-mtp and draft-dflash are exclusive since they share the one draft-model slot. No chip picked = speculation off. draft-mtp needs a model with MTP layers, draft-dflash a paired *-dflash-*.gguf sidecar; either may be inherited from a model in the same family.")}
-            {@render borrowedDraft()}
-            {@render knobBadge("spec")}<span class="cfg-sub">Guesses are checked, so answers stay the same</span>
-          </span>
-          {@render specRow(spec, (v) => (spec = v), knobOwned("spec"))}
-        </div>
-        {#if effSpecs.includes("draft-mtp") || effSpecs.includes("draft-dflash")}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Guesses per step
-              {@render hint(`--spec-draft-n-max. Max draft tokens proposed per step. Empty = ${effSpecs.includes("draft-dflash") ? (config?.draftVariant === "dspark" ? "2 (DSpark)" : "5 (draft-dflash)") : "2 (draft-mtp)"}.`)}
-              {@render knobBadge("specDraftNMax")}
-            </span>
-            <input type="number" min="0" step="1" bind:value={specDraftNMax} disabled={knobOwned("specDraftNMax")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder={effSpecs.includes("draft-dflash") ? "5" : "2"} />
-          </label>
-        {/if}
-        {#if effSpecs.includes("ngram-map-k4v")}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Repeat matching, lengths
-              {@render hint("--spec-ngram-map-k4v-size-n / -size-m. ngram map dimensions. Empty = llama-server default.")}
-              {@render knobBadge(["specNgramSizeN", "specNgramSizeM"])}
-            </span>
-            <div class="flex items-end gap-2">
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">size-n<input type="number" min="0" step="1" bind:value={specNgramSizeN} disabled={knobOwned("specNgramSizeN")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder="n" /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">size-m<input type="number" min="0" step="1" bind:value={specNgramSizeM} disabled={knobOwned("specNgramSizeM")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder="m" /></span>
-            </div>
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Repeat matching, least hits
-              {@render hint("--spec-ngram-map-k4v-min-hits. Min ngram hits before drafting. Empty = default.")}
-              {@render knobBadge("specNgramMinHits")}
-            </span>
-            <input type="number" min="0" step="1" bind:value={specNgramMinHits} disabled={knobOwned("specNgramMinHits")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="default" />
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("specDefault") ?? specDefault} onchange={(on) => (specDefault = on)} disabled={knobOwned("specDefault")} />
-            <span class="cfg-name">
-              Built-in guessing settings
-              {@render hint("--spec-default. Apply llama-server's built-in default speculative parameters.")}
-              {@render knobBadge("specDefault")}
-            </span>
-          </label>
-        {/if}
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Prompt batch
-            {@render hint("-ub/-b physical batch. Empty = auto (1024, or 512 for ≥64k context). Larger = faster prompt processing, more VRAM.")}
-            {@render knobBadge("ub")}<span class="cfg-sub">Larger reads faster, needs more memory</span>
-          </span>
-          <input type="number" min="0" step="64" bind:value={ub} disabled={knobOwned("ub")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Processor threads
-            {@render hint("-t. CPU threads for token generation. Empty = the global default. Mostly matters for CPU-offloaded layers.")}
-            {@render knobBadge("threads")}<span class="cfg-sub">For what runs from main memory</span>
-          </span>
-          <input type="number" min="0" step="1" bind:value={threads} disabled={knobOwned("threads")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="global default" />
-        </label>
-        <label class="cfg-row" class:opacity-40={knobOwned("flashAttn")}>
-          <Toggle checked={lockedToggle("flashAttn") ?? flashOn} onchange={(on) => (flashOn = on)} disabled={knobOwned("flashAttn")} />
-          <span class="cfg-name">
-            Flash attention
-            {@render hint("-fa. On by default and required for a quantized KV cache (q8_0 etc.). Turn off only with an f16 KV cache.")}
-            {@render knobBadge("flashAttn")}<span class="cfg-sub">Needed for a smaller conversation cache</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Restore points
-            {@render hint("--ctx-checkpoints. KV snapshots kept to restore a diverging prompt instead of reprocessing. Auto = the sizer's pick (llama default 32). 0 disables and reserves no checkpoint VRAM. Variants inherit this unless they set their own.")}
-            {@render knobBadge("ctxCheckpoints")}<span class="cfg-sub">For going back in a chat without reading it all again</span>
-          </span>
-          <div class="flex items-center justify-end gap-3">
-              {#if ctxCheckpoints != null}
-              <input type="number" min="0" step="1" bind:value={ctxCheckpoints} disabled={knobOwned("ctxCheckpoints")} use:wheelAdjust class="cfg-input w-24 disabled:opacity-40" />
-            {/if}
-              <label class="flex items-center gap-1.5 text-label text-txtsecondary whitespace-nowrap">
-              <Toggle checked={knobOwned("ctxCheckpoints") ? false : ctxCheckpoints == null} onchange={(on) => (ctxCheckpoints = on ? null : 0)} disabled={knobOwned("ctxCheckpoints")} /> Automatic
-            </label>
-          </div>
-        </label>
-        <h2 class="cfg-head">Behaviour</h2>
-        <label class="cfg-row" class:opacity-40={knobOwned("reasoningFmt")}>
-          <Toggle checked={lockedToggle("reasoningFmt") ?? reasoningOn} onchange={(on) => (reasoningOn = on)} disabled={knobOwned("reasoningFmt")} />
-          <span class="cfg-name">
-            Thinking
-            {@render hint("Chain-of-thought reasoning. On = llama.cpp auto-detects and exposes it (default). Off disables reasoning (--reasoning-format none).")}
-            {@render knobBadge("reasoningFmt")}<span class="cfg-sub">Let it reason before it answers</span>
-          </span>
-        </label>
-        <label class="cfg-row" class:opacity-40={!reasoningOn || knobOwned("reasoningPreserve")}>
-          <Toggle
-            checked={lockedToggle("reasoningPreserve", [], ["--no-reasoning-preserve"]) ?? preserveThinking}
-            onchange={(on) => (preserveThinking = on)}
-            disabled={!reasoningOn || knobOwned("reasoningPreserve")}
-          />
-          <span class="cfg-name">
-            Keep earlier thinking
-            {@render hint("Keep prior-turn <think> blocks in chat history instead of stripping them (Qwen3.6+ via --reasoning-preserve). Avoids reasoning amnesia in multi-turn/agentic loops. Needs reasoning on, a template that supports preservation, and the client must send reasoning_content back.")}
-            {@render knobBadge("reasoningPreserve")}<span class="cfg-sub">It sees its own reasoning from past turns</span>
-          </span>
-        </label>
-        <label class="cfg-row" class:opacity-40={!reasoningOn}>
-          <span class="cfg-name">
-            Thinking limit
-            {@render hint("--reasoning-budget. Max thinking tokens before the model is forced to answer. Empty = no cap. Needs reasoning on.")}
-            {@render knobBadge("reasoningBudget")}<span class="cfg-sub">Tokens before it must answer</span>
-          </span>
-          <input type="number" min="0" step="1000" bind:value={reasoningBudget} use:wheelAdjust disabled={!reasoningOn || knobOwned("reasoningBudget")} class="cfg-input disabled:opacity-40" placeholder="none" />
-        </label>
-        {#if mmprojResolved}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Pictures
-              {@render hint("Where this model's CLIP projector lives on its normal ids (default, context tiers, named variants) - every one of them loads it, so any of them takes images. In RAM (--no-mmproj-offload) is the default: no VRAM at all, so the context window and layer placement are exactly what they would be without images, paid for by a one-off CPU encode of each image sent. On GPU pins it in VRAM here too: fastest encode, and every request pays for it in context/offload whether it carries an image or not. None wires no projector anywhere and drops the vision twin. The twin, and any named variant, can pin its own on its tab.")}
-              {@render borrowedMmproj()}
-              {@render knobBadge("mmprojOffload")}<span class="cfg-sub">Where the part that reads pictures lives</span>
-            </span>
-            <Select bind:value={mmprojMode} options={MMPROJ_SEL} ariaLabel="Image projector placement" disabled={knobOwned("mmprojOffload")} />
-          </label>
-        {/if}
-        <label class="cfg-row">
-          <span class="cfg-name">
-            Picture reader file
-            {@render hint("--mmproj. The vision projector gguf this model's twin loads. Empty = whatever sits in the model's own folder, or is borrowed from a family member. Set it when one shared projector lives in a folder of its own, pointed at by several models: an explicit path also CREATES the vision twin for a model that pairs with nothing. Discovery is deliberately not widened - a projector belongs to one vision tower, and an unrelated one loads clean and then hallucinates on every image - so the path is checked to be a clip gguf when you save.")}
-            {@render borrowedMmproj()}
-          </span>
-          <div class="flex items-center gap-2">
-            <input type="text" bind:value={adv.mmprojFile} disabled={knobOwned("mmprojFile")} class="cfg-input flex-1 font-mono disabled:opacity-40" placeholder={config?.mmprojPath || "D:/LLM/Models/mmproj/qwen3vl-mmproj-f16.gguf"} spellcheck="false" />
-            <button
-              type="button" use:tip={"Browse for a projector .gguf"} aria-label="Browse for a vision projector file"
-              disabled={knobOwned("mmprojFile")}
-              class="icon-btn shrink-0"
-              onclick={() => browseFile("mmproj", (p) => (adv.mmprojFile = p), adv.mmprojFile)}
-            ><FolderOpen size={14} /></button>
-          </div>
-        </label>
-        <div class="cfg-row">
-          <span class="cfg-name">
-            Sampling
-            {@render hint("Server-side defaults, applied only to requests that omit the field. top-k and min-p have no OpenAI-API field, so a client cannot set them and these flags are the only thing that ever does; temperature / top-p / presence are overridden by almost every client request. Empty = the placeholder (what this model launches with today).")}
-            {@render knobBadge(["temp", "topK", "topP", "minP", "presencePenalty"])}<span class="cfg-sub">For apps that do not set their own</span>
-          </span>
-          <div class="flex items-end gap-2">
-            <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">temp<input type="number" min="0" step="0.05" bind:value={adv.temp} disabled={knobOwned("temp")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder={samplerPlaceholder("--temp", 0.8)} /></span>
-            <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">top-k<input type="number" min="0" step="1" bind:value={adv.topK} disabled={knobOwned("topK")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder={samplerPlaceholder("--top-k", 40)} /></span>
-            <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">top-p<input type="number" min="0" max="1" step="0.01" bind:value={adv.topP} disabled={knobOwned("topP")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder={samplerPlaceholder("--top-p", 0.95)} /></span>
-            <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">min-p<input type="number" min="0" max="1" step="0.01" bind:value={adv.minP} disabled={knobOwned("minP")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder={samplerPlaceholder("--min-p", 0.05)} /></span>
-            <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">presence<input type="number" min="-2" max="2" step="0.1" bind:value={adv.presencePenalty} disabled={knobOwned("presencePenalty")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder={samplerPlaceholder("--presence-penalty", 0)} /></span>
-          </div>
-        </div>
-        <label class="cfg-row">
-          <Toggle
-                            checked={knobOwned(["dryMultiplier", "dryBase", "dryAllowedLength"]) ? true : dryOn}
-              onchange={(on) => (dryOn = on)}
-              disabled={knobOwned(["dryMultiplier", "dryBase", "dryAllowedLength"])}
-            />
-          <span class="cfg-name">
-            Repetition guard (DRY)
-            {@render hint("--dry-* repetition penalty. Off by default. Multiplier / base / allowed-length: empty = 0.8 / 1.75 / 3.")}
-            {@render knobBadge(["dryMultiplier", "dryBase", "dryAllowedLength"])}
-          <span class="cfg-sub">Stops it saying the same thing over</span></span>
-          {#if dryOn}
-            <div class="flex items-end gap-2">
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">multiplier<input type="number" min="0" step="0.05" bind:value={dryMultiplier} disabled={knobOwned("dryMultiplier")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder="0.8" /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">base<input type="number" min="0" step="0.05" bind:value={dryBase} disabled={knobOwned("dryBase")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder="1.75" /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">allowed-len<input type="number" min="0" step="1" bind:value={dryAllowedLength} disabled={knobOwned("dryAllowedLength")} use:wheelAdjust class="cfg-input w-full min-w-0 disabled:opacity-40" placeholder="3" /></span>
-            </div>
-          {/if}
-        </label>
-        {#if !isVllm}
-          <div class="cfg-row">
-            <span class="cfg-name">
-              LoRA adapters
-              {@render hint("--lora / --lora-scaled. Adapters merged into this model when it loads. llama.cpp has no LoRA folder flag - each adapter is named at launch and stays bound for the life of the process - so this is a per-model choice, not a per-request one like the image tab's. A bare filename resolves against the LLM LoRA folder (Models page, LLM tab); an absolute path is used as written. Leave the strength blank for llama.cpp's own 1.0. Zero is not the same as removing the row: the adapter still loads, inert, and a request can raise it with \"lora\":[{id,scale}].")}
-              <!-- No knobBadge: --lora is Additive, so a copy in the launch
-                   box ADDS an adapter rather than taking the knob over, and
-                   the "owned by custom args" state this badge reports can
-                   never happen for it. --><span class="cfg-sub">Merged in when it loads</span>
-            </span>
-            {#each loras as l, i (i)}
-              <div class="flex items-center gap-2">
-                <Combobox
-                  bind:value={l.path} options={loraSuggestions} mono
-                  class="flex-1 min-w-0" placeholder="adapter.gguf"
-                  ariaLabel="LoRA adapter path"
-                />
-                <input
-                  type="number" step="0.05"
-                  value={l.scale ?? ""}
-                  oninput={(e) => {
-                    const raw = (e.currentTarget as HTMLInputElement).value;
-                    // Emptying a number input hands back "", and Number("") is
-                    // 0 - which here means "load it inert", not "unset". Map
-                    // the empty box to null explicitly.
-                    l.scale = raw === "" ? null : Number(raw);
-                  }}
-                  class="cfg-input w-24 font-mono" placeholder="1.0"
-                  aria-label="LoRA strength"
-                />
-                <button
-                  type="button" use:tip={"Remove this adapter"} aria-label="Remove this LoRA adapter"
-                  class="icon-btn shrink-0"
-                  onclick={() => (loras = loras.filter((_, n) => n !== i))}
-                ><X size={14} /></button>
-              </div>
-            {/each}
-            <div class="flex items-center gap-2">
-              <button
-                type="button" class="btn btn--sm inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
-                onclick={() => (loras = [...loras, { path: "", scale: null }])}
-              ><Plus size={14} /> Add adapter</button>
-              {#if loraList.dir}
-                <span class="min-w-0 truncate font-mono text-micro text-txtsecondary" title={loraList.dir}>
-                  {loraList.files.length} in {loraList.dir}
-                </span>
-              {/if}
-            </div>
-          </div>
-        {/if}
-        <h2 class="cfg-head">Files and lists</h2>
-        {#if config?.ngramRelevant || adv.ngramFile || adv.ngramIo}
-          <div class="cfg-row">
-            <span class="cfg-name">
-              N-gram table
-              {@render hint("--ple. Qwen4 ships a second gguf holding a ~20B-parameter n-gram table. When the build has only file 1, the table is paired from the model's folder or its ngram/ subfolder (BF16 before Q8_0). Empty = that pairing, a path = that file, none = no --ple. A complete set (shard 2 beside file 1) needs nothing here: llama.cpp finds it itself.")}
-              {@render knobBadge("ngramFile")}
-            </span>
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <input type="text" bind:value={adv.ngramFile} disabled={knobOwned("ngramFile")} class="cfg-input min-w-44 flex-1 font-mono disabled:opacity-40" placeholder={config?.ngramPath || "D:/LLM/Models/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"} spellcheck="false" />
-              <button
-                type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
-                disabled={knobOwned("ngramFile")}
-                class="icon-btn shrink-0"
-                onclick={() => browseFile("ngram", (p) => (adv.ngramFile = p), adv.ngramFile)}
-              ><FolderOpen size={14} /></button>
-              <button
-                type="button"
-                use:tip={"Load without an external table (no --ple), ignoring the pairing"}
-                disabled={knobOwned("ngramFile")}
-                aria-pressed={isNone(adv.ngramFile)}
-                class="shrink-0 rounded-full px-2.5 py-1 text-label transition-colors {isNone(adv.ngramFile) ? 'bg-sel text-txtmain' : 'text-txtsecondary hover:text-txtmain'}"
-                onclick={() => (adv.ngramFile = isNone(adv.ngramFile) ? "" : NONE_SENTINEL)}
-              >None</button>
-              <Select bind:value={adv.ngramIo} options={NGRAM_IO_OPTS} ariaLabel="N-gram table I/O" class="w-52 shrink-0" />
-            </div>
-            <span class="cfg-note">
-              {#if config?.ngramSizeGB}Table: {config.ngramSizeGB.toFixed(1)} GB{config.ngramPath ? ` (${config.ngramPath})` : ""}{config.ngramInherited ? ", borrowed from a family sibling because this build ships without one" : ""}. {/if}Stream from disk pages rows in as needed and costs almost no RAM. Keep in RAM reads the whole table in (memory-mapping is turned off unless you pin it). VRAM is not an option: the engine keeps this table in host memory.
-            </span>
-          </div>
-        {/if}
-        <label class="cfg-row" class:opacity-40={knobOwned("loadMode")}>
-          <Toggle
-            checked={lockedToggle("loadMode", ["mmap", "mlock", "mmap+mlock", "--mlock"], ["--no-mmap", "-dio", "--direct-io", "none", "dio"]) ?? mmapOn}
-            onchange={(on) => (mmapOn = on)}
-            disabled={knobOwned("loadMode")}
-          />
-          <span class="cfg-name">
-            Read from disk as needed
-            {@render hint("Memory-map weights from disk. Follows the sizer's placement default: OFF (--load-mode none) when fully GPU-resident / expert-offloaded, ON when weights sit on CPU. Toggle to force either way.")}
-            {@render knobBadge("loadMode")}<span class="cfg-sub">Memory-mapping (mmap)</span>
-          </span>
-        </label>
-        <label class="cfg-row" class:opacity-40={knobOwned("loadMode")}>
-          <Toggle
-            checked={lockedToggle("loadMode", ["mlock", "mmap+mlock", "--mlock"], ["none", "mmap", "dio"]) ?? mlock}
-            onchange={(on) => (mlock = on)}
-            disabled={knobOwned("loadMode")}
-          />
-          <span class="cfg-name">
-            Never page out
-            {@render hint("--mlock. Lock the model in RAM so the OS never swaps it out. Needs enough free RAM for the whole model.")}
-            {@render knobBadge("loadMode")}<span class="cfg-sub">Keeps it locked in main memory (mlock)</span>
-          </span>
-        </label>
-        <label class="cfg-row" class:opacity-40={knobOwned("slotSavePath")}>
-          <Toggle checked={knobOwned("slotSavePath") ? true : slotCacheOn} onchange={(on) => (slotCacheOn = on)} disabled={knobOwned("slotSavePath")} />
-          <span class="cfg-name">
-            Keep conversations on disk
-            {@render hint("Persist this model's conversations to disk (one file per chat) so a long chat survives being evicted from the slot, and is restored instead of reprocessed. Opt-in per model, and needs the global slot-cache toggle on (Settings -> KV cache) - otherwise every model in the fleet would start leaving snapshots behind.")}
-            {@render knobBadge("slotSavePath")}<span class="cfg-sub">A long chat comes back without being read again</span>
-          </span>
-        </label>
-        <label class="cfg-row {slotCacheOn ? '' : 'opacity-50'}">
-          <Toggle bind:checked={slotCachePreambleOn} disabled={!slotCacheOn} />
-          <span class="cfg-name">
-            Keep instructions on disk
-            {@render hint("The other half of the above: one shared system+tools KV per agent (not per chat), minted unprompted on that agent's first request and reused as the seed of every cold load with the same preamble. Hundreds of MB each and exempt from the disk / session caps (newest 3 per model kept), so it can be turned off on its own while conversation snapshots keep saving. Skipped automatically on hybrid/recurrent models.")}<span class="cfg-sub">The part all chats of one app share</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={unlisted} />
-          <span class="cfg-name">
-            Hide from apps
-            {@render hint("Hide from /v1/models listings, but still loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-          </span>
-        </label>
-        <label class="cfg-row">
-          <Toggle bind:checked={skip} />
-          <span class="cfg-name">
-            Leave it out
-            {@render hint("Exclude this model from the generated config entirely.")}<span class="cfg-sub">Not offered at all</span>
-          </span>
-        </label>
-      </div>
-
-      <!-- Advanced / power-user llama-server knobs. Collapsed; every field
-           inherits/omits unless set. Same knobs available per-variant below. -->
-      <details class="group">
-        <summary class="cfg-fold">
-          Advanced
-        </summary>
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <span class="cfg-name">Batch threads {@render hint("-tb. CPU threads for prompt/batch processing. Empty = same as -t.")}{@render knobBadge("threadsBatch")}</span>
-            <input type="number" min="0" step="1" bind:value={adv.threadsBatch} disabled={knobOwned("threadsBatch")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Priority {@render hint("--prio. 0 normal, 1 medium, 2 high, 3 realtime.")}{@render knobBadge("prio")}</span>
-            <input type="number" min="0" max="3" step="1" bind:value={adv.prio} disabled={knobOwned("prio")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="0" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Cache reuse {@render hint("--cache-reuse N. Min chunk reused from the prompt cache via KV-shifting. 0 = off.")}{@render knobBadge("cacheReuse")}</span>
-            <input type="number" min="0" step="64" bind:value={adv.cacheReuse} disabled={knobOwned("cacheReuse")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="off" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Log verbosity {@render hint("-lv N. llama-server log verbosity threshold. Raise it to capture the load-time buffer-size report in the model log. Empty = backend default.")}{@render knobBadge("logVerbosity")}</span>
-            <input type="number" min="0" step="1" bind:value={adv.logVerbosity} disabled={knobOwned("logVerbosity")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="default" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Cache RAM (MiB) {@render hint("-cram. Max prompt-cache size in MiB. Empty = llama default (8192).")}{@render knobBadge("cacheRam")}</span>
-            <input type="number" min="0" step="512" bind:value={adv.cacheRamMB} disabled={knobOwned("cacheRam")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="8192" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Checkpoint spacing {@render hint("-cms. Min tokens between context checkpoints. Empty = llama default (8192).")}{@render knobBadge("checkpointMinStep")}</span>
-            <input type="number" min="0" step="512" bind:value={adv.checkpointMinStep} disabled={knobOwned("checkpointMinStep")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="8192" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Spec draft n-min {@render hint("--spec-draft-n-min. Minimum draft tokens per speculative step. 0 = default.")}{@render knobBadge("specDraftNMin")}</span>
-            <input type="number" min="0" step="1" bind:value={adv.specDraftNMin} disabled={knobOwned("specDraftNMin")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="0" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Slot match {@render hint("-sps. Prompt-similarity threshold (0..1) to reuse a slot. 0 = omit.")}{@render knobBadge("slotPromptSimilarity")}</span>
-            <input type="number" min="0" max="1" step="0.05" bind:value={adv.slotPromptSimilarity} disabled={knobOwned("slotPromptSimilarity")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="off" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Main GPU {@render hint("-mg. Primary GPU index. Applies only with split mode none or row; the default layer split ignores it. Empty = the device quartermaster picked (the one with the most capacity), not GPU 0.")}{@render knobBadge("mainGpu")}</span>
-            <input type="number" min="0" step="1" bind:value={adv.mainGpu} disabled={knobOwned("mainGpu")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Draft KV-K {@render hint("-ctkd. Draft/spec context K cache type, including a baked-in MTP head. Empty = match KV-K.")}{@render knobBadge("kvKDraft")}</span>
-            <input type="text" bind:value={adv.kvKDraft} disabled={knobOwned("kvKDraft")} class="cfg-input disabled:opacity-40" placeholder="f16" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Draft KV-V {@render hint("-ctvd. Draft/spec context V cache type, including a baked-in MTP head. Empty = match KV-V.")}{@render knobBadge("kvVDraft")}</span>
-            <input type="text" bind:value={adv.kvVDraft} disabled={knobOwned("kvVDraft")} class="cfg-input disabled:opacity-40" placeholder="f16" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">SWA KV {@render hint("--cache-type-k-swa / -v-swa. Cache type for the sliding-window layers (K and V). Empty = match KV-K/KV-V. Only emitted on SWA models with a backend that supports it.")}{@render knobBadge("kvSwa")}</span>
-            <input type="text" bind:value={adv.kvSwa} disabled={knobOwned("kvSwa")} class="cfg-input disabled:opacity-40" placeholder="same" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Idle-slot cache {@render hint("--cache-idle-slots. Save idle slots to the prompt cache. inherit = llama default.")}{@render knobBadge("cacheIdleSlots")}</span>
-            <Select bind:value={adv.cacheIdleSlots} options={ONOFF_INHERIT} ariaLabel="Cache idle slots" disabled={knobOwned("cacheIdleSlots")} />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Context shift {@render hint("--context-shift. Slide the window on overflow. inherit = llama default (off).")}{@render knobBadge("contextShift")}</span>
-            <Select bind:value={adv.contextShift} options={ONOFF_INHERIT} ariaLabel="Context shift" disabled={knobOwned("contextShift")} />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">RoPE scaling {@render hint("--rope-scaling. Context-extension method. auto = from model.")}{@render knobBadge("ropeScaling")}</span>
-            <Select bind:value={adv.ropeScaling} options={ROPE_SEL_AUTO} ariaLabel="RoPE scaling" disabled={knobOwned("ropeScaling")} />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Split mode {@render hint("-sm. Multi-GPU split strategy. auto = from model.")}{@render knobBadge("splitMode")}</span>
-            <Select bind:value={adv.splitMode} options={SPLIT_SEL_AUTO} ariaLabel="Split mode" disabled={knobOwned("splitMode")} />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">RoPE scale {@render hint("--rope-scale. Context scaling factor (expand ctx by N). 0 = omit.")}{@render knobBadge("ropeScale")}</span>
-            <input type="number" min="0" step="0.5" bind:value={adv.ropeScale} disabled={knobOwned("ropeScale")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">RoPE freq base {@render hint("--rope-freq-base. NTK base frequency. 0 = from model.")}{@render knobBadge("ropeFreqBase")}</span>
-            <input type="number" min="0" step="10000" bind:value={adv.ropeFreqBase} disabled={knobOwned("ropeFreqBase")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">YaRN orig ctx {@render hint("--yarn-orig-ctx. Model's original training context. 0 = from model.")}{@render knobBadge("yarnOrigCtx")}</span>
-            <input type="number" min="0" step="1024" bind:value={adv.yarnOrigCtx} disabled={knobOwned("yarnOrigCtx")} use:wheelAdjust class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Tensor split {@render hint("-ts. Per-GPU proportion, comma list e.g. 3,1. Empty = the split quartermaster generated across your GPUs.")}{@render knobBadge("tensorSplit")}</span>
-            <input type="text" bind:value={adv.tensorSplit} disabled={knobOwned("tensorSplit")} class="cfg-input disabled:opacity-40" placeholder="auto" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Override tensor {@render hint("-ot. Manual tensor→buffer placement pattern, e.g. exps=CPU. Empty = omit.")}{@render knobBadge("overrideTensor")}</span>
-            <input type="text" bind:value={adv.overrideTensor} disabled={knobOwned("overrideTensor")} class="cfg-input flex-1 ml-auto font-mono disabled:opacity-40" placeholder="regex=BUFFER" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Chat template file {@render hint("--chat-template-file. Path to a .jinja chat template replacing the gguf's baked-in one - use a vendor-fixed template (e.g. Gemma, Qwen) without rebuilding the gguf. Empty = the baked-in template (or Quartermaster's built-in Qwen 3.5/3.6 fix).")}{@render knobBadge("chatTemplateFile")}</span>
-            <div class="flex items-center gap-2"><input type="text" bind:value={adv.chatTemplateFile} disabled={knobOwned("chatTemplateFile")} class="cfg-input flex-1 ml-auto font-mono disabled:opacity-40" placeholder="D:/LLM/Models/templates/gemma4.jinja" spellcheck="false" />
-            <button
-              type="button" use:tip={"Browse for a .jinja template"} aria-label="Browse for a chat template file"
-              disabled={knobOwned("chatTemplateFile")}
-              class="icon-btn shrink-0"
-              onclick={() => browseFile("template", (p) => (adv.chatTemplateFile = p), adv.chatTemplateFile)}
-            ><FolderOpen size={14} /></button></div>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("loadMode", ["-dio", "--direct-io", "dio"], ["--no-mmap", "none", "mmap", "mlock", "mmap+mlock"]) ?? adv.directIo} onchange={(on) => (adv.directIo = on)} disabled={knobOwned("loadMode")} />
-            <span class="cfg-name">Direct I/O {@render hint("-dio. DirectIO for faster cold model load where supported.")}{@render knobBadge("loadMode")}</span>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("swaFull") ?? adv.swaFull} onchange={(on) => (adv.swaFull = on)} disabled={knobOwned("swaFull")} />
-            <span class="cfg-name">Full SWA cache {@render hint("--swa-full. Keep the full sliding-window KV cache (Gemma etc.).")}{@render knobBadge("swaFull")}</span>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("noOpOffload") ?? adv.noOpOffload} onchange={(on) => (adv.noOpOffload = on)} disabled={knobOwned("noOpOffload")} />
-            <span class="cfg-name">No op-offload {@render hint("--no-op-offload. Keep host tensor ops on the CPU.")}{@render knobBadge("noOpOffload")}</span>
-          </label>
-          <label class="cfg-row">
-            <Toggle checked={lockedToggle("noRepack") ?? adv.noRepack} onchange={(on) => (adv.noRepack = on)} disabled={knobOwned("noRepack")} />
-            <span class="cfg-name">No repack {@render hint("--no-repack. Disable weight repacking at load.")}{@render knobBadge("noRepack")}</span>
-          </label>
-        </div>
-      </details>
-
-      <!-- Launch arguments: the user's text verbatim, and the composed command
-           it produces. Both collapsed; the form fields keep owning their knobs
-           and the server composes the two layers (ui-svelte/launch-args.md). -->
-      <LaunchArgsPanes bind:customArgs bind:customArgsOff layers={cmdLayers} fallback={cmdDraft} />
-      <LaunchEnvPane bind:env />
-      {:else if selectedV}
-        {@const sv = selectedV}
-        <p class="cfg-note">
-          Editing variant <span class="font-mono text-txtmain">{config.id}{config.id.endsWith(`-${sv.name}`) ? "" : `-${sv.name || "(unnamed)"}`}</span>.
-          Anything left unset inherits from <button type="button" class="underline hover:text-txtmain" onclick={() => (selectedV = null)}>Default</button>.
-        </p>
-        {#if selectedIsDefault}
-          <p class="text-xs text-warning bg-warning/10 border border-warning/30 rounded px-2 py-1.5">
-            ⚠ Fleet-wide variant - shared by <strong>every</strong> model. Saving rewrites it globally, not just for {config.id}.
-          </p>
-        {/if}
-        <div class="cfg-rows">
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Name
-              {@render hint("The variant's id suffix and listen-name. The model loads as <base-id>-<name>.")}
-              {#if sv.name === "vision"}{@render borrowedMmproj()}{/if}<span class="cfg-sub">Added to the end of the model id</span>
-            </span>
-            {#if sv.name === "vision"}
-              <input type="text" value="vision" readonly class="cfg-input opacity-70" use:tip={visionNameTip} />
-            {:else}
-              <input type="text" bind:this={nameInput} value={sv.name} oninput={renameSelectedVariant} class="cfg-input" placeholder="e.g. game, long, judge" />
-            {/if}
-          </label>
-          <div class="cfg-row">
-            <span class="cfg-name">Memory it may use {@render hint("Size this variant against this VRAM budget. Auto = inherit the global target.")}<span class="cfg-sub">Lower it to leave room for a game</span></span>
-            <KnobSlider label="Memory it may use" max={maxVram} step={0.5} value={sv.vramTargetGB || 0} auto={!sv.vramTargetGB} autoValue={vramAuto ? globalTargetGB || maxVram : Number(vramTarget)} autoLabel="Same as Default" onvalue={(v) => (sv.vramTargetGB = v)} onauto={setVVramAuto} show={gbKnob} />
-          </div>
-
-          <div class="cfg-row">
-            <span class="cfg-name">Context {@render hint("Tokens this variant can attend to. Auto = the sizer picks to fit VRAM.")}<span class="cfg-sub">How much it can keep in mind</span></span>
-            <KnobSlider
-              label="Context" min={CTX_MIN} max={maxCtx} step={4096} value={sv.ctx || CTX_MIN} auto={!sv.ctx} autoValue={estimate?.ctx || CTX_MIN}
-              onvalue={(v) => (sv.ctx = v)} onauto={setVCtxAuto} limit={ctxRoom} note={ctxNote} show={fmtCtx}
-            />
-          </div>
-
-          <div class="cfg-row">
-            <span class="cfg-name">{moe ? "Expert layers in main memory" : "Layers on the graphics card"} {@render hint("Force how many layers run on the CPU for this variant, overriding the auto sizer. Auto = inherit / let the sizer pick.")}<span class="cfg-sub">{moe ? "The rest stays on the graphics card" : "The rest runs from main memory"}</span></span>
-            <KnobSlider
-              label={moe ? "Expert layers in main memory" : "Layers on the graphics card"} max={maxOffload} value={moe ? sv.cpuOffload || 0 : maxOffload - (sv.cpuOffload || 0)}
-              auto={!sv.cpuOffload} autoValue={autoLayers} onvalue={(v) => (sv.cpuOffload = moe ? v : maxOffload - v)} onauto={setVOffloadAuto} end={`${maxOffload} layers`}
-            />
-          </div>
-
-          {#if sv.name === "vision" || mmprojResolved || sv.mmproj || sv.mmprojFile}
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Pictures
-                {#if sv.name === "vision"}
-                  {@render hint("Where THIS twin's CLIP projector lives: the Default tab pins the default id and its tiers. Blank keeps the twin on the GPU, which is what it exists for - the fastest image encode, paid for in context/offload on every request. In RAM (--no-mmproj-offload) frees that VRAM and encodes on the CPU: seconds per image, token speed untouched. None drops the twin; the other ids keep taking images.")}
-                {:else}
-                  {@render hint("Where this variant's CLIP projector lives. Blank inherits the Default tab's pick. On GPU: the fastest image encode, paid for in context/offload on every request. In RAM (--no-mmproj-offload): no VRAM, a CPU encode of seconds per image. None: this id takes no images; the others keep them.")}
-                {/if}<span class="cfg-sub">Where the part that reads pictures lives</span>
-              </span>
-              <Select bind:value={sv.mmproj} options={sv.name === "vision" ? MMPROJ_SEL_INHERIT : MMPROJ_SEL_VARIANT} ariaLabel="Image projector placement" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Picture reader file
-                {@render hint("--mmproj. The projector gguf this variant loads. Empty inherits the Default tab's path; none forces it back to discovery (the projector next to the model, or a family member's).")}
-              </span>
-              <div class="flex items-center gap-2">
-                <input type="text" value={sv.mmprojFile ?? ""} oninput={(e) => (sv.mmprojFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
-                <button
-                  type="button" use:tip={"Browse for a projector .gguf"} aria-label="Browse for a vision projector file"
-                  class="icon-btn shrink-0"
-                  onclick={() => browseFile("mmproj", (p) => (sv.mmprojFile = p), sv.mmprojFile)}
-                ><FolderOpen size={14} /></button>
-                <button
-                  type="button"
-                  use:tip={"No pinned projector: this variant goes back to discovery, ignoring the model-wide path"}
-                  aria-pressed={isNone(sv.mmprojFile)}
-                  class="shrink-0 rounded-full px-2.5 py-1 text-label transition-colors {isNone(sv.mmprojFile) ? 'bg-sel text-txtmain' : 'text-txtsecondary hover:text-txtmain'}"
-                  onclick={() => (sv.mmprojFile = isNone(sv.mmprojFile) ? "" : NONE_SENTINEL)}
-                >None</button>
-              </div>
-            </label>
-          {/if}
-          {#if config?.ngramRelevant || sv.ngramFile || sv.ngramIo}
-            <div class="cfg-row">
-              <span class="cfg-name">
-                N-gram table
-                {@render hint("--ple. Empty inherits the Default tab's table; none drops --ple on this variant. The I/O choice inherits too. VRAM is not an option: the engine keeps this table in host memory.")}
-              </span>
-              <div class="flex flex-wrap items-center justify-end gap-2">
-                <input type="text" value={sv.ngramFile ?? ""} oninput={(e) => (sv.ngramFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input min-w-44 flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
-                <button
-                  type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
-                  class="icon-btn shrink-0"
-                  onclick={() => browseFile("ngram", (p) => (sv.ngramFile = p), sv.ngramFile)}
-                ><FolderOpen size={14} /></button>
-                <button
-                  type="button"
-                  use:tip={"No external table: this variant loads without --ple"}
-                  aria-pressed={isNone(sv.ngramFile)}
-                  class="shrink-0 rounded-full px-2.5 py-1 text-label transition-colors {isNone(sv.ngramFile) ? 'bg-sel text-txtmain' : 'text-txtsecondary hover:text-txtmain'}"
-                  onclick={() => (sv.ngramFile = isNone(sv.ngramFile) ? "" : NONE_SENTINEL)}
-                >None</button>
-                <Select bind:value={sv.ngramIo} options={NGRAM_IO_OPTS_VARIANT} ariaLabel="N-gram table I/O" class="w-44 shrink-0" />
-              </div>
-            </div>
-          {/if}
-          <label class="cfg-row">
-            <span class="cfg-name">Conversation cache, keys<span class="cfg-sub">Smaller saves memory, may cost accuracy</span></span>
-            <Select bind:value={sv.kvK} options={KV_SEL_INHERIT} ariaLabel="KV cache K" />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">Conversation cache, values<span class="cfg-sub">Best kept the same as the keys</span></span>
-            <Select bind:value={sv.kvV} options={KV_SEL_INHERIT} ariaLabel="KV cache V" />
-          </label>
-
-          <div class="cfg-row">
-            <span class="cfg-name">
-              Guessing ahead
-              {@render borrowedDraft()}<span class="cfg-sub">Guesses are checked, so answers stay the same</span>
-            </span>
-            {@render specRow(sv.spec, (v) => (sv.spec = v), false, spec)}
-          </div>
-
-          {#if vEffSpecs.includes("draft-mtp") || vEffSpecs.includes("draft-dflash")}
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Guesses per step
-                {@render hint(`--spec-draft-n-max for this variant. Empty / 0 = inherit (${specDraftNMax !== "" && Number(specDraftNMax) > 0 ? specDraftNMax : vEffSpecs.includes("draft-dflash") ? "5" : "2"}).`)}
-              </span>
-              <input type="number" min="0" step="1" value={vnum(sv.specDraftNMax)} oninput={(e) => (sv.specDraftNMax = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder={`inherit (${specDraftNMax !== "" && Number(specDraftNMax) > 0 ? specDraftNMax : vEffSpecs.includes("draft-dflash") ? "5" : "2"})`} />
-            </label>
-          {/if}
-          {#if vEffSpecs.includes("ngram-map-k4v")}
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Repeat matching, lengths
-                {@render hint("--spec-ngram-map-k4v-size-n / -size-m for this variant. Empty / 0 = inherit.")}
-              </span>
-              <div class="flex items-end gap-2">
-                <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">size-n<input type="number" min="0" step="1" value={vnum(sv.specNgramSizeN)} oninput={(e) => (sv.specNgramSizeN = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder="inherit" /></span>
-                <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">size-m<input type="number" min="0" step="1" value={vnum(sv.specNgramSizeM)} oninput={(e) => (sv.specNgramSizeM = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder="inherit" /></span>
-              </div>
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Repeat matching, least hits
-                {@render hint("--spec-ngram-map-k4v-min-hits for this variant. Empty / 0 = inherit.")}
-              </span>
-              <input type="number" min="0" step="1" value={vnum(sv.specNgramMinHits)} oninput={(e) => (sv.specNgramMinHits = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <Toggle bind:checked={sv.specDefault} />
-              <span class="cfg-name">
-                Built-in guessing settings
-                {@render hint("--spec-default for this variant.")}
-              </span>
-            </label>
-          {/if}
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Prompt batch
-              {@render hint("-ub/-b physical batch for this variant. Empty / 0 = inherit.")}<span class="cfg-sub">Larger reads faster, needs more memory</span>
-            </span>
-            <input type="number" min="0" step="64" value={vnum(sv.ub)} oninput={(e) => (sv.ub = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder={ub === "" ? "inherit (auto)" : `inherit (${ub})`} />
-          </label>
-
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Processor threads
-              {@render hint("-t. CPU threads for this variant. Empty / 0 = inherit.")}<span class="cfg-sub">For what runs from main memory</span>
-            </span>
-            <input type="number" min="0" step="1" value={vnum(sv.threads)} oninput={(e) => (sv.threads = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder={threads === "" ? "inherit (global)" : `inherit (${threads})`} />
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Answers at the same time
-              {@render hint("--parallel concurrent request slots for this variant. Empty / 0 = inherit (1).")}<span class="cfg-sub">Each one keeps its own conversation</span>
-            </span>
-            <input type="number" min="0" step="1" value={vnum(sv.parallel)} oninput={(e) => (sv.parallel = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder={parallel === "" ? "inherit (1)" : `inherit (${parallel})`} />
-          </label>
-
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Restore points
-              {@render hint("--ctx-checkpoints. KV snapshots kept to restore a diverging prompt instead of reprocessing. Inherit = model-wide default (32). 0 disables and reserves no checkpoint VRAM (used by the judge variant).")}<span class="cfg-sub">For going back in a chat without reading it all again</span>
-            </span>
-            <div class="flex items-center justify-end gap-3">
-              {#if sv.ctxCheckpoints != null}
-                <input type="number" min="0" step="1" bind:value={sv.ctxCheckpoints} use:wheelAdjust class="cfg-input w-24" />
-              {/if}
-              <label class="flex items-center gap-1.5 text-label text-txtsecondary whitespace-nowrap">
-                <Toggle checked={sv.ctxCheckpoints == null} onchange={(on) => setVCheckpointsInherit(on)} /> Inherit
-              </label>
-          </div>
-          </label>
-          <label class="cfg-row">
-            <span class="cfg-name">
-              Repetition guard (DRY)
-              {@render hint("DRY repetition penalty. Inherit = model default (on). Off disables it for this variant (the judge variant turns it off).")}
-            </span>
-            <Select value={vDryValue()} onchange={setVDry} options={ONOFF_INHERIT_OFF} ariaLabel="DRY sampler" />
-            {#if vDryValue() !== "off"}
-              <div class="flex items-end gap-2">
-                <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">multiplier<input type="number" min="0" step="0.05" value={vnum(sv.dryMultiplier)} oninput={(e) => (sv.dryMultiplier = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder="0.8" /></span>
-                <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">base<input type="number" min="0" step="0.05" value={vnum(sv.dryBase)} oninput={(e) => (sv.dryBase = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder="1.75" /></span>
-                <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">allowed-len<input type="number" min="0" step="1" value={vnum(sv.dryAllowedLength)} oninput={(e) => (sv.dryAllowedLength = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder="3" /></span>
-              </div>
-            {/if}
-          </label>
-          <div class="cfg-row">
-            <span class="cfg-name">
-              Sampling
-              {@render hint("Server-side defaults for requests that omit the field. Empty = inherit the model-wide value. 0 is a real setting here (greedy temp, min-p off), so clear the box to inherit; don't type 0.")}<span class="cfg-sub">For apps that do not set their own</span>
-            </span>
-            <div class="flex items-end gap-2">
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">temp<input type="number" min="0" step="0.05" value={vsamp(sv.temp)} oninput={(e) => (sv.temp = vsampSet(e))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder={samplerPlaceholder("--temp", 0.8)} /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">top-k<input type="number" min="0" step="1" value={vsamp(sv.topK)} oninput={(e) => (sv.topK = vsampSet(e))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder={samplerPlaceholder("--top-k", 40)} /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">top-p<input type="number" min="0" max="1" step="0.01" value={vsamp(sv.topP)} oninput={(e) => (sv.topP = vsampSet(e))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder={samplerPlaceholder("--top-p", 0.95)} /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">min-p<input type="number" min="0" max="1" step="0.01" value={vsamp(sv.minP)} oninput={(e) => (sv.minP = vsampSet(e))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder={samplerPlaceholder("--min-p", 0.05)} /></span>
-              <span class="flex flex-col gap-0.5 flex-1 min-w-0 text-xs text-txtsecondary">presence<input type="number" min="-2" max="2" step="0.1" value={vsamp(sv.presencePenalty)} oninput={(e) => (sv.presencePenalty = vsampSet(e))} use:wheelAdjust class="cfg-input w-full min-w-0" placeholder={samplerPlaceholder("--presence-penalty", 0)} /></span>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- Toggles: same knobs as Default, scoped to this variant. -->
-        <div>
-          <h2 class="cfg-head">Behaviour and files</h2>
-          <div class="cfg-rows">
-            <label class="cfg-row">
-              <Toggle checked={sv.reasoningFmt !== "off"} onchange={(on) => (sv.reasoningFmt = on ? "" : "off")} />
-              <span class="cfg-name">
-                Thinking
-                {@render hint("Chain-of-thought reasoning. Off disables it (--reasoning-format none) for this variant.")}<span class="cfg-sub">Let it reason before it answers</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={sv.preserveThinking !== false} disabled={sv.reasoningFmt === "off"} onchange={(on) => (sv.preserveThinking = on ? null : false)} />
-              <span class="cfg-name">
-                Keep earlier thinking
-                {@render hint("Keep prior-turn <think> blocks in chat history (Qwen3.6+). On by default for this variant; needs reasoning on.")}<span class="cfg-sub">It sees its own reasoning from past turns</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle bind:checked={sv.kvInRam} />
-              <span class="cfg-name">
-                Conversation in main memory
-                {@render hint("Keep this variant's KV cache in system RAM (--no-kv-offload). Frees VRAM at the cost of speed.")}<span class="cfg-sub">Frees the card, answers slower</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={sv.flashAttn !== "off"} onchange={(on) => (sv.flashAttn = on ? "" : "off")} />
-              <span class="cfg-name">
-                Flash attention
-                {@render hint("-fa. On by default and required for a quantized KV cache. Turn off only with an f16 KV cache.")}<span class="cfg-sub">Needed for a smaller conversation cache</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={variantMmapOn(sv)} onchange={(on) => (sv.mmap = on === variantMmapInherit(sv) ? "" : on ? "on" : "off")} />
-              <span class="cfg-name">
-                Read from disk as needed
-                {@render hint("Memory-map weights from disk. Follows this variant's placement default (off when GPU-resident). Off forces --load-mode none, reading weights into RAM up front.")}<span class="cfg-sub">Memory-mapping (mmap)</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle bind:checked={sv.mlock} />
-              <span class="cfg-name">
-                Never page out
-                {@render hint("--mlock. Lock the model in RAM so the OS never swaps it out.")}<span class="cfg-sub">Keeps it locked in main memory (mlock)</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <Toggle bind:checked={sv.unlisted} />
-              <span class="cfg-name">
-                Hide from apps
-                {@render hint("Hide this variant from /v1/models, but keep it loadable by exact id.")}<span class="cfg-sub">Still loads when asked for by its exact id</span>
-              </span>
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">
-                Keep conversations on disk
-                {@render hint("Persist this variant's KV cache to disk so a long chat survives slot eviction and is restored instead of reprocessed. inherit = use the Default tab's setting. Needs the global slot-cache toggle on (Dashboard).")}<span class="cfg-sub">A long chat comes back without being read again</span>
-              </span>
-              <Select value={vSlotCacheValue()} onchange={setVSlotCache} options={ONOFF_INHERIT_PLAIN} ariaLabel="Slot cache" />
-            </label>
-          </div>
-        </div>
-
-        <!-- Advanced knobs for this variant; empty/unset inherits Default. -->
-        <details class="group">
-          <summary class="cfg-fold">
-            Advanced
-          </summary>
-          <div class="cfg-rows">
-            <label class="cfg-row">
-              <span class="cfg-name">Batch threads {@render hint("-tb. CPU threads for prompt/batch processing.")}</span>
-              <input type="number" min="0" step="1" value={vnum(sv.threadsBatch)} oninput={(e) => (sv.threadsBatch = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Priority {@render hint("--prio. 0 normal, 1 medium, 2 high, 3 realtime.")}</span>
-              <input type="number" min="0" max="3" step="1" value={vnum(sv.prio)} oninput={(e) => (sv.prio = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Cache reuse {@render hint("--cache-reuse N. Prefix KV-shift reuse. 0 = off.")}</span>
-              <input type="number" min="0" step="64" value={vnum(sv.cacheReuse)} oninput={(e) => (sv.cacheReuse = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Cache RAM (MiB) {@render hint("-cram. Prompt-cache size MiB.")}</span>
-              <input type="number" min="0" step="512" value={vnum(sv.cacheRamMB)} oninput={(e) => (sv.cacheRamMB = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Checkpoint spacing {@render hint("-cms. Min tokens between context checkpoints.")}</span>
-              <input type="number" min="0" step="512" value={vnum(sv.checkpointMinStep)} oninput={(e) => (sv.checkpointMinStep = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Spec draft n-min {@render hint("--spec-draft-n-min. Min draft tokens per step.")}</span>
-              <input type="number" min="0" step="1" value={vnum(sv.specDraftNMin)} oninput={(e) => (sv.specDraftNMin = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Slot match {@render hint("-sps. Slot prompt-similarity threshold (0..1).")}</span>
-              <input type="number" min="0" max="1" step="0.05" value={vnum(sv.slotPromptSimilarity)} oninput={(e) => (sv.slotPromptSimilarity = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Main GPU {@render hint("-mg. Primary GPU index.")}</span>
-              <input type="number" min="0" step="1" value={vnum(sv.mainGpu)} oninput={(e) => (sv.mainGpu = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Draft KV-K {@render hint("-ctkd. Draft/spec K cache type.")}</span>
-              <input type="text" value={sv.kvKDraft ?? ""} oninput={(e) => (sv.kvKDraft = (e.currentTarget as HTMLInputElement).value)} class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Draft KV-V {@render hint("-ctvd. Draft/spec V cache type.")}</span>
-              <input type="text" value={sv.kvVDraft ?? ""} oninput={(e) => (sv.kvVDraft = (e.currentTarget as HTMLInputElement).value)} class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">SWA KV {@render hint("--cache-type-k-swa / -v-swa. Cache type for the sliding-window layers (K and V).")}</span>
-              <input type="text" value={sv.kvSwa ?? ""} oninput={(e) => (sv.kvSwa = (e.currentTarget as HTMLInputElement).value)} class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Idle-slot cache {@render hint("--cache-idle-slots. inherit = Default's value.")}</span>
-              <Select value={sv.cacheIdleSlots ?? ""} onchange={(v) => (sv.cacheIdleSlots = v)} options={ONOFF_INHERIT} ariaLabel="Cache idle slots" class="ml-auto w-32" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Context shift {@render hint("--context-shift. inherit = Default's value.")}</span>
-              <Select value={sv.contextShift ?? ""} onchange={(v) => (sv.contextShift = v)} options={ONOFF_INHERIT} ariaLabel="Context shift" class="ml-auto w-32" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">RoPE scaling {@render hint("--rope-scaling. Context-extension method.")}</span>
-              <Select value={sv.ropeScaling ?? ""} onchange={(v) => (sv.ropeScaling = v)} options={ROPE_SEL_INHERIT} ariaLabel="RoPE scaling" class="ml-auto w-32" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Split mode {@render hint("-sm. Multi-GPU split strategy.")}</span>
-              <Select value={sv.splitMode ?? ""} onchange={(v) => (sv.splitMode = v)} options={SPLIT_SEL_INHERIT} ariaLabel="Split mode" class="ml-auto w-32" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">RoPE scale {@render hint("--rope-scale. Ctx scaling factor. 0 = inherit.")}</span>
-              <input type="number" min="0" step="0.5" value={vnum(sv.ropeScale)} oninput={(e) => (sv.ropeScale = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">RoPE freq base {@render hint("--rope-freq-base. NTK base frequency.")}</span>
-              <input type="number" min="0" step="10000" value={vnum(sv.ropeFreqBase)} oninput={(e) => (sv.ropeFreqBase = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">YaRN orig ctx {@render hint("--yarn-orig-ctx. Model's original training context.")}</span>
-              <input type="number" min="0" step="1024" value={vnum(sv.yarnOrigCtx)} oninput={(e) => (sv.yarnOrigCtx = Number((e.currentTarget as HTMLInputElement).value))} use:wheelAdjust class="cfg-input" placeholder="inherit" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Tensor split {@render hint("-ts. Per-GPU proportion, e.g. 3,1. Empty inherits the model-wide value; none forces it off.")}</span>
-              <input type="text" value={sv.tensorSplit ?? ""} oninput={(e) => (sv.tensorSplit = (e.currentTarget as HTMLInputElement).value)} class="cfg-input" placeholder="inherit / none" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Override tensor {@render hint("-ot. Manual tensor→buffer placement, e.g. exps=CPU. Empty inherits the model-wide value; none forces it off.")}</span>
-              <input type="text" value={sv.overrideTensor ?? ""} oninput={(e) => (sv.overrideTensor = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 ml-auto font-mono" placeholder="inherit / none" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-name">Chat template file {@render hint("--chat-template-file. Path to a .jinja chat template replacing the gguf's baked-in one. Empty inherits the model-wide value; none forces it off (the gguf's baked-in template).")}</span>
-              <div class="flex items-center gap-2"><input type="text" value={sv.chatTemplateFile ?? ""} oninput={(e) => (sv.chatTemplateFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 ml-auto font-mono" placeholder="inherit / none" spellcheck="false" />
-              <button
-                type="button" use:tip={"Browse for a .jinja template"} aria-label="Browse for a chat template file"
-                class="icon-btn shrink-0"
-                onclick={() => browseFile("template", (p) => (sv.chatTemplateFile = p), sv.chatTemplateFile)}
-              ><FolderOpen size={14} /></button></div>
-              <button
-                type="button"
-                use:tip={"No template: run this variant on the gguf's baked-in one, ignoring the model-wide pin"}
-                aria-pressed={isNone(sv.chatTemplateFile)}
-                class="shrink-0 rounded-full px-2.5 py-1 text-label transition-colors {isNone(sv.chatTemplateFile) ? 'bg-sel text-txtmain' : 'text-txtsecondary hover:text-txtmain'}"
-                onclick={() => (sv.chatTemplateFile = isNone(sv.chatTemplateFile) ? "" : NONE_SENTINEL)}
-              >None</button>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={!!sv.directIo} onchange={(on) => (sv.directIo = on)} />
-              <span class="cfg-name">Direct I/O {@render hint("-dio. Faster cold model load where supported.")}</span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={!!sv.swaFull} onchange={(on) => (sv.swaFull = on)} />
-              <span class="cfg-name">Full SWA cache {@render hint("--swa-full. Full sliding-window KV cache.")}</span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={!!sv.noOpOffload} onchange={(on) => (sv.noOpOffload = on)} />
-              <span class="cfg-name">No op-offload {@render hint("--no-op-offload. Keep host tensor ops on CPU.")}</span>
-            </label>
-            <label class="cfg-row">
-              <Toggle checked={!!sv.noRepack} onchange={(on) => (sv.noRepack = on)} />
-              <span class="cfg-name">No repack {@render hint("--no-repack. Disable weight repacking at load.")}</span>
-            </label>
-          </div>
-        </details>
-
-        <!-- Launch arguments for this variant: the text overrides the model's,
-             the composed command is read-only. -->
-        <LaunchArgsPanes
-          bind:customArgs={() => sv.customArgs ?? "", (v) => (sv.customArgs = v)}
-          customArgsOff={false}
-          layers={cmdLayers}
-          inherited={customArgs}
-          variant
-        />
-        <LaunchEnvPane bind:env={() => sv.env ?? "", (v) => (sv.env = v)} inherited={env} variant />
-      {/if}
-      {/if}
+      </section>
     {/if}
+    <section>
+      <h2 class="cfg-head">{v ? "Id" : "Name"}</h2>
+      {#if v}{@render suffixRow("fast, quality, hd")}{@render vUnlisted()}{:else}{@render nameRow()}{@render listRows()}{/if}
+    </section>
   </div>
-</Split>
+  <div class="cfg-folds">{@render launchPanes()}</div>
+{/snippet}
+
+<!-- ---- Voice, segmentation, 3D: one small server each, a handful of settings ---- -->
+{#snippet smallForm()}
+  <p class="cfg-note mb-2 max-w-[46rem]">
+    {#if threeDMode}
+      Served by <code>trellis2-server</code> (<code>POST /v1/3d/generations?model=&lt;id&gt;</code>, the source image as the body). It writes a textured GLB, sent back as the answer, or kept under <code>/upstream/&lt;id&gt;/output/&lt;name&gt;</code> with <code>?keep=1</code>. The 512 profile is the tested one: <code>--pipeline 1024</code> resets RDNA3 drivers, so leave it alone on AMD.
+    {:else if samMode}
+      Served by <code>sam3_server</code> (<code>POST /v1/segment</code>) with box and point prompts. Runs beside the loaded model, on the CPU when VRAM is tight.
+    {:else if audioCppMode}
+      Served by audio.cpp <code>audiocpp_server</code> (<code>/v1/audio/speech</code>, <code>/v1/audio/transcriptions</code>). The model is named in a JSON config written when it starts, so the command has no <code>--model</code>. Voice and sampling are chosen per request.
+    {:else if ttscppMode}
+      Served by TTS.cpp <code>tts-server</code> (<code>/v1/audio/speech</code>). One gguf, CPU only. The voice is chosen per request.
+    {:else}
+      Served by qwentts.cpp <code>tts-server</code> (<code>/v1/audio/speech</code>). The talker loads with its paired codec gguf. The voice is chosen per request.
+    {/if}
+  </p>
+  <div class="cfg-cols">
+    <section>
+      <h2 class="cfg-head">Launch</h2>
+      {@render backendRows()}
+      {#if audioCppMode}
+        {@render numRow(OTHER.device, plainField(() => audioDevice ?? "", (x) => (audioDevice = x === "" ? null : x)), { min: -1, ph: "auto" })}
+        {#if config?.audioWeightTypeAuto}
+          {@render selRow(OTHER.weight, plainField(() => audioWeightType, (x) => (audioWeightType = x)), audioWeightSel)}
+        {/if}
+      {/if}
+      {@render textRow(OTHER.extra, plainField(() => extraArgs, (x) => (extraArgs = x)), { ph: threeDMode ? "--texture-size 2048" : samMode ? "--no-gpu" : "--temperature 0.7" })}
+    </section>
+    <section>
+      <h2 class="cfg-head">Name</h2>
+      {@render nameRow()}
+      {@render listRows()}
+    </section>
+  </div>
+  <div class="cfg-folds">
+    <LaunchEnvPane bind:env />
+    <details class="group">
+      <summary class="cfg-fold">Final launch arguments</summary>
+      <textarea value={cmdDraft} readonly spellcheck="false" rows="4" class="mt-2 w-full resize-y whitespace-pre-wrap break-all rounded-xl bg-field p-3 font-mono text-xs"></textarea>
+    </details>
+  </div>
+{/snippet}
+
+<!-- The per-model system prompt lives behind a button: it is a multi-KB document
+     written once and then hardly looked at. -->
+{#snippet enhancerPromptBtn(dir: "t2i" | "i2i", value: string, disabled: boolean)}
+  <button
+    type="button" class="btn btn--sm shrink-0" {disabled} onclick={() => openPromptDialog(dir)}
+    use:tip={"The system prompt this model runs its enhancer under, in place of the one in Settings. Qwen ships the exact text as system_prompt.txt in each PE repo; paste it here."}
+  >
+    {value.trim() ? "Edit prompt" : "Prompt"}
+  </button>
+{/snippet}
 
 {#if promptDialogDir}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
@@ -4183,82 +3113,271 @@
 {/if}
 
 <style>
-  /* A setting is a row: its name and a few words about it on the left, the control
-     on the right. The markup order inside a row does not matter, so a switch may
-     come before its name (which keeps the label's reading order). */
-  .cfg :global(.cfg-row) {
+  /* ---- The variants: a list beside the settings, a strip above them when narrow ---- */
+  .variants {
+    width: 14.75rem;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 0.75rem 0.75rem 1.5rem;
+    border-right: 1px solid var(--color-border);
+  }
+  .variant {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.125rem;
+    padding: 0.5rem 0.75rem 0.625rem;
+    border-radius: 0.75rem;
+    text-align: left;
+    font-size: 0.875rem;
+    transition: background-color 150ms;
+  }
+  .variant:hover {
+    background: var(--color-surface);
+  }
+  .variant[aria-pressed="true"] {
+    background: var(--color-sel);
+  }
+  :global([data-room~="narrow"]) .variants {
+    display: flex;
+    gap: 0.375rem;
+    width: auto;
+    overflow: auto hidden;
+    padding: 0.625rem 1.25rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  :global([data-room~="narrow"]) .variant {
+    flex: none;
+    width: 9.5rem;
+    margin: 0;
+    padding: 0.375rem 0.75rem 0.4375rem;
+  }
+
+  .cfg-take {
+    display: flex;
+    flex: 1 1 34rem;
+    align-items: flex-start;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  :global([data-room~="snug"]) .cfg-take {
+    display: block;
+  }
+  .cfg-say {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.1875rem;
+  }
+
+  /* ---- The sliders ---- */
+  .cfg-slides {
     display: grid;
-    grid-template-columns: minmax(0, min(18rem, 42%)) minmax(0, 1fr);
-    column-gap: 1.5rem;
-    align-items: center;
-    min-height: 3.625rem;
-    padding: 0.5rem 0;
-    font-size: 0.90625rem;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    gap: 0.5rem 2.75rem;
+    margin-bottom: 1rem;
   }
-  .cfg :global(.cfg-row > *) {
-    grid-column: 2;
+  .cfg-ctx {
+    grid-column: 1 / -1;
   }
-  .cfg :global(.cfg-row > .cfg-name) {
+  .cfg-slides.one {
+    max-width: 40rem;
+  }
+  .cfg-slide {
+    position: relative;
+  }
+
+  /* ---- Rows ---- */
+  /* As many columns as fit; a group stays in one piece. */
+  .cfg-cols {
+    columns: 19rem;
+    column-gap: 2.75rem;
+  }
+  .cfg-cols > :global(section) {
+    break-inside: avoid;
+    padding-bottom: 1rem;
+  }
+  .cfg-head {
+    margin-bottom: 0.1875rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .cfg :global(.cfg-row) {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    align-self: start;
-    gap: 0 0.375rem;
-    grid-column: 1;
-    grid-row: 1 / span 6;
-    padding-top: 0.375rem;
-    font-weight: 500;
-    line-height: 1.25rem;
+    gap: 0 0.5rem;
+    min-height: 2.25rem;
+    break-inside: avoid;
+    font-size: 0.875rem;
   }
-  /* One control: both halves sit on the row's middle. */
-  .cfg :global(.cfg-row:not(:has(> :nth-child(3))) > .cfg-name) {
-    grid-row: 1;
-    align-self: center;
-    padding-top: 0;
-  }
-  .cfg-sub {
-    flex-basis: 100%;
-    font-size: 0.84375rem;
-    font-weight: 400;
+  .cfg-name {
+    display: flex;
+    flex: 1 1 6rem;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
     line-height: 1.125rem;
+  }
+  .cfg-label {
+    min-width: 0;
+    cursor: help;
+    text-decoration: underline dotted transparent;
+    text-underline-offset: 0.25rem;
+    transition: text-decoration-color 150ms;
+  }
+  .cfg-row:hover .cfg-label,
+  .cfg-label:hover {
+    text-decoration-color: var(--color-txtsecondary);
+  }
+  .cfg-row > :global(.qm-select) {
+    flex: 0 1 9.5rem;
+    min-width: 0;
+  }
+  /* As tall as the number boxes, so stacked ones do not touch. */
+  .cfg-row :global(.qm-select-trigger) {
+    min-height: 1.875rem;
+    padding-inline: 0.625rem 0.5rem;
+    border-radius: 0.625rem;
+    font-size: 0.8125rem;
+  }
+  .cfg-spec,
+  .cfg-stack {
+    padding-top: 0.5rem;
+  }
+  .cfg-stack > .cfg-under,
+  .cfg-spec > .cfg-under {
+    padding-top: 0.25rem;
+  }
+  .cfg-half {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
     color: var(--color-txtsecondary);
   }
-  .cfg-row > :global(.qm-select),
-  .cfg-row > .cfg-input {
-    justify-self: end;
-    width: 14rem;
-    max-width: 100%;
+  .cfg-half + .cfg-half {
+    margin-left: 0.125rem;
   }
-  .cfg-row > .cfg-input.wide,
-  .cfg-row > input[type="text"]:not([placeholder="Automatic"]) {
-    width: 100%;
+  .cfg-text > .cfg-name {
+    flex: 0 1 auto;
+    max-width: 50%;
   }
-  .cfg :global(.cfg-row > span:has(> .switch-input)) {
-    justify-self: end;
+  .cfg-ctl {
+    display: flex;
+    flex: 1 1 9rem;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
   }
-  .cfg-head,
-  .cfg :global(.cfg-rows > .cfg-head:first-child) {
-    margin: 1.75rem 0 0.25rem;
-    font-size: 1rem;
+  .cfg-under {
+    flex: 1 0 100%;
+    min-width: 0;
+    padding-bottom: 0.5rem;
   }
-  .cfg > .cfg-head:first-child {
-    margin-top: 0;
+  .cfg-auto {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--color-txtsecondary);
   }
   .cfg-note {
-    padding: 0.375rem 0;
-    font-size: 0.84375rem;
-    line-height: 1.25rem;
+    padding: 0.25rem 0 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.1875rem;
     color: var(--color-txtsecondary);
   }
-  .cfg-note.text-warning {
-    color: var(--color-warning);
+  .cfg-input {
+    min-height: 1.875rem;
+    padding: 0.125rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    background: var(--color-field);
+    color: var(--color-txtmain);
+    font-size: 0.8125rem;
+  }
+  .cfg-num {
+    flex: none;
+    width: 5.25rem;
+  }
+  .cfg-input:focus-visible {
+    border-color: var(--color-primary);
+    outline: none;
+  }
+  .cfg-input:disabled {
+    opacity: 0.4;
+  }
+
+  /* ---- On a variant: its own settings stand out, the rest is Default's ---- */
+  .own .cfg-label {
+    font-weight: 600;
+  }
+  .own::before {
+    content: "";
+    position: absolute;
+    left: -0.8125rem;
+    top: 0.9375rem;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: var(--color-primary);
+  }
+  .cfg-slide.own::before {
+    top: 0.4375rem;
+  }
+  .follows .cfg-label {
+    color: var(--color-txtsecondary);
+  }
+  .cfg-row.follows > :global(:not(.cfg-name)),
+  .cfg-slide.follows :global(.knob) {
+    opacity: 0.6;
+    transition: opacity 150ms;
+  }
+  .cfg-row.follows:hover > :global(:not(.cfg-name)),
+  .cfg-row.follows:focus-within > :global(:not(.cfg-name)),
+  .cfg-slide.follows:hover :global(.knob),
+  .cfg-slide.follows:focus-within :global(.knob) {
+    opacity: 1;
+  }
+  .cfg-back {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 50%;
+    color: var(--color-txtsecondary);
+  }
+  .cfg-back:hover {
+    background: var(--color-surface);
+    color: var(--color-txtmain);
+  }
+  .only .cfg-row:not(.own),
+  .only .cfg-slide:not(.own),
+  .only .cfg-note,
+  .only section:not(:has(:global(.own))),
+  .only .cfg-slides:not(:has(:global(.own))) {
+    display: none;
+  }
+
+  /* ---- Folds: side by side, the open one takes the width ---- */
+  .cfg-folds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.5rem;
+  }
+  .cfg-folds > :global(details[open]) {
+    flex: 1 0 100%;
+    min-width: 0;
+    padding-bottom: 0.75rem;
   }
   .cfg :global(.cfg-fold) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.625rem 0;
-    font-size: 0.90625rem;
+    padding: 0.375rem 0;
+    font-size: 0.875rem;
     color: var(--color-txtsecondary);
     cursor: pointer;
     list-style: none;
@@ -4278,48 +3397,5 @@
   }
   .cfg :global(.cfg-fold:hover) {
     color: var(--color-txtmain);
-  }
-  .pill {
-    height: 2rem;
-    padding: 0 0.75rem;
-    border-radius: 999px;
-    font-size: 0.875rem;
-    color: var(--color-txtsecondary);
-    transition: color 150ms, background-color 150ms;
-  }
-  .pill:hover {
-    color: var(--color-txtmain);
-  }
-  .pill[aria-pressed="true"] {
-    background: var(--color-sel);
-    font-weight: 500;
-    color: var(--color-txtmain);
-  }
-  .cfg-input {
-    min-height: 2.25rem;
-    padding: 0.25rem 0.75rem;
-    border: 1px solid transparent;
-    border-radius: 0.75rem;
-    background: var(--color-field);
-    color: var(--color-txtmain);
-    font-size: 0.875rem;
-  }
-  .cfg-input:focus-visible {
-    border-color: var(--color-primary);
-    outline: none;
-  }
-  /* Too little room for two halves (lib/room.ts): the control goes under its name. */
-  :global([data-room~="snug"]) .cfg :global(.cfg-row) {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 0.375rem;
-  }
-  :global([data-room~="snug"]) .cfg :global(.cfg-row > *),
-  :global([data-room~="snug"]) .cfg :global(.cfg-row > .cfg-name) {
-    grid-column: 1;
-    grid-row: auto;
-  }
-  :global([data-room~="snug"]) .cfg-row > :global(.qm-select),
-  :global([data-room~="snug"]) .cfg-row > .cfg-input {
-    justify-self: start;
   }
 </style>

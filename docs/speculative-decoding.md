@@ -6,7 +6,7 @@ Speculative decoding makes a model generate faster without changing what it says
 
 ## What Quartermaster picks for you
 
-With **Auto** on (the default), Quartermaster decides per model:
+With **Automatic** on (the default), Quartermaster decides per model:
 
 - A model that ships a built-in **MTP head** (multi-token prediction), or has an MTP file beside it, gets **draft-mtp + ngram-mod**.
 - Every other model gets **ngram-mod**.
@@ -25,11 +25,11 @@ draft-mtp and draft-dflash cannot be combined, because they share the single dra
 
 ## Changing it
 
-On a model's **Parameters** tab find **Guessing ahead** under **Speed** (for the default and per variant). **Automatic** hands the choice to Quartermaster. Turn it off to pick yourself: **draft-mtp**, **draft-dflash**, **ngram-mod**, **ngram-map-k4v**. With none picked it is off. When Automatic is on and a DFlash drafter was found, a button to use the drafter lets you opt in.
+On a model's **Parameters** tab find **Speculative decoding** under **Speed** (for the default and per variant). **Automatic** hands the choice to Quartermaster. Turn it off to pick yourself: **draft-mtp**, **draft-dflash**, **ngram-mod**, **ngram-map-k4v**. With none picked it is off. When Automatic is on and a DFlash drafter was found, a button to use the drafter lets you opt in.
 
-- **Guesses per step** (`--spec-draft-n-max`) is how many tokens the drafter guesses per step. Defaults are 2 for MTP, 5 for DFlash and 2 for DSpark.
-- Under **Advanced**: **Draft KV-K** and **Draft KV-V** (cache types for the draft context; empty matches the main model) and **Spec draft n-min**.
-- The VRAM estimate bar has a **Draft** segment, so you can see what the drafter costs before loading.
+- **Draft n-max** (`--spec-draft-n-max`) is how many tokens the drafter proposes per step. Defaults are 2 for MTP, 5 for DFlash and 2 for DSpark.
+- Under **Advanced**: **Draft KV cache** (its K and V types; unset matches the main model) and **Draft n-min**.
+- The drafter's cost is in the **Other** part of the VRAM bar, so you can see it before loading.
 
 ## When it hurts
 

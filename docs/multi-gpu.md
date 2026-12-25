@@ -36,15 +36,15 @@ These live in the `settings` section of the generate file (`multiGpu`, `minGpuVr
 
 ## Per model (the Parameters tab)
 
-On a llama.cpp model's **Parameters** tab, **Graphics cards** takes your own per-card ratio, and **Advanced** has:
+On a llama.cpp model's **Parameters** tab, **Tensor split** takes your own per-card ratio, and **Advanced** has:
 
 - **Split mode** (`-sm`): auto, none, layer, row or tensor.
-- **Graphics cards** / **Tensor split** (`-ts`): the ratio, such as `3,1`. Empty means the ratio Quartermaster worked out.
+- **Tensor split** (`-ts`): the ratio, such as `3,1`. Empty means the ratio Quartermaster worked out.
 - **Main GPU** (`-mg`): the primary card. Only used with split mode none or row; the default layer split ignores it.
 
 Setting your own **Tensor split** means you own the numbers: Quartermaster then stops naming the devices, because your ratio is positional against the list the backend would enumerate itself.
 
-**Runs on** on the same tab is not a GPU picker. It only chooses **GPU** or **CPU only**, which launches with no GPU at all (the model and its cache sit in RAM, and it is admitted against the RAM budget instead of VRAM). For audio.cpp models there is a separate **GPU device** field, the adapter number within the backend it was built for; auto picks the first discrete GPU.
+**Device** on the same tab is not a GPU picker. It only chooses **GPU** or **CPU only**, which launches with no GPU at all (the model and its cache sit in RAM, and it is admitted against the RAM budget instead of VRAM). For audio.cpp models there is a separate **GPU device** field, the adapter number within the backend it was built for; auto picks the first discrete GPU.
 
 ## Device names
 

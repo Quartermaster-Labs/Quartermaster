@@ -62,7 +62,7 @@
     if (live.busy) {
       const n = live.lanes.filter((l) => l.mode !== "idle").length;
       const reading = n > 0 && live.lanes.every((l) => l.mode === "idle" || l.mode === "prefill");
-      const word = !isText ? "Working" : reading ? "Reading" : "Answering";
+      const word = !isText ? "Working" : reading ? "Processing prompt" : "Generating";
       return `${word}${n > 1 ? ` ${n} at once` : ""}${live.queued ? `, ${live.queued} waiting` : ""}`;
     }
     const used = lastAt ? `, last used ${ago(lastAt, $clock)}` : "";
@@ -160,7 +160,7 @@
         {#if model.demotedMB}
           <div class="mb-5 flex items-center gap-4 rounded-lg bg-warning/12 px-4 py-3 text-sm" role="status">
             <p class="min-w-0 flex-1">
-              Windows moved {gbText(model.demotedMB / 1024)} of this model to main memory, so it is slower than it could be.
+              Windows moved {gbText(model.demotedMB / 1024)} of this model to RAM, so it is slower than it could be.
               {model.demotedFixed ? "Its context and placement are set by hand and do not fit. A smaller context helps." : "Loading it again puts it back."}
             </p>
             {#if model.demotedFixed}
@@ -173,13 +173,13 @@
         {#if local}<CardStage {model} tps={live.tps} />{/if}
 
         {#if live.lanes.length > 1 && up && !live.loading}
-          <h2 class="mb-2 mt-7 text-base">Answers at the same time</h2>
+          <h2 class="mb-2 mt-7 text-base">Parallel slots</h2>
           <div class="grid gap-x-6 gap-y-4" style="grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr))">
             {#each live.lanes as l, i (i)}
               <div class="min-w-0">
                 <FireField mode={l.mode} progress={l.progress} tps={l.tps} tokens={l.tokens} pitch={5} history={FLAT} class="h-[42px]" />
                 <div class="mt-1.5 flex gap-2 text-label text-txtsecondary">
-                  <span>{l.mode === "idle" ? "Free" : l.mode === "prefill" ? "Reading" : "Answering"}</span>
+                  <span>{l.mode === "idle" ? "Idle" : l.mode === "prefill" ? "Processing prompt" : "Generating"}</span>
                   <span class="ml-auto">{l.mode === "generating" && l.tps > 0 ? `${l.tps.toFixed(0)} tokens/s` : l.mode === "prefill" && l.progress >= 0 ? `${Math.round(l.progress * 100)}%` : ""}</span>
                 </div>
               </div>
@@ -189,11 +189,11 @@
 
         {#if up && !live.loading && isText}
           <div class="mt-6 grid grid-cols-[8.5rem_11rem_minmax(0,1fr)] gap-y-4 snug:grid-cols-2">
-            {@render fact(live.ttftMs > 0 ? `${(live.ttftMs / 1000).toFixed(2)} s` : "-", "to the first word")}
-            {@render fact(live.promptTps > 0 ? `${Math.round(live.promptTps).toLocaleString()} tokens/s` : "-", "reading speed")}
+            {@render fact(live.ttftMs > 0 ? `${(live.ttftMs / 1000).toFixed(2)} s` : "-", "time to first token")}
+            {@render fact(live.promptTps > 0 ? `${Math.round(live.promptTps).toLocaleString()} tokens/s` : "-", "prompt processing")}
             {#if live.ctxMax > 0}
               <div class="snug:col-span-2">
-                <div class="flex gap-2 text-sm leading-[1.5625rem]"><span class="text-txtsecondary">Conversation</span><span class="ml-auto">{tokensK(live.ctxUsed)} of {tokensK(live.ctxMax)}</span></div>
+                <div class="flex gap-2 text-sm leading-[1.5625rem]"><span class="text-txtsecondary">Context</span><span class="ml-auto">{tokensK(live.ctxUsed)} of {tokensK(live.ctxMax)}</span></div>
                 <div class="mt-2 h-2 overflow-hidden rounded-full bg-sel" role="img" aria-label="How full the context is">
                   <div class="h-full rounded-full bg-primary transition-[width] duration-300" style="width: {Math.min(100, (live.ctxUsed / live.ctxMax) * 100)}%"></div>
                 </div>

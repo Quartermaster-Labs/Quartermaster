@@ -859,7 +859,7 @@
     if (t.seed !== undefined) rows.push(["Seed", String(t.seed)]);
     if (t.duration !== undefined) rows.push(["Length", `${t.duration} s`]);
     if (t.steps !== undefined) rows.push(["Steps", String(t.steps)]);
-    if (t.guidance !== undefined) rows.push(["Guidance", String(t.guidance)]);
+    if (t.guidance !== undefined) rows.push(["Guidance scale", String(t.guidance)]);
     if (t.task === "repaint" && t.start !== undefined) rows.push(["Window", `${t.start} to ${t.end === -1 ? "end" : t.end} s`]);
     if (t.repaintMode && t.task === "repaint") rows.push(["Blend", t.repaintMode]);
     if (t.strength !== undefined && (t.task === "repaint" || t.task === "cover")) rows.push(["Strength", String(t.strength)]);
@@ -1123,7 +1123,7 @@
                     <input type="number" min="1" step="1" bind:value={$stepsStore} placeholder="model" class={inputCls} />
                   </label>
                   <label class="flex flex-col gap-0.5 text-micro text-txtsecondary">
-                    Guidance
+                    Guidance scale
                     <input type="number" min="0" step="0.1" bind:value={$guidanceStore} placeholder="model" class={inputCls} />
                   </label>
                   <label class="flex flex-col gap-0.5 text-micro text-txtsecondary">

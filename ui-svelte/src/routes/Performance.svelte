@@ -73,11 +73,11 @@
       const mine = gpu.filter((g) => g.id === c.id);
       const of = (f: (g: GpuStat) => number): Point[] => mine.map((g) => ({ t: Date.parse(g.timestamp), v: f(g) }));
       const total = c.totalGB;
-      add($cards.length > 1 ? c.name : "Graphics card", [
-        row("Busy", of((g) => g.gpu_util_pct), pct, 100),
-        row("Memory", of((g) => g.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${total.toFixed(1)} GB`, total),
-        row("Heat", of((g) => g.temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
-        row("Memory heat", of((g) => g.vram_temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.vram_temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
+      add($cards.length > 1 ? c.name : "GPU", [
+        row("Load", of((g) => g.gpu_util_pct), pct, 100),
+        row("VRAM", of((g) => g.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${total.toFixed(1)} GB`, total),
+        row("Temperature", of((g) => g.temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
+        row("VRAM temperature", of((g) => g.vram_temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.vram_temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
         row("Power", of((g) => g.power_draw_w), (v) => `${Math.round(v)} W`, 0, "var(--color-seg-work)"),
       ]);
     }
@@ -85,10 +85,10 @@
     const ram = (sys.at(-1)?.mem_total_mb ?? 0) / 1024;
     const swap = (sys.at(-1)?.swap_total_mb ?? 0) / 1024;
     add("Computer", [
-      row("Processor", all((s) => mean(s.cpu_util_per_core ?? [])), pct, 100, "var(--color-seg-talk)"),
+      row("CPU", all((s) => mean(s.cpu_util_per_core ?? [])), pct, 100, "var(--color-seg-talk)"),
       row("Busiest core", all((s) => Math.max(0, ...(s.cpu_util_per_core ?? []))), pct, 100, "var(--color-seg-talk)"),
-      ram ? row("Main memory", all((s) => s.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${ram.toFixed(1)} GB`, ram, "var(--color-seg-talk)") : null,
-      row("Swapped to disk", all((s) => s.swap_used_mb / 1024), (v) => `${v.toFixed(1)} GB`, sys.some((s) => s.swap_used_mb > 0) ? swap : 0, "var(--color-seg-work)"),
+      ram ? row("RAM", all((s) => s.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${ram.toFixed(1)} GB`, ram, "var(--color-seg-talk)") : null,
+      row("Swap", all((s) => s.swap_used_mb / 1024), (v) => `${v.toFixed(1)} GB`, sys.some((s) => s.swap_used_mb > 0) ? swap : 0, "var(--color-seg-work)"),
       row("Network in", rate((s) => s.bytes_recv), net, 0, "var(--color-seg-work)"),
       row("Network out", rate((s) => s.bytes_sent), net, 0, "var(--color-seg-work)"),
     ]);

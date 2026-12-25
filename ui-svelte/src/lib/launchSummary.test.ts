@@ -16,18 +16,18 @@ const cfg = {
 describe("launchSummary", () => {
   it("reads a chat model's command, per conversation", () => {
     expect(launchSummary(model, cmd, cfg)).toEqual([
-      ["Context", "64k"], ["Layers", "65 of 65"], ["Conversation cache", "q8_0"],
-      ["Speed-up", "Draft layers + repeats"], ["Answers at once", "2"], ["Backend", "llama.cpp b1"],
+      ["Context size", "64k"], ["GPU layers", "65 of 65"], ["KV cache", "q8_0"],
+      ["Speculative decoding", "draft-mtp + ngram-mod"], ["Parallel slots", "2"], ["Backend", "llama.cpp b1"],
     ]);
   });
   it("reads a picture model's command", () => {
     const s = launchSummary({ id: "z" } as Model, "/opt/sd-server --steps 8 --cfg-scale 1 --width 1024 --height 768");
-    expect(s).toEqual([["Steps", "8"], ["Guidance", "1"], ["Size", "1024 x 768"], ["Weights", "On the graphics card"], ["Backend", "sd-server"]]);
+    expect(s).toEqual([["Steps", "8"], ["CFG scale", "1"], ["Size", "1024 x 768"], ["Offload to CPU", "off"], ["Backend", "sd-server"]]);
   });
 });
 
 it("names", () => {
-  expect(specText("none")).toBe("Off");
-  expect(specText("ngram-mod")).toBe("Repeats");
+  expect(specText("none")).toBe("off");
+  expect(specText("ngram-mod")).toBe("ngram-mod");
   expect(backendName("/opt/llama-server -m x")).toBe("llama-server");
 });

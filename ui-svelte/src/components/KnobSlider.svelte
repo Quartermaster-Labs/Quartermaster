@@ -1,9 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   // A slider whose knob is the number. Above it: what fits, the way back to
   // automatic, and the end of the range. A tick marks where the card is full; past
   // it the track turns red.
   interface Props {
     label: string;
+    /** Drawn at the start of the line above it, when nothing else names it. */
+    name?: Snippet;
     min?: number;
     max: number;
     step?: number;
@@ -25,7 +28,7 @@
     end?: string;
   }
   let {
-    label, min = 0, max, step = 1, value, onvalue, show = String, auto, autoValue, autoLabel = "Automatic", onauto,
+    label, name, min = 0, max, step = 1, value, onvalue, show = String, auto, autoValue, autoLabel = "Automatic", onauto,
     disabled = false, limit, mark, note = "", end,
   }: Props = $props();
 
@@ -53,7 +56,8 @@
 <div class="min-w-0 {disabled ? 'opacity-45' : ''}">
   <!-- The note keeps a readable width: with less than that beside the rest, it gets a line of its own. -->
   <div class="mb-1.5 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-label text-txtsecondary">
-    <span class="flex-[1_1_9rem] empty:flex-none {over ? 'text-error' : ''}">{note}</span>
+    {#if name}<span class="text-sm text-txtmain">{@render name()}</span>{/if}
+    <span class="{name ? 'min-w-0 flex-[1_1_7rem] text-right' : 'flex-[1_1_9rem]'} empty:flex-none {over ? 'text-error' : ''}">{note}</span>
     <span class="ml-auto flex shrink-0 items-center gap-3">
     {#if auto !== undefined}
       <button

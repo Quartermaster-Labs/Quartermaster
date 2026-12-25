@@ -87,12 +87,12 @@ export interface Activity {
   tokens: number;
   /** Requests it is working on. */
   requests: number;
-  /** One or two words: "Answering", "Painting", "Ready". */
+  /** One or two words: "Generating", "Painting", "Ready". */
   label: string;
 }
 
 const WORK: Record<string, string> = {
-  llm: "Answering",
+  llm: "Generating",
   image: "Painting",
   video: "Filming",
   "3d": "Modelling",
@@ -119,13 +119,13 @@ export function activityOf(m: Model, reqs: Parameters<typeof laneFromStream>[1][
       mode: "generating",
       tps: writing.reduce((a, l) => a + l.tps, 0),
       tokens: writing.reduce((a, l) => a + l.tokens, 0),
-      label: "Answering",
+      label: "Generating",
     };
   }
   const seen = lanes.filter((l) => l.progress >= 0);
   // A request that streams nothing shows no phase, so it is only "working".
   if (!seen.length) return { ...base, mode: "generating", label: "Working" };
-  return { ...base, mode: "prefill", progress: seen.reduce((a, l) => a + l.progress, 0) / seen.length, label: "Reading" };
+  return { ...base, mode: "prefill", progress: seen.reduce((a, l) => a + l.progress, 0) / seen.length, label: "Processing prompt" };
 }
 
 export const isUp = (m: Model): boolean => !m.peerID && (m.state === "ready" || m.state === "starting" || m.state === "stopping");

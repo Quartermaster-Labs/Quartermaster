@@ -1114,6 +1114,21 @@ export interface PlanEstimate {
    * the whole K/V on the card) and the pinned RAM the whole K/V takes. */
   strataKvResident?: number;
   kvPinnedRamGB?: number;
+  /** What the load takes of system memory, part by part. estRamGB is only the
+   * share the sizer moved off the card. Absent for Strata, whose estRamGB is all. */
+  ram?: RamUse;
+}
+
+export interface RamUse {
+  /** Layers or experts on the CPU, with their KV. */
+  offloadGB: number;
+  /** The KV cache, with KV offload off. */
+  kvGB: number;
+  mmprojGB: number;
+  /** llama.cpp's own host buffers; hostMeasured: from this model's earlier loads. */
+  hostGB: number;
+  hostMeasured?: boolean;
+  totalGB: number;
 }
 
 export interface EstimateParams {

@@ -218,7 +218,7 @@
     if (q.quant) out.push(q.quant);
     if (r.quants.length > 1) out.push(`${r.quants.length} files`);
     if (q.variants.length) out.push(`${q.variants.length} ${q.variants.length === 1 ? "variant" : "variants"}`);
-    if (m.estRamGB) out.push(`${gbText(m.estRamGB)} in main memory`);
+    if (m.estRamGB) out.push(`${gbText(m.estRamGB)} offloaded to RAM`);
     if (r.unlisted) out.push("unlisted");
     return out.join(", ");
   }

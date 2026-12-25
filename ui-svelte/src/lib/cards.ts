@@ -30,9 +30,9 @@ export interface Parts {
 export const PART_KEYS = ["model", "talk", "work", "other"] as const;
 export type PartKey = (typeof PART_KEYS)[number];
 export const PART_LABEL: Record<PartKey, string> = {
-  model: "Model",
-  talk: "Conversation",
-  work: "Working space",
+  model: "Weights",
+  talk: "KV cache",
+  work: "Compute buffer",
   other: "Other",
 };
 export const PART_COLOR: Record<PartKey, string> = {

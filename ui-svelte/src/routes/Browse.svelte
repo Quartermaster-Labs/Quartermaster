@@ -822,7 +822,7 @@
     if (e.err) return `Could not read this file's header (${e.err}); falling back to a size-only guess.`;
     const parts = [`≈${e.estVramGB.toFixed(1)} GB of your ${e.targetVramGB} GB target`];
     if (e.maxCtx) parts.push(`trained ceiling ${humanCtx(e.maxCtx)}`);
-    if (e.offload) parts.push("part of the model runs from main memory");
+    if (e.offload) parts.push("part of the model is offloaded to RAM");
     return `From this file's GGUF header: ${parts.join(", ")}.`;
   }
 
@@ -1052,7 +1052,7 @@
                 <div class="min-w-0 flex-1 basis-72">
                   <p class="text-sm text-txtsecondary">{pickOf?.whole ? "Best for this machine" : "Best for this machine, though it is larger than the card"}</p>
                   <p class="mt-0.5 truncate text-lg font-semibold" use:tip={best.label}>{shortFile(best.label, selected.name)}</p>
-                  <p class="mt-0.5 text-sm text-txtsecondary">{sizeText(best.sizeBytes)}. {pickOf?.whole ? capital(estimateLabel(best, verdictFor(best.sizeBytes, targetVramGB))) : "Part of it runs from main memory, which is slower"}.</p>
+                  <p class="mt-0.5 text-sm text-txtsecondary">{sizeText(best.sizeBytes)}. {pickOf?.whole ? capital(estimateLabel(best, verdictFor(best.sizeBytes, targetVramGB))) : "Part of it is offloaded to RAM, which is slower"}.</p>
                 </div>
                 {#if st === "local"}<span class="flex items-center gap-1.5 text-sm"><Check size={16} class="text-success" />Downloaded</span>
                 {:else}<button class="btn btn--primary" disabled={st === "downloading"} onclick={() => best && download(best)}>{st === "downloading" ? "Downloading" : st === "stale" ? "Get the new version" : busyRepo ? "Download next" : "Download"}</button>{/if}

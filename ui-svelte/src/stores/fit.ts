@@ -1,6 +1,6 @@
 // What loading a given model would take, against the cards as they are now.
 import { derived } from "svelte/store";
-import { cards, planParts } from "./cards";
+import { cards, planParts, planRamGB } from "./cards";
 import { plans } from "./plans";
 import { running } from "./activity";
 import { llamaSized } from "./vram";
@@ -12,6 +12,8 @@ import type { Model } from "../lib/types";
 export interface Take {
   parts: Parts;
   gb: number;
+  /** System memory; 0 = none, or not known. */
+  ramGB: number;
   /** The same parts, card by card. */
   placed: Parts[];
   text: string;
@@ -26,6 +28,7 @@ export const takeOf = derived([plans, cards, running], ([$plans, $cards, $runnin
   return {
     parts,
     gb,
+    ramGB: plan ? planRamGB(plan) : (m.estRamGB ?? 0),
     placed: placeParts(parts, splitOf("", $cards, llamaSized(m)), mainCard($cards)),
     detailed: !!plan,
     text: fitText({

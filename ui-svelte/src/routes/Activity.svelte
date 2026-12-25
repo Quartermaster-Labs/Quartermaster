@@ -82,11 +82,11 @@
   const sums = $derived(totals(rows));
   const n = (x: number) => x.toLocaleString();
   const sumRows = $derived.by((): [string, string][] => [
-    ["Read", sums.read ? `${n(sums.read)} tokens` : "-"],
-    ["Remembered", sums.remembered ? `${n(sums.remembered)} tokens` : "-"],
-    ["Wrote", sums.written ? `${n(sums.written)} tokens` : "-"],
-    ["Reading speed", sums.readSpeed ? `${Math.round(sums.readSpeed).toLocaleString()} tokens/s` : "-"],
-    ["Writing speed", sums.writeSpeed ? `${sums.writeSpeed.toFixed(1)} tokens/s` : "-"],
+    ["Prompt tokens", sums.read ? `${n(sums.read)}` : "-"],
+    ["Cached tokens", sums.remembered ? `${n(sums.remembered)}` : "-"],
+    ["Generated tokens", sums.written ? `${n(sums.written)}` : "-"],
+    ["Prompt processing", sums.readSpeed ? `${Math.round(sums.readSpeed).toLocaleString()} tokens/s` : "-"],
+    ["Generation", sums.writeSpeed ? `${sums.writeSpeed.toFixed(1)} tokens/s` : "-"],
     ["Failed", String(sums.failed)],
   ]);
   const spared = $derived(sums.read + sums.remembered > 0 ? (sums.remembered / (sums.read + sums.remembered)) * 100 : 0);
@@ -129,10 +129,10 @@
     <div class="{GRID} h-8 text-label text-txtsecondary">
       <span class="col-span-3 narrow:col-span-2">Request</span>
       <span>When</span>
-      <span class="text-right snug:hidden">Read</span>
-      <span class="text-right snug:hidden">Wrote</span>
+      <span class="text-right snug:hidden">Prompt</span>
+      <span class="text-right snug:hidden">Generated</span>
       <span class="text-right tight:hidden">Speed</span>
-      <span class="text-right">Took</span>
+      <span class="text-right">Duration</span>
     </div>
     {#if !chosen && !search}
       {#each $flights as f (f.id)}
@@ -183,8 +183,8 @@
         <div class="mt-2 text-[1.6875rem] font-semibold leading-[2.125rem] tracking-[-0.02em]">{n(sums.requests)}</div>
         <p class="text-sm text-txtsecondary">{sums.requests === 1 ? "request" : "requests"}{$flights.length ? `, ${$flights.length} running now` : ""}</p>
         {#if spared > 0}
-          <div class="mt-5 h-3 overflow-hidden rounded-full bg-sel" role="img" aria-label="Share of the text that was remembered"><div class="h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{spared}%"></div></div>
-          <p class="mt-2 text-sm text-txtsecondary">{Math.round(spared)}% of the text was remembered from before and did not have to be read again.</p>
+          <div class="mt-5 h-3 overflow-hidden rounded-full bg-sel" role="img" aria-label="Share of the prompt tokens that came from the KV cache"><div class="h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{spared}%"></div></div>
+          <p class="mt-2 text-sm text-txtsecondary">{Math.round(spared)}% of the prompt tokens came from the KV cache and were not processed again.</p>
         {/if}
         <Facts rows={sumRows} class="mt-6" />
       {/if}

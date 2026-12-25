@@ -46,11 +46,11 @@
   const c = $derived(stats?.counters);
   const tried = $derived((c?.confirmedReuses ?? 0) + (c?.confirmedMisses ?? 0));
   const sums = $derived.by((): [string, string][] => [
-    ["Picked up again", tried ? `${n(c?.confirmedReuses)} of ${n(tried)}` : "-"],
-    ["Not read again", c?.cachedTokensSeen ? `${n(c.cachedTokensSeen)} tokens` : "-"],
-    ["Saved", n(c?.saves)],
-    ["Nothing to pick up", n(c?.misses)],
-    ["Went wrong", n(c?.errors)],
+    ["Restores reused", tried ? `${n(c?.confirmedReuses)} of ${n(tried)}` : "-"],
+    ["Cached tokens", c?.cachedTokensSeen ? n(c.cachedTokensSeen) : "-"],
+    ["Saves", n(c?.saves)],
+    ["Misses", n(c?.misses)],
+    ["Errors", n(c?.errors)],
   ]);
 
   const TONE: Record<Tone, string> = { good: "text-success", bad: "text-error", wait: "text-warning", plain: "" };
@@ -83,30 +83,30 @@
   <div class="flex h-full flex-col">
     <Split>
       {#if !stats.enabled}
-        <h2 class="text-base">Conversations are not kept</h2>
+        <h2 class="text-base">The slot cache is off</h2>
         <p class="mt-1.5 max-w-[60ch] text-sm text-txtsecondary">
-          When a model leaves the card, it forgets what it had read, and the next message makes it read the whole conversation again. Quartermaster can keep conversations on the disk instead.
+          When a model is unloaded, or another chat takes its slot, the KV cache is lost and the next message processes the whole prompt again. The slot cache saves it to disk and restores it instead.
         </p>
         <button class="btn mt-4" onclick={() => settingsOpen.set(true)}>Open settings</button>
       {:else}
         {#if files.length}
-          {@render table(files, "Conversation")}
+          {@render table(files, "Slot")}
         {:else}
           <h2 class="text-base">Nothing saved yet</h2>
-          <p class="mt-1.5 max-w-[60ch] text-sm text-txtsecondary">A long conversation is saved here when its model leaves the card.</p>
+          <p class="mt-1.5 max-w-[60ch] text-sm text-txtsecondary">The KV cache of a long chat is saved here when its model is unloaded.</p>
         {/if}
 
         {#if starts.length}
-          <h2 class="mt-9 text-base">Instructions</h2>
-          <p class="mb-2 mt-1 max-w-[65ch] text-sm text-txtsecondary">The fixed text an assistant sends before every conversation, read once and used for all of them.</p>
-          {@render table(starts, "Instructions")}
+          <h2 class="mt-9 text-base">Preamble cache</h2>
+          <p class="mb-2 mt-1 max-w-[65ch] text-sm text-txtsecondary">The system prompt and tools an app sends first in every chat, processed once and restored for all of them.</p>
+          {@render table(starts, "Preamble")}
         {/if}
 
         {#if open.length}
-          <h2 class="mb-2 mt-9 text-base">In memory now</h2>
+          <h2 class="mb-2 mt-9 text-base">Live slots</h2>
           {#each open as s (s.model + "#" + s.slot)}
             <div class="{GRID} h-10 text-sm">
-              <span class="truncate" use:tip={s.preamble || s.key}>{s.preamble || `Conversation ${s.key.slice(0, 6)}`}</span>
+              <span class="truncate" use:tip={s.preamble || s.key}>{s.preamble || `Slot ${s.key.slice(0, 6)}`}</span>
               <span class="truncate snug:hidden" use:tip={s.model}>{nameOf(s.model)}</span>
               <span class="truncate text-txtsecondary">{when(s.lastUsed)}</span>
               <span class="text-right {s.dirty ? '' : 'text-txtsecondary'}">{s.dirty ? "Not saved yet" : "Saved"}</span>
@@ -114,7 +114,7 @@
           {/each}
         {/if}
 
-        <h2 class="mb-2 mt-9 text-base">What happened</h2>
+        <h2 class="mb-2 mt-9 text-base">Events</h2>
         {#each events as e (e.seq ?? e.time + e.op + e.key)}
           {@const did = happened(e)}
           <div class="{GRID} h-10 text-sm">
@@ -130,17 +130,17 @@
 
       {#snippet side()}
         {#if stats?.enabled}
-          <h2 class="text-base">On the disk</h2>
+          <h2 class="text-base">Disk usage</h2>
           <div class="mt-2 text-[1.6875rem] font-semibold leading-[2.125rem] tracking-[-0.02em]">{size(stats.diskBytes)}</div>
           <p class="text-sm text-txtsecondary">of {size(stats.maxBytes)} allowed</p>
           <div class="mt-4 h-3 overflow-hidden rounded-full bg-sel" role="img" aria-label="Space taken"><div class="h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{room.share * 100}%"></div></div>
-          <p class="mt-2 text-sm text-txtsecondary">{files.length} of {stats.maxFiles} conversations.{room.full ? " The oldest makes room for the next one." : ""}</p>
+          <p class="mt-2 text-sm text-txtsecondary">{files.length} of {stats.maxFiles} files.{room.full ? " The next save evicts the oldest." : ""}</p>
           <h3 class="mb-3 mt-8 text-sm font-medium">Since the server started</h3>
           <Facts rows={sums} />
         {/if}
-        <h3 class="mt-8 text-sm font-medium">Clocks in instructions</h3>
-        <p class="mb-3 mt-1 text-sm text-txtsecondary">Some programs write the exact time into every message, which makes a model read everything again. Quartermaster keeps the date and takes the time out.</p>
-        <Facts rows={[["Cleaned up", canon?.counters?.seen ? `${n(canon.counters.rewritten)} of ${n(canon.counters.seen)} requests` : "-"]]} />
+        <h3 class="mt-8 text-sm font-medium">Timestamps in system prompts</h3>
+        <p class="mb-3 mt-1 text-sm text-txtsecondary">An app that writes the time of day into its system prompt changes the prefix on every request, so the whole prompt is processed again. Quartermaster keeps the date and removes the time.</p>
+        <Facts rows={[["Rewritten", canon?.counters?.seen ? `${n(canon.counters.rewritten)} of ${n(canon.counters.seen)} requests` : "-"]]} />
       {/snippet}
     </Split>
   </div>

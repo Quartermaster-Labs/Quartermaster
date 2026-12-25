@@ -11,12 +11,15 @@ export const cards = derived([gpuReadings, pooledVram], ([$g, $p]) => newestCard
 
 /** A load plan, grouped into the four parts the app shows. */
 export function planParts(e: PlanEstimate): Parts {
-  const talk = Math.max(0, e.kvReserveGB) + Math.max(0, e.checkpointGB ?? 0);
+  const talk = (e.ram?.kvGB ? 0 : Math.max(0, e.kvReserveGB)) + Math.max(0, e.checkpointGB ?? 0);
   const work = Math.max(0, e.computeBufGB ?? 0) + Math.max(0, e.promptChunkGB ?? 0);
   const other = Math.max(0, e.draftGB ?? 0) + Math.max(0, e.mmprojGB ?? 0) + Math.max(0, e.overheadGB ?? 0);
   const total = Math.max(0, e.estVramGB);
   return { model: Math.max(0, total - talk - work - other), talk, work, other };
 }
+
+/** All the system memory a plan takes. */
+export const planRamGB = (e: PlanEstimate): number => e.ram?.totalGB ?? e.estRamGB;
 
 /** A loaded model's parts: its plan when it has one, else its size as one block. */
 function partsOf(m: Model, est?: PlanEstimate): Parts {

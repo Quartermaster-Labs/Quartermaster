@@ -13,7 +13,7 @@
   // A button with a short list of actions under it.
   import { Ellipsis } from "lucide-svelte";
   import { tip } from "../lib/tooltip";
-  let { items, label = "More", class: cls = "icon-btn" }: { items: readonly (MenuItem | null)[]; label?: string; class?: string } = $props();
+  let { items, label = "More", class: cls = "icon-btn", icon: Icon = Ellipsis }: { items: readonly (MenuItem | null)[]; label?: string; class?: string; icon?: typeof Ellipsis } = $props();
 
   let open = $state(false);
   let root: HTMLElement;
@@ -45,7 +45,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={root} class="relative inline-flex" {onkeydown}>
   <button type="button" class={cls} aria-haspopup="menu" aria-expanded={open} aria-label={label} use:tip={open ? "" : label} onclick={() => (open = !open)}>
-    <Ellipsis size={17} />
+    <Icon size={17} />
   </button>
   {#if open}
     <div bind:this={list} role="menu" class="absolute right-0 top-full z-40 mt-1.5 w-64 rounded-lg border border-border bg-background p-1.5 shadow-xl">
