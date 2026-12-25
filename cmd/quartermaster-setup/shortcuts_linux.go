@@ -26,10 +26,9 @@ import (
 
 // appIcon is the same mark the Windows build compiles into its resources.
 //
-// It is a COPY of packaging/icons/mark-512.png rather than a reference to it:
-// //go:embed cannot reach above its own package directory, which is the same
-// constraint that puts favicon.ico in cmd/quartermaster. Regenerating the mark
-// (packaging/icons/gen.py) means refreshing this file too.
+// It is a COPY of icon.png rather than a reference to it: //go:embed cannot reach
+// above its own package directory, which is the same constraint that puts
+// favicon.ico in cmd/quartermaster. packaging/icons/gen.py writes both.
 //
 //go:embed icon/quartermaster.png
 var appIcon []byte

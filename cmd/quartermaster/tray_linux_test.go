@@ -4,7 +4,11 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +65,7 @@ func receive[T any](t *testing.T, ch <-chan T) (v T) {
 
 func TestTray_OnTheBus(t *testing.T) {
 	desktop := sessionBus(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	clicks := make(chan int32, 4)
 	tr, err := startTray(func(item int32) { clicks <- item })
 	if err != nil {
@@ -96,6 +101,14 @@ func TestTray_OnTheBus(t *testing.T) {
 		if len(p.Pixels) != int(4*p.Width*p.Height) {
 			t.Errorf("%dx%d icon has %d bytes", p.Width, p.Height, len(p.Pixels))
 		}
+	}
+
+	var iconName, iconDir string
+	if err := errors.Join(item.StoreProperty(itemIface+".IconName", &iconName), item.StoreProperty(itemIface+".IconThemePath", &iconDir)); err != nil {
+		t.Fatal(err)
+	}
+	if svg, err := os.ReadFile(filepath.Join(iconDir, iconName+".svg")); err != nil || !bytes.Contains(svg, []byte("ColorScheme-Text")) {
+		t.Errorf("icon %q in %q: %v", iconName, iconDir, err)
 	}
 
 	var revision uint32
