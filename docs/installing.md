@@ -8,10 +8,11 @@ Quartermaster is one program with nothing else to install. Pick the route that f
 
 Download the setup program for your machine from the project's GitHub releases page and run it: `quartermaster-setup-windows-amd64-vX.Y.Z.exe` on Windows, or `quartermaster-setup-linux-amd64-`, `-linux-arm64-` or `-darwin-arm64-` followed by the version elsewhere (run `chmod +x` on it first). It is a **per-user install**: no administrator rights and no UAC prompt.
 
-The wizard asks where to install, fetches the server itself (checked against the release checksum), downloads the inference backends for the acceleration you choose (Vulkan, CUDA, ROCm, Metal or CPU, with the one recommended for your machine preselected), asks where your models live and generates a config from what is there. On Windows it can also add Start Menu, desktop and start-at-logon shortcuts.
+The wizard asks where to install, fetches the server itself (checked against the release checksum), downloads the inference backends for the acceleration you choose (Vulkan, CUDA, ROCm, Metal or CPU, with the one recommended for your machine preselected), asks where your models live and generates a config from what is there. On Windows and Linux it can also add menu, desktop and start-at-login shortcuts.
 
 - **Where it goes.** By default `%LocalAppData%\Programs\quartermaster` on Windows, `~/Applications/quartermaster` on macOS and `~/.local/share/quartermaster` on Linux. Config, backends and cache all stay inside that folder, so deleting it is a complete uninstall.
 - **The window.** On Windows the wizard is a native window, and so is the app afterwards (the dashboard in its own chrome-less window with a tray icon). On Linux both use WebKitGTK: if it is missing, setup first asks to install it, and if you decline, both open in your browser. On macOS both use the browser. The terminal you launched it from stays busy until you finish: that is the wizard waiting, not a hang.
+- **Checking a download.** Every release has a `SHA256SUMS` file next to its downloads.
 - **macOS** quarantines unsigned downloads: run `xattr -d com.apple.quarantine <file>` or right-click and Open.
 - **Headless.** On a server with no display, run the setup program with `-headless` and answer through flags: `-dir`, `-models-dir`, `-variant`, `-components` (a comma list, or `none`), `-native-window` (Linux: also install WebKitGTK), `-no-launch`, plus `-admin-allow`, `-admin-open` and `-tls-cert-file` / `-tls-key-file` for a box you will administer from elsewhere.
 

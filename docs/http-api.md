@@ -371,3 +371,15 @@ curl http://127.0.0.1:1250/logs
 ## Errors
 
 Errors are OpenAI-shaped, `{"error": {"message": "..."}}`. `400` is a bad request body, `401` a missing or wrong API key, `404` an unknown model, `501` a route that needs `-generate` mode, and `502` / `503` / `504` mean the backend for that model crashed, was evicted, or is still loading. A retry after a moment is the right response to the last group.
+
+## Behind nginx
+
+nginx holds responses back by default, which breaks streaming answers. Quartermaster asks it not to (`X-Accel-Buffering: no`), but turning it off yourself is the reliable fix. Do it for `/api/events` and for the routes you stream from:
+
+```
+location /v1/ {
+    proxy_pass http://127.0.0.1:1250;
+    proxy_buffering off;
+    proxy_cache off;
+}
+```
