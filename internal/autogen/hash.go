@@ -455,7 +455,9 @@ const hashCacheSuffix = ".modelhash"
 // (embdHostGB): llama.cpp holds it in pinned host memory on every placement
 // (Muse Glimmer 1.5: 0.7 GiB). Credits learned against the old estimates
 // would stack on the fix, so they reset.
-const genVersion = "v164"
+// v165: mmproj "hybrid" placement; a command whose custom launch text carries
+// --mmproj-host-weights is sized and emitted as hybrid.
+const genVersion = "v165"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight
@@ -665,6 +667,7 @@ func EnsureConfig(generatePath, outConfigPath, modelsDirOverride string, logf fu
 	// split ratio and the extra-device overhead are hardware facts the sizer needs
 	// whether or not the BUDGET is being re-measured. ResolveAutoVram does both.
 	ResolveAutoVram(&gf.Settings, logf)
+	gf.Settings.logf = logf
 
 	if logf != nil {
 		if strings.TrimSpace(gf.Settings.ModelsRoot) == "" {

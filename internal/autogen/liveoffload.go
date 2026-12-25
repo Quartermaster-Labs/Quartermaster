@@ -221,13 +221,25 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 	// ... unless the argv also carries --no-mmproj-offload, which parks the CLIP
 	// tower in RAM. Then the projector costs no VRAM at all and charging it would
 	// make the guard offload text layers the baked plan meant to keep on the GPU.
-	if mm, i := argVal(args, "--mmproj"); i >= 0 && !hasFlag(args, "--no-mmproj-offload") {
-		if fi, statErr := os.Stat(mm); statErr == nil {
-			in.MmprojGB = MmprojVramGB(mm, float64(fi.Size())/gib, s)
-		} else if logf != nil {
-			logf(fmt.Sprintf("dynoffload: --mmproj stat failed (%v); projector VRAM uncharged", statErr))
+	// Hybrid (--mmproj-host-weights) costs the compute side only, and its
+	// weights are pinned host memory the demotion check has to excuse.
+	mmprojHostGB := 0.0
+	if mm, i := argVal(args, "--mmproj"); i >= 0 {
+		if place := MmprojPlacement("gpu", args); place != "ram" {
+			fi, statErr := os.Stat(mm)
+			if place == MmprojHybrid {
+				in.MmprojGB = mmprojHybridGB
+				if statErr == nil {
+					mmprojHostGB = float64(fi.Size()) / gib
+				}
+			} else if statErr == nil {
+				in.MmprojGB = MmprojVramGB(mm, float64(fi.Size())/gib, s)
+			} else if logf != nil {
+				logf(fmt.Sprintf("dynoffload: --mmproj stat failed (%v); projector VRAM uncharged", statErr))
+			}
 		}
 	}
+	in.MmprojHostGB = mmprojHostGB
 	// A separate draft gguf (-md: MTP sidecar or any DFlash drafter) has real
 	// weights on disk; charge its actual size instead of the small baked-in-MTP
 	// pad so a big drafter doesn't get under-charged here.
@@ -325,7 +337,7 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 				freeGB, res.EstVramGB, bakedNgl, bakedNcpu))
 		}
 		placed := placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu)
-		placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl)
+		placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl) + in.MmprojHostGB
 		return retuneTensorSplit(s, args, res.FixedGB, logf), placed, nil
 	}
 
@@ -335,7 +347,7 @@ func LiveOffloadPlan(s Settings, args []string, freeGB float64, freeOK bool, log
 			freeGB, bakedNgl, res.Ngl, bakedNcpu, res.NCpuMoe, res.EstVramGB))
 	}
 	placed := placedOf(res)
-	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, res.Ngl)
+	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, res.Ngl) + in.MmprojHostGB
 	return out, placed, nil
 }
 
@@ -368,7 +380,7 @@ func pinnedPlan(s Settings, meta Metadata, in EstimateInput, res EstimateResult,
 		}
 	}
 	placed := placedAtBaked(s, meta, in, res, bakedNgl, bakedNcpu)
-	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl)
+	placed.PinnedGB = PinnedHostGB(meta, res.Ctx, in.Ub, bakedNgl) + in.MmprojHostGB
 	placed.Fixed = !s.CtxAuto
 	if logf != nil {
 		if short {

@@ -15,7 +15,7 @@ type ramUse struct {
 	OffloadGB float64 `json:"offloadGB"`
 	// KvGB is the whole KV cache under --no-kv-offload, which EstRamGB leaves out.
 	KvGB float64 `json:"kvGB"`
-	// MmprojGB is the projector's weights under --no-mmproj-offload.
+	// MmprojGB is the projector's weights under --no-mmproj-offload or --mmproj-host-weights.
 	MmprojGB float64 `json:"mmprojGB"`
 	// HostGB is what llama.cpp keeps in host memory on any GPU placement: the
 	// token embedding, the attention masks, staging. HostMeasured: taken from

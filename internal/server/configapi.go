@@ -344,6 +344,9 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	if argv := cmdArgv(cmd); len(argv) > 0 && isLlamaServerExe(argv[0]) {
+		resp.MmprojHybridSupported = autogen.SupportsMmprojHostWeights(argv[0])
+	}
 	// Read trained ctx + MTP capability from the gguf header (cheap; header only).
 	// Non-fatal: a missing/unreadable gguf just leaves the slider ceiling at 0.
 	// An HF folder answers from its config.json.
