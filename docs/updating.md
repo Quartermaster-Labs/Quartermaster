@@ -4,7 +4,7 @@
 
 Quartermaster updates **itself, in place**. There is no installer to run and no wizard to click through: it downloads the new executable from the GitHub release, verifies its checksum, swaps it in over the running one, and restarts. Your config, models, backends and settings live outside the executable, so none of them are touched.
 
-**Where it is.** Open **Settings -> System**. The **Quartermaster** card at the top shows the running **Version** and has a **Check for updates** button (it asks GitHub right now, instead of waiting for the automatic check). When a newer release exists the card shows the new version, a release-notes link, and an **Update to vX.Y.Z** button. A badge on the **Settings** entry in the left rail also tells you an update is waiting. Released builds check on start and then every six hours.
+**Where it is.** Open **Settings -> System**. The **Quartermaster** card at the top shows the running **Version** and has a **Check for updates** button (it asks GitHub right now, instead of waiting for the automatic check). When a newer release exists the card shows the new version, a release-notes link, and an **Update to vX.Y.Z** button. A dot on the **Settings** button at the foot of the side menu also tells you an update is waiting. Released builds check on start and then every six hours.
 
 **What happens when you click Update**
 

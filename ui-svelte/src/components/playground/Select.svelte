@@ -82,8 +82,8 @@
     bind:this={btnEl}
     type="button"
     {disabled}
-    class="w-full flex items-center justify-between gap-2 rounded border border-card-border bg-surface text-left focus:outline-none focus:border-primary disabled:opacity-50 {compact
-      ? 'px-2.5 py-1.5 text-[0.8125rem]'
+    class="w-full flex items-center justify-between gap-2 rounded-xl border border-transparent bg-field text-left focus:outline-none focus:border-primary disabled:opacity-50 {compact
+      ? 'px-3 h-9 text-sm'
       : 'px-3 py-2'}"
     onclick={toggle}
     onkeydown={(e) => e.key === "Escape" && (open = false)}
@@ -95,7 +95,7 @@
   {#if open}
     <div
       style="max-height: {maxH}px"
-      class="absolute left-0 z-30 min-w-full w-max max-w-[16rem] overflow-y-auto overscroll-contain pretty-scroll rounded-md border border-card-border bg-surface shadow-lg py-1 text-[0.8125rem] {up
+      class="absolute left-0 z-30 min-w-full w-max max-w-[16rem] overflow-y-auto overscroll-contain pretty-scroll rounded-xl border border-card-border bg-surface shadow-lg py-1 text-[0.8125rem] {up
         ? 'bottom-full mb-1'
         : 'top-full mt-1'}"
     >

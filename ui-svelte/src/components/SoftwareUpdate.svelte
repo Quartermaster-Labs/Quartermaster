@@ -59,13 +59,14 @@
     if (secs < 86400) return `${Math.floor(secs / 3600)} h ago`;
     return `${Math.floor(secs / 86400)} d ago`;
   }
-  let checkedAgo = $derived(agoLabel($updateStatus?.checked_at));
+  // Year 1 is Go's empty time: a development build never checks.
+  let checkedAgo = $derived($updateStatus?.checked_at?.startsWith("0001") ? "" : agoLabel($updateStatus?.checked_at));
 </script>
 
 <div class="mb-6">
   <div class="flex items-baseline gap-2 mb-1">
     <h6>Quartermaster</h6>
-    <span class="font-mono text-micro text-txtsecondary truncate">
+    <span class="text-label text-txtsecondary truncate">
       {$versionInfo.commit?.substring(0, 7) ?? ""}
       {$versionInfo.build_date && $versionInfo.build_date !== "unknown" ? `· ${$versionInfo.build_date}` : ""}
     </span>
@@ -75,20 +76,20 @@
     the next start, so a bad update can be rolled back.
   </p>
 
-  <section class="rounded-md border border-card-border bg-surface/40">
-    <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
+  <section class="rounded-xl bg-secondary/50">
+    <header class="flex items-center gap-2 px-3 py-2">
       <span class="text-[0.8125rem] text-txtmain">Version</span>
       <span
-        class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
+        class="text-label text-txtsecondary"
         use:tip={"The build running right now"}
       >{$versionInfo.version}</span>
 
       {#if !checks}
-        <span class="font-mono text-micro text-txtsecondary">development build (never checks)</span>
+        <span class="text-label text-txtsecondary">development build (never checks)</span>
       {:else if available}
-        <span class="font-mono text-micro text-primary">update: {latest}</span>
+        <span class="text-label text-primary">update: {latest}</span>
       {:else if $updateStatus?.checked_at}
-        <span class="font-mono text-micro text-txtsecondary inline-flex items-center gap-1">
+        <span class="text-label text-txtsecondary inline-flex items-center gap-1">
           <Check size={11} /> up to date
         </span>
       {/if}
@@ -106,7 +107,7 @@
     </header>
 
     <div class="px-3 py-2.5 flex flex-col gap-2">
-      <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-label">
         <button
           type="button"
           class="btn btn--sm inline-flex items-center gap-1"
@@ -152,7 +153,7 @@
           <div class="h-1.5 rounded bg-card-border overflow-hidden">
             <div class="h-full bg-primary transition-[width]" style={`width:${pct}%`}></div>
           </div>
-          <span class="font-mono text-micro text-txtsecondary">
+          <span class="text-label text-txtsecondary">
             {label}{manualRestart ? " · restart the service afterwards to switch over" : ""}
           </span>
         </div>
@@ -167,7 +168,7 @@
            Not an error — the update is real, it just has to come from wherever
            this copy was installed from. -->
       {#if available && blocked}
-        <div class="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-micro text-txtmain">
+        <div class="flex items-start gap-2 rounded-xl bg-warning/10 px-2 py-1.5 text-micro text-txtmain">
           <AlertTriangle size={13} class="mt-0.5 shrink-0 text-warning" />
           <span>
             {latest} is available, but cannot be installed from here: {blocked}.

@@ -97,6 +97,10 @@ type FIFO struct {
 	// drains, recorded at grant time because ServeDoneEvent carries only the
 	// model ID while the window is a property of the REQUEST that asked for it.
 	holdFor map[string]time.Duration
+	// holdConv maps model ID -> the one conversation behind that window, or ""
+	// when it is unknown or shared: two conversations that overlapped on the
+	// model both have a next round coming, so neither may waive the hold.
+	holdConv map[string]string
 }
 
 // NewFIFO builds a FIFO scheduler. Per-model concurrency limits are derived
@@ -117,6 +121,7 @@ func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.Fi
 		lastUse:      make(map[string]int64),
 		hold:         make(map[string]time.Time),
 		holdFor:      make(map[string]time.Duration),
+		holdConv:     make(map[string]string),
 	}
 }
 
@@ -308,7 +313,7 @@ func (s *FIFO) heldAgainst(req HandlerReq, evict []string, now time.Time) (strin
 	}
 	for _, id := range evict {
 		until, ok := s.hold[id]
-		if !ok {
+		if !ok || (req.Conv != "" && s.holdConv[id] == req.Conv) {
 			continue
 		}
 		wait := until.Sub(now)
@@ -352,6 +357,7 @@ func (s *FIFO) expireHolds(now time.Time) {
 func (s *FIFO) releaseHold(modelID string) {
 	delete(s.hold, modelID)
 	delete(s.holdFor, modelID)
+	delete(s.holdConv, modelID)
 }
 
 // OnCancel removes a request whose client has disconnected from the queue and
@@ -452,6 +458,7 @@ func (s *FIFO) OnLease(ev LeaseEvent) {
 	if ev.Acquire {
 		s.inFlight[ev.ModelID]++
 		s.touch(ev.ModelID)
+		s.holdConv[ev.ModelID] = "" // a lease names no conversation
 		// The POST that created the job already recorded a window at grant
 		// time; this only covers a lease taken for a model that has somehow
 		// never been granted one.
@@ -568,6 +575,12 @@ func (s *FIFO) grantHandler(req HandlerReq, modelID string) {
 	}
 
 	if s.effects.GrantServe(req, modelID) {
+		if now, until := time.Now(), s.hold[modelID]; (s.inFlight[modelID] > 0 || now.Before(until)) && s.holdConv[modelID] != req.Conv {
+			// Someone else is on the model, or still has a round reserved here.
+			s.holdConv[modelID] = ""
+		} else {
+			s.holdConv[modelID] = req.Conv
+		}
 		s.inFlight[modelID]++
 		s.touch(modelID)
 		// Recorded per grant, not per model config: the window belongs to

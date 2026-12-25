@@ -10,6 +10,17 @@ import { normalizeImageFile } from "../../lib/imageNormalize";
 // components, so svelte's `Component` doesn't match them).
 export type ToolIcon = typeof import("lucide-svelte").PenLine;
 
+/** The `paint` delta (internal/server/turnsmedia.go). total 0 = not started. */
+export interface PaintState {
+  prompt: string;
+  width: number;
+  height: number;
+  done: number;
+  total: number;
+  left?: number;
+  wait?: string;
+}
+
 export interface ToolItem {
   key: string;
   label: string;

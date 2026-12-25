@@ -19,7 +19,7 @@
   {@const p = placed[i]}
   {#if p}
     {#if $cards.length > 1}
-      <div class="mb-1.5 flex gap-2 text-label">
+      <div class="mb-1.5 flex gap-2 text-label {i ? '' : 'mt-3'}">
         <span class="truncate text-txtsecondary">{c.name}</span>
         <span class="ml-auto shrink-0">{partsTotal(p).toFixed(1)} of {gbText(c.totalGB)}</span>
       </div>

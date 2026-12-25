@@ -1,4 +1,4 @@
-# ui-svelte — `/browse`, the model browser
+# ui-svelte — `/browse`, the model browser ("Discover" in the menu)
 
 `routes/Browse.svelte`, client in `lib/hubApi.ts`, server in `internal/server/hubapi.go`
 (see `internal/server/hubapi.md`). Search Hugging Face, read the repo page, pick a quant,
@@ -148,7 +148,10 @@ The category tab row carries an **open-models-folder** button at its right end (
 `POST /api/hub/reveal`) — the footer line that merely *named* the path was a string to read and
 retype, and is gone.
 
-## Layout: results left, detail right
+## Layout: a gallery, then list + detail
+
+Until a model is open the results are a gallery, three across. Opening one turns the same list into a
+single column with the repo page beside it; closing it goes back to the gallery at the same spot.
 
 Publisher avatar via `components/HubAvatar.svelte` → `getAuthorAvatar` → `/api/hub/avatar`, then
 `/api/imgproxy`. **Three** paths land on the same default tile — no avatar for that namespace, a
@@ -277,7 +280,7 @@ recipe covers are listed as "has no download source" rather than implying the mo
 
 ## Downloads and errors
 
-Browse draws **no download progress of its own** — the status rail's Downloads menu is the single
+Browse draws **no download progress of its own** — the side menu's Downloads is the single
 downloads manager (see [`dashboard.md`](dashboard.md)), and a page-local strip duplicating it was
 removed. Browse reads the shared store only to know whether the open repo is already being pulled.
 

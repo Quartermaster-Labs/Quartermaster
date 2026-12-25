@@ -53,7 +53,7 @@
     spellcheck="false"
     rows="4"
     {placeholder}
-    class="mt-2 w-full rounded-xl border bg-[var(--color-field)] {issues.length
+    class="mt-2 w-full rounded-xl border bg-field {issues.length
       ? 'border-error'
       : 'border-transparent'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain"
   ></textarea>

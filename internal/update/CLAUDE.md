@@ -141,6 +141,6 @@ prereleases and non-semver tags dropped), newest **version** first, fetched on d
   Settings → System (always present — where "am I current?" gets answered, and where the check
   button lives).
 - `ui-svelte/src/components/UpdatePill.svelte` + `WhatsNewModal.svelte`: the advertised offer, a
-  "What's new · vX | Install" pill in the native title bar (status rail in a browser) and the
+  "What's new · vX | Install" pill in the native title bar (side menu in a browser) and the
   release-notes popup it opens; after an update, a passive "New in vX" chip. **Never auto-opens**
   (owner's call: no popups in the user's face). `notesSeen` (localStorage) retires the chip.

@@ -5,7 +5,7 @@
 
   // Composer tool menu: the agent modes (rewrite, shopping…). Settings that just
   // flip a flag on a normal chat — reasoning, web search, qm tools — live in the
-  // Configs popover instead; this menu is for "what is the assistant doing".
+  // Chat settings panel instead; this menu is for "what is the assistant doing".
   let { items, disabled = false }: { items: ToolItem[]; disabled?: boolean } = $props();
 
   let open = $state(false);
@@ -32,7 +32,6 @@
       use:closeOnOutside
       class="absolute bottom-full left-0 mb-2 w-72 z-20 flex flex-col gap-0.5 p-1.5 rounded-lg border border-card-border bg-surface shadow-lg text-[0.8125rem]"
     >
-      <span class="px-2 pt-1 pb-1.5 text-xs text-txtsecondary">Tools</span>
       {#each items as item (item.key)}
         {@const Icon = item.icon}
         <button
@@ -59,14 +58,12 @@
 
   <button
     bind:this={toggleEl}
-    class="inline-flex items-center justify-center p-1.5 rounded-md transition-colors {activeItem
-      ? 'bg-primary/10 text-primary'
-      : open
-        ? 'bg-secondary text-txtmain shadow-inner'
-        : 'text-txtsecondary hover:text-txtmain hover:bg-secondary'}"
+    class="composer-icon-btn {activeItem ? 'text-primary' : open ? 'bg-secondary text-txtmain' : ''}"
+    aria-label="More things to do"
+    aria-expanded={open}
     onclick={() => (open = !open)}
     {disabled}
-    use:tip={activeItem ? `${activeItem.label} mode` : "Tools"}
+    use:tip={"More things to do"}
   >
     <ToggleIcon class="w-[1.125rem] h-[1.125rem]" />
   </button>

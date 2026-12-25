@@ -903,7 +903,7 @@
       <div class="relative h-10 w-[30rem] max-w-full">
         <Search size={17} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-txtsecondary" />
         <input
-          class="h-full w-full rounded-full bg-[var(--color-field)] pl-10 pr-9 text-[0.9375rem] placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="h-full w-full rounded-full bg-field pl-10 pr-9 text-[0.9375rem] placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           placeholder="Search Hugging Face"
           aria-label="Search Hugging Face"
           bind:value={query}

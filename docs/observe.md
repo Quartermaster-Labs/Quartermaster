@@ -1,12 +1,12 @@
 <!-- Generated from internal/server/wiki_articles.json by ui-svelte/scripts/wiki-docs.mjs. Edit the JSON, not this file. -->
 
-# Observe: activity, logs, performance, KV cache
+# Activity: requests, log, load and saved conversations
 
-The **Observe** page has four tabs, plus a shared time window (5 min / 15 min / 1 hr / All) that filters Activity rows and trims the Performance charts.
+**Activity** in the side menu has four tabs. **Requests** and **Load on the machine** share a time window at the top right (5 min / 15 min / 1 hr / All).
 
-- **Activity**: per-request history. Summary tiles at the top (requests, cache hits, tokens processed and generated, median speed) with prompt-processing and token-generation histograms; below them a table you can filter by model / path / status, with a column picker you can reorder - id, time, model, path, status, content type, cached, prompt and generated tokens, prompt t/s, gen t/s, duration. Click a row's capture to open the full request/response body.
-- **Logs**: live logs, shown as **Both**, **Proxy** only (Quartermaster's own lifecycle log) or **Upstream** only (the backend's raw stdout). Each panel has a regex line filter, text wrap, and copy.
-- **Performance**: charts over time - GPU utilization, GPU memory, temperature (plus VRAM temperature and power draw where the card reports them), per-core CPU, memory and swap, load average, and network bandwidth. The refresh interval is selectable (off / 5s / 10s / 30s / 60s).
-- **Context**: two panels. **KV Cache** shows the live slots, the saved snapshot files, preamble mints, restore success rate, disk usage and recent save/restore activity (see the KV-cache article). **Prompt Canonicalization** shows how many requests were rewritten to a stable prefix, how many bytes that trimmed, and the recent rewrites.
+- **Requests**: what was asked of your models. At the top, one line per model shows when it was busy. Below it is the list: the kind of request, the model, when, how many tokens it read and wrote, the speed and how long it took. Filter by kind, or search for a model, an address or a status code. Click a request for its details: how the time was divided between waiting, reading and writing, what was asked, and the complete request and answer when it was kept. With nothing selected the panel at the right sums up the time window: requests, tokens read and written, speeds, failures, and how much of the text was **remembered** from before and did not have to be read again (the prompt cache).
+- **Log**: live logs, as **Both**, **Quartermaster** (its own log) or **Models** (the raw output of the backends). Each can be filtered by a pattern, wrapped and copied. The **Log** tab on a model's own page shows only that model.
+- **Load on the machine**: graphics cards, processor and memory over time, one row each with its current value; point at a row to read an earlier moment. Temperature and power appear where the card reports them.
+- **Saved conversations**: the conversations kept on the disk so a model does not have to read them again (see the KV-cache article), what is in memory now, what happened recently, and how much of the allowed space is taken. **Clocks in instructions** counts the requests where Quartermaster took a changing time out of the text so the cache kept working (prompt canonicalization).
 
-Live metrics stream over SSE, so the page updates in real time while a model generates.
+**Home** is the short version: how full each graphics card is, what is running and how fast, and the latest requests. Everything updates live while a model works.

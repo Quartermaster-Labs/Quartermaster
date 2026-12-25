@@ -66,7 +66,7 @@ models itself.
 
 ## Brand Commitments
 
-- Name: **Quartermaster**. Mark: the helm (`ui-svelte/public/favicon.svg`, `QmMark`).
+- Name: **Quartermaster**. Mark: the rope Q (`ui-svelte/src/assets/mark.png`, in lit dots `LedMark`).
 - Tagline: "Run any model without tuning a single flag." Sub-line: "Chat, images and voice, all on
   one machine."
 - Voice: plain, specific, first-person-honest ("A config file I got tired of writing"). States what

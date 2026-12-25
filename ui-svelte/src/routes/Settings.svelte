@@ -856,14 +856,14 @@
   {/snippet}
 
   <!-- Category side-nav -->
-    <nav class="shrink-0 w-44 flex flex-col gap-0.5 py-3 border-r border-card-border bg-background/40">
+    <nav class="shrink-0 w-44 flex flex-col gap-0.5 px-2 py-3">
       {#each cats as c (c.id)}
         {@const active = cat === c.id}
         <button
           onclick={() => (cat = c.id)}
-          class="w-full flex items-center gap-2.5 px-3 py-2 border-l-2 text-left transition-colors {active
-            ? 'border-primary text-txtmain bg-secondary/60'
-            : 'border-transparent text-txtsecondary hover:text-txtmain hover:bg-secondary/40'}"
+          class="w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors {active
+            ? 'text-txtmain bg-secondary font-medium'
+            : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/60'}"
         >
           <c.icon size={15} class="shrink-0" />
           <span class="text-[0.8125rem]">{c.label}</span>
@@ -881,7 +881,7 @@
         {@render hint("How the dashboard is drawn. Both settings are stored in this browser (or app window) only - they are not part of the server config.")}
       </div>
 
-      <div class="rounded border border-card-border bg-surface p-3 flex flex-col gap-3">
+      <div class="rounded-xl bg-secondary/50 p-3 flex flex-col gap-3">
         <div class="flex items-center justify-between gap-4">
           <span class="min-w-0">
             <span class="block text-sm text-txtmain">Theme</span>
@@ -898,7 +898,7 @@
           />
         </div>
 
-        <div class="flex items-center justify-between gap-4 border-t border-card-border pt-3">
+        <div class="flex items-center justify-between gap-4 pt-1">
           <span class="min-w-0">
             <span class="block text-sm text-txtmain">Interface size</span>
             <span class="block mt-0.5 text-micro text-txtsecondary">
@@ -924,7 +924,7 @@
         <div class="flex items-center gap-2">
           <h6 >Memory budget</h6>
           {#if settings?.overridden}
-            <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+            <span class="text-micro font-medium text-primary">custom</span>
           {:else}
             <span class="text-micro font-medium text-txtsecondary">default</span>
           {/if}
@@ -956,7 +956,7 @@
               tVram = Math.max(1, Math.round((tVram + (e.deltaY < 0 ? 0.5 : -0.5)) * 100) / 100);
               clampSettingsForm();
             }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">
             default {settings?.defaults.targetVramGB}{gpuMaxGb ? ` · max ${gpuMaxGb}` : ""}
@@ -984,7 +984,7 @@
               tHead = Math.max(0, Math.round((tHead + (e.deltaY < 0 ? 0.25 : -0.25)) * 100) / 100);
               clampSettingsForm();
             }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">default {settings?.defaults.vramOverheadGB}</span>
         </label>
@@ -1001,7 +1001,7 @@
               tRam = Math.max(1, tRam + (e.deltaY < 0 ? 1 : -1));
               clampSettingsForm();
             }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">default {settings?.defaults.maxRamGB}{sysMaxGb ? ` · max ${sysMaxGb}` : ""}</span>
         </label>
@@ -1023,7 +1023,7 @@
               e.preventDefault();
               tTtl = Math.max(0, Number(tTtl) + (e.deltaY < 0 ? 30 : -30));
             }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">{ttlHuman} · default {settings?.defaults.ttlSec}</span>
         </label>
@@ -1055,7 +1055,7 @@
         <div class="flex items-center gap-2">
           <h6>OOM guard</h6>
           {#if settings?.guardsOverridden}
-            <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+            <span class="text-micro font-medium text-primary">custom</span>
           {:else}
             <span class="text-micro font-medium text-txtsecondary">default</span>
           {/if}
@@ -1083,7 +1083,7 @@
         </span>
         <input
           type="number" min="0" step="0.25" bind:value={gReserve}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+          class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <span class="text-micro text-txtsecondary">0 = admit into the raw leftovers · default 1</span>
       </label>
@@ -1106,7 +1106,7 @@
         </span>
         <input
           type="number" min="1" step="5" bind:value={gGrace} disabled={!gEvict}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+          class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <span class="text-micro text-txtsecondary">longer = fewer false evictions · default 30</span>
       </label>
@@ -1126,7 +1126,7 @@
         </span>
         <input
           type="number" min="0" max="1" step="0.05" bind:value={gMinGpu}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+          class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <span class="text-micro text-txtsecondary">0-1 · 0 disables the floor · default 0.5</span>
       </label>
@@ -1165,7 +1165,7 @@
         <h6 class="!m-0">Advanced</h6>
         <span class="text-micro">{advOpen ? "▾" : "▸"}</span>
         {#if settings?.advancedOverridden}
-          <span class="text-micro font-medium text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
+          <span class="text-micro font-medium text-primary">custom</span>
         {/if}
       </button>
 
@@ -1182,7 +1182,7 @@
               Compute buffer ×
               {@render hint("Scales the modeled GPU compute buffer (logits + activations) before it is charged against the VRAM budget. Raise it if models with very large vocabularies spill; lower it to reclaim budget on models that never do.")}
             </span>
-            <input type="number" min="0" step="0.05" bind:value={aCompute} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="0.05" bind:value={aCompute} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.computeBufFactor}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1190,7 +1190,7 @@
               Vision overhead (GB)
               {@render hint("VRAM reserved for a vision model's CLIP/projector weights and image buffers, which are not part of the gguf the sizer measures.")}
             </span>
-            <input type="number" min="0" step="0.25" bind:value={aVisionOverhead} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="0.25" bind:value={aVisionOverhead} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionOverheadGB}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1198,7 +1198,7 @@
               Min GPU VRAM (GB)
               {@render hint("Smallest adapter that counts as inference VRAM. Below this a GPU is normally ignored entirely. An integrated GPU is the exception: its own memory is a slice of system RAM, so its shared pool is what counts (see Shared memory below), and an APU with no other GPU keeps the whole budget instead of being dropped.")}
             </span>
-            <input type="number" min="0" step="0.5" bind:value={aMinGpuVram} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="0.5" bind:value={aMinGpuVram} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.minGpuVramGB}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1206,7 +1206,7 @@
               Shared memory
               {@render hint("How much of the system memory a GPU can address (AMD GTT, the aperture a card maps host RAM into) counts toward the VRAM budget. Auto counts it only for an integrated GPU, whose real usable pool is exactly that - a discrete card's aperture is far slower than its own memory and is not budget. On/Off override the guess.")}
             </span>
-            <select bind:value={aSharedMem} class="w-full rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary">
+            <select bind:value={aSharedMem} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary">
               <option value="auto">auto</option>
               <option value="on">on</option>
               <option value="off">off</option>
@@ -1228,7 +1228,7 @@
               Vision context
               {@render hint("Default context window (tokens) for the auto-generated vision variant of a model. Images eat context fast, but a large window here costs VRAM on every vision load.")}
             </span>
-            <input type="number" min="0" step="1024" bind:value={aVisionCtx} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="1024" bind:value={aVisionCtx} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionCtx}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1236,7 +1236,7 @@
               MoE context target
               {@render hint("Context window the sizer aims for on mixture-of-experts models before it starts trading context away for GPU layers.")}
             </span>
-            <input type="number" min="0" step="4096" bind:value={aMoeCtx} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="4096" bind:value={aMoeCtx} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.moeCtxTarget}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1244,7 +1244,7 @@
               Max parallel slots
               {@render hint("Upper bound on a model's Parallel slots (--parallel). A guard against typos, not a memory limit: the estimate charges every slot's KV, so the card decides how many fit. Raise it for a fleet of many short-context agents.")}
             </span>
-            <input type="number" min="0" step="1" bind:value={aMaxSlots} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="1" bind:value={aMaxSlots} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.maxParallelSlots}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1252,7 +1252,7 @@
               Dense min context
               {@render hint("Floor for dense models: the sizer will not walk the ladder below this, even if that means offloading more layers to the CPU.")}
             </span>
-            <input type="number" min="0" step="4096" bind:value={aDenseMin} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="4096" bind:value={aDenseMin} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.denseMinCtx}</span>
           </label>
           <label class="flex flex-col gap-1 col-span-2">
@@ -1260,7 +1260,7 @@
               Dense context ladder
               {@render hint("Context ceiling for a dense model, largest first: the top rung caps how far the sizer may grow the window, and within that cap it takes the largest context whose KV cache fits the budget (rounded to 4096). Keep the top rung at or above the trained window of your largest-context model, or that model will be pinned below it. Comma-separated; entries that are not positive numbers are dropped.")}
             </span>
-            <input type="text" bind:value={aLadder} spellcheck="false" class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="text" bind:value={aLadder} spellcheck="false" class="w-full font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {(settings?.advancedDefaults.denseCtxLadder ?? []).join(", ")}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1268,7 +1268,7 @@
               Threads
               {@render hint("CPU threads passed to every backend (-t). Leave at the default unless you are pinning cores; oversubscribing slows generation rather than speeding it up.")}
             </span>
-            <input type="number" min="0" step="1" bind:value={aThreads} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="1" bind:value={aThreads} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.threads}</span>
           </label>
           <label class="flex flex-col gap-1">
@@ -1276,7 +1276,7 @@
               Health timeout (s)
               {@render hint("How long a backend has to come up and answer its health check before the load is declared failed. Raise it for very large models on slow disks - a load that is merely slow otherwise looks like a crash.")}
             </span>
-            <input type="number" min="0" step="30" bind:value={aHealth} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
+            <input type="number" min="0" step="30" bind:value={aHealth} class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
             <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.healthCheckTimeout}</span>
           </label>
         </div>
@@ -1322,7 +1322,7 @@
           {@render hint("Launch Quartermaster in the system tray when you log in to Windows. All Quartermaster installs on this machine share ONE startup entry, so only one can start with the system - if another install owns it, take it over from here.")}
         </div>
 
-        <div class="rounded border border-card-border bg-surface p-3">
+        <div class="rounded-xl bg-secondary/50 p-3">
           <label class="flex items-start justify-between gap-4 cursor-pointer">
             <span class="min-w-0">
               <span class="block text-sm text-txtmain">Start with system</span>
@@ -1339,7 +1339,7 @@
           </label>
 
           {#if autostart.enabled && !autostart.ownedByUs}
-            <div class="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-micro">
+            <div class="mt-3 rounded-xl bg-warning/10 p-2 text-micro">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-warning">⚠ Owned by another Quartermaster install</span>
                 <button
@@ -1377,7 +1377,7 @@
         Bound at launch; changes here apply after a restart.
       </p>
 
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-3 sm:grid-cols-2">
+      <div class="rounded-xl bg-secondary/50 p-3 grid gap-3 sm:grid-cols-2">
         <label class="grid gap-1">
           <span class="text-label text-txtmain flex items-center gap-1">
             API &amp; dashboard address
@@ -1386,7 +1386,7 @@
           <input
             type="text" spellcheck="false" placeholder={proc?.running.listen || "0.0.0.0:1250"}
             bind:value={pListen}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">running: <span class="font-mono">{proc?.running.listen || "—"}</span></span>
         </label>
@@ -1399,7 +1399,7 @@
           <input
             type="text" spellcheck="false" placeholder="0.0.0.0:8081"
             bind:value={pPlayground}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">
             running: <span class="font-mono">{proc?.running.playgroundListen || "off"}</span> · blank uses the default
@@ -1407,7 +1407,7 @@
         </label>
       </div>
 
-      <div class="mt-3 rounded border border-card-border bg-surface p-3 grid gap-3">
+      <div class="mt-3 rounded-xl bg-secondary/50 p-3 grid gap-3">
         <label class="grid gap-1">
           <span class="text-label text-txtmain flex items-center gap-1">
             Extra hosts allowed on the dashboard
@@ -1416,7 +1416,7 @@
           <input
             type="text" spellcheck="false" placeholder="e.g. 100.64.0.0/10, 192.168.1.50"
             bind:value={pAdminAllow}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">Comma-separated IPs or CIDR ranges. Empty means this machine only.</span>
         </label>
@@ -1434,7 +1434,7 @@
         </label>
 
         {#if pAdminOpen}
-          <div class="rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
+          <div class="rounded-xl bg-warning/10 p-2 text-micro text-warning">
             ⚠ The unauthenticated dashboard will be reachable from every host that can reach the API address.
           </div>
         {/if}
@@ -1447,7 +1447,7 @@
         {@render hint("Whether Quartermaster notices GGUFs appearing in or leaving the models folder on its own, without a restart or a manual rescan.")}
       </div>
 
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-3">
+      <div class="rounded-xl bg-secondary/50 p-3 grid gap-3">
         <label class="flex items-start gap-3 cursor-pointer">
           <Toggle size="sm" checked={pWatch} onchange={(v: boolean) => (pWatch = v)} />
           <span class="text-label min-w-0">
@@ -1463,7 +1463,7 @@
           <span class="text-label text-txtmain">Scan interval (s)</span>
           <input
             type="number" min="1" step="1" disabled={!pWatch} bind:value={pWatchInterval}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <span class="text-micro text-txtsecondary">default 5</span>
         </label>
@@ -1479,7 +1479,7 @@
         {@render hint("Whether the app looks for newer builds of ITSELF. Nothing to do with your models - it polls the Quartermaster releases page on GitHub. Release builds only; a dev build never checks.")}
       </div>
 
-      <div class="rounded border border-card-border bg-surface p-3">
+      <div class="rounded-xl bg-secondary/50 p-3">
         <label class="flex items-start gap-3 cursor-pointer">
           <Toggle size="sm" checked={pUpdate} onchange={(v: boolean) => (pUpdate = v)} />
           <span class="text-label min-w-0">
@@ -1500,7 +1500,7 @@
         {@render hint("An access token from huggingface.co/settings/tokens. It authenticates the model browser's searches and downloads, which gets you gated repositories (Llama, Gemma and friends) and a much higher rate limit. Read access is enough.")}
       </div>
 
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-2">
+      <div class="rounded-xl bg-secondary/50 p-3 grid gap-2">
         <div class="flex items-end gap-2">
           <label class="grid gap-1 flex-1 min-w-0">
             <span class="text-label text-txtmain">Token</span>
@@ -1508,7 +1508,7 @@
               type="password" spellcheck="false" autocomplete="off"
               placeholder={proc?.settings.hfTokenSet ? "•••••••• stored, type to replace" : "hf_…"}
               bind:value={pHfToken}
-              class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+              class="w-full font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </label>
           {#if proc?.settings.hfTokenSet}
@@ -1526,7 +1526,7 @@
           Applies to the model browser from the next restart.
         </p>
         {#if proc?.envToken}
-          <div class="rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
+          <div class="rounded-xl bg-warning/10 p-2 text-micro text-warning">
             ⚠ HF_TOKEN is set in this process's environment, and an environment token always wins, so
             anything saved here will be ignored until it is unset.
           </div>
@@ -1552,7 +1552,7 @@
     </div>
 
     {#if restartNeeded.length > 0}
-      <div class="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
+      <div class="mt-3 rounded-xl bg-warning/10 p-2 text-micro text-warning">
         ⚠ Saved, but not in force yet: {restartNeeded.join(", ")}. Restart Quartermaster to apply.
       </div>
     {/if}
@@ -1612,7 +1612,7 @@
           <div class="flex gap-2">
             <input
               type="text" bind:value={slotPath} placeholder="(.cache next to Quartermaster)" disabled={!slotEnable}
-              class="flex-1 font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+              class="flex-1 font-mono rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
             />
             <button
               type="button"
@@ -1631,7 +1631,7 @@
           </span>
           <input
             type="number" min="0" step="1000" bind:value={slotMinTokens} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
           />
           <span class="text-micro text-txtsecondary">tokens · default 30000</span>
         </label>
@@ -1642,7 +1642,7 @@
           </span>
           <input
             type="number" min="0" step="1" bind:value={slotMaxDiskGB} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
           />
           <span class="text-micro text-txtsecondary">GB · default 10</span>
         </label>
@@ -1653,7 +1653,7 @@
           </span>
           <input
             type="number" min="0" step="1" bind:value={slotMaxSessions} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
           />
           <span class="text-micro text-txtsecondary">files · default 20</span>
         </label>
@@ -1664,7 +1664,7 @@
           </span>
           <input
             type="number" min="0" step="1" bind:value={slotMaxIdleDays} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+            class="w-full rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
           />
           <span class="text-micro text-txtsecondary">days · default 7</span>
         </label>
@@ -1703,7 +1703,7 @@
         >
           <h6 class="!m-0">Registered binaries</h6>
           <span class="text-micro">{backendRegOpen ? "▾" : "▸"}</span>
-          <span class="text-micro font-mono text-txtsecondary">{backends.length}</span>
+          <span class="text-label text-txtsecondary">{backends.length}</span>
         </button>
         {@render hint("Every inference server binary Quartermaster can spawn, grouped by the kind of model it serves - the installs above plus any path you enter by hand. On AMD/Intel GPUs point a row at a Vulkan (or ROCm/HIP) build - a CUDA build silently falls back to CPU. The ★ entry of a group is the auto-pick; a model can be pinned to any other entry of its group from its config editor.")}
       </div>
@@ -1715,10 +1715,10 @@
 
       <div class="flex flex-col gap-3">
         {#each backendGroups as g (g.cls.id)}
-          <section class="rounded-md border border-card-border bg-surface/40">
-            <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
+          <section class="rounded-xl bg-secondary/50">
+            <header class="flex items-center gap-2 px-3 py-2">
               <span class="text-[0.8125rem] text-txtmain">{g.cls.label}</span>
-              <span class="text-micro font-medium text-txtsecondary border border-card-border rounded px-1.5 py-0.5">{g.cls.id}</span>
+              <span class="text-micro font-medium text-txtsecondary">{g.cls.id}</span>
               <span class="text-micro text-txtsecondary truncate">{g.cls.blurb}</span>
               <button
                 type="button"
@@ -1766,20 +1766,20 @@
 
                     <input
                       type="text" bind:value={be.name} placeholder="label (optional)" onblur={saveBackendsNow}
-                      class="w-32 shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
+                      class="w-32 shrink-0 rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                     <input
                       type="text" bind:value={be.path} placeholder="path to executable" onblur={saveBackendsNow}
                       readonly={be.managed}
                       use:tip={be.managed ? `Installed build ${be.version} (${be.variant}) - change it from Install a backend above` : ""}
-                      class="flex-1 min-w-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary {be.managed ? 'opacity-60' : ''}"
+                      class="flex-1 min-w-0 rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary {be.managed ? 'opacity-60' : ''}"
                     />
                     {#if be.managed}
-                      <span class="shrink-0 text-micro font-medium text-primary border border-primary rounded px-1.5 py-0.5">installed</span>
+                      <span class="shrink-0 text-micro font-medium text-primary">installed</span>
                     {:else}
                       <button
                         type="button" use:tip={"Browse…"} aria-label="Browse for executable"
-                        class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-primary hover:border-primary transition-colors"
+                        class="shrink-0 p-1.5 rounded-full text-txtsecondary hover:text-primary transition-colors"
                         onclick={() => browseBackend(i)}
                       ><FolderOpen size={14} /></button>
                     {/if}
@@ -1788,12 +1788,12 @@
                       use:tip={"Environment variables for every model launched with this backend"}
                       aria-label="Environment variables"
                       aria-expanded={showEnv}
-                      class="shrink-0 p-1.5 rounded border border-transparent transition-colors {be.env?.trim() ? 'text-primary' : 'text-txtsecondary'} hover:text-primary hover:border-primary"
+                      class="shrink-0 p-1.5 rounded-full transition-colors {be.env?.trim() ? 'text-primary' : 'text-txtsecondary'} hover:text-primary"
                       onclick={() => (envOpen[be.id] = !showEnv)}
                     ><Variable size={14} /></button>
                     <button
                       type="button" use:tip={"Remove backend"} aria-label="Remove backend"
-                      class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
+                      class="shrink-0 p-1.5 rounded-full text-txtsecondary hover:text-error transition-colors"
                       onclick={() => removeBackend(i)}
                     ><Trash2 size={14} /></button>
                   </div>
@@ -1805,7 +1805,7 @@
                         rows="3"
                         spellcheck="false"
                         placeholder={"NAME=VALUE per line, set on every model launched with this backend\ne.g. GGML_CUDA_ZC=3"}
-                        class="w-full rounded border {envIssues.length ? 'border-error' : 'border-card-border'} bg-surface px-2 py-1 font-mono text-xs text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+                        class="w-full rounded-xl border {envIssues.length ? 'border-error' : 'border-transparent'} bg-field px-3 py-1.5 font-mono text-xs text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
                       ></textarea>
                       {#each envIssues as issue}
                         <p class="text-micro text-error">{issue}</p>
@@ -1843,7 +1843,7 @@
           >
             <h6 class="!m-0">Prompt enhancers</h6>
             <span class="text-micro">{enhancersOpen ? "▾" : "▸"}</span>
-            <span class="text-micro font-mono text-txtsecondary">{enhancers.length}</span>
+            <span class="text-label text-txtsecondary">{enhancers.length}</span>
           </button>
           {@render hint("A prompt enhancer is a chat model that rewrites an image prompt into a more precise one before rendering. Configure it once here, then pick it per image model in that model's config editor. The playground Images tab shows an Enhance button for models that have one.")}
           <button
@@ -1866,18 +1866,18 @@
         {:else}
           <div class="flex flex-col gap-3">
             {#each enhancers as e, i (i)}
-              <section class="rounded-md border border-card-border bg-surface/40 p-3 flex flex-col gap-2">
+              <section class="rounded-xl bg-secondary/50 p-3 flex flex-col gap-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <Combobox
                     bind:value={e.model} options={enhancerIdOptions} mono
                     placeholder="model id, e.g. qwen-image-2.1-pe-i2i"
                     ariaLabel="Enhancer model id"
                     class="flex-1 min-w-[16rem]"
-                    inputClass="w-full text-label rounded border border-card-border bg-surface pl-2 pr-6 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
+                    inputClass="w-full text-label rounded-xl border border-transparent bg-field pl-3 pr-7 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   <input
                     type="text" bind:value={e.name} placeholder="label (optional)"
-                    class="w-44 shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
+                    class="w-44 shrink-0 rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   <label class="flex items-center gap-2 shrink-0 text-txtsecondary" use:tip={"Turn on when the enhancer should also see the reference image(s) it is rewriting."}>
                     <input type="checkbox" class="accent-primary" bind:checked={e.vision} />
@@ -1890,13 +1890,13 @@
                   {/if}
                   <button
                     type="button" use:tip={"Remove enhancer"} aria-label="Remove enhancer"
-                    class="ml-auto shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
+                    class="ml-auto shrink-0 p-1.5 rounded-full text-txtsecondary hover:text-error transition-colors"
                     onclick={() => removeEnhancer(i)}
                   ><Trash2 size={14} /></button>
                 </div>
                 <textarea
                   bind:value={e.systemPrompt} rows={6} spellcheck="false" placeholder="fixed system prompt"
-                  class="w-full font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+                  class="w-full font-mono text-label rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
                 ></textarea>
               </section>
             {/each}
@@ -1935,12 +1935,12 @@
           >
             <h6 class="!m-0">Manual image models</h6>
             <span class="text-micro">{extraOpen ? "▾" : "▸"}</span>
-            <span class="text-micro font-mono text-txtsecondary">{extraModels.length}</span>
+            <span class="text-label text-txtsecondary">{extraModels.length}</span>
           </button>
           {@render hint("For image models Quartermaster cannot detect on its own, typically single-file .safetensors diffusion models that need a separate VAE and text encoder. Each row becomes a normal model entry; tune cfg, steps and offload in that model's config editor.")}
           <button
             type="button"
-            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1 hover:border-primary hover:text-primary"
+            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1 hover:text-primary"
             onclick={addExtraModel}
           ><Plus size={12} /> Add</button>
         </div>
@@ -1956,12 +1956,12 @@
         {:else}
           <div class="flex flex-col gap-3">
             {#each extraModels as m, i (i)}
-              <section class="rounded-md border border-card-border bg-surface/40 p-3 flex flex-col gap-2">
+              <section class="rounded-xl bg-secondary/50 p-3 flex flex-col gap-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <input
                     type="text" bind:value={m.name} placeholder="served id, e.g. my-flux-dit"
                     disabled={m.source === "file"}
-                    class="flex-1 min-w-[16rem] font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
+                    class="flex-1 min-w-[16rem] font-mono text-label rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   {#if m.source === "file"}
                     <span class="shrink-0 text-micro text-txtsecondary">generate file</span>
@@ -1969,7 +1969,7 @@
                   <select
                     bind:value={m.modelFlag} disabled={m.source === "file"}
                     aria-label="Model flag"
-                    class="shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-label text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+                    class="shrink-0 rounded-xl border border-transparent bg-field px-3 py-1.5 text-label text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
                   >
                     <option value="--diffusion-model">--diffusion-model</option>
                     <option value="-m">all-in-one (-m)</option>
@@ -1978,7 +1978,7 @@
                     type="button"
                     use:tip={m.source === "file" ? "Remove model. It stays in quartermaster-generate.yaml but is no longer served; add a row with the same name to bring it back." : "Remove model"}
                     aria-label="Remove model"
-                    class="ml-auto shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
+                    class="ml-auto shrink-0 p-1.5 rounded-full text-txtsecondary hover:text-error transition-colors"
                     onclick={() => removeExtraModel(i)}
                   ><Trash2 size={14} /></button>
                 </div>
@@ -1988,7 +1988,7 @@
                     <span class="text-micro text-txtsecondary">{label}</span>
                     <input
                       type="text" bind:value={m[field]} disabled={m.source === "file"} aria-label={label}
-                      class="w-full font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
+                      class="w-full font-mono text-label rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                     {#if m.source === "file"}
                       <span></span>
@@ -2031,7 +2031,7 @@
           <input
             type="text" bind:value={aLora} spellcheck="false" placeholder="each model's own folder"
             onblur={saveAdvanced}
-            class="flex-1 font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+            class="flex-1 font-mono text-label rounded-xl border border-transparent bg-field px-3 py-1.5 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
           />
           <button class="btn btn--sm" onclick={browseLoraDir} use:tip={"Choose a folder"} aria-label="Browse for LoRA folder">
             <FolderOpen size={14} />

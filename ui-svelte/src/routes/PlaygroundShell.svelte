@@ -4,7 +4,6 @@
   import { get } from "svelte/store";
   import {
     selectedTabStore,
-    type PlaygroundTab,
     maxTokensStore,
     reasoningBudgetStore,
     webSearchStore,
@@ -22,7 +21,6 @@
     setModelVoice,
     memoryStore,
     selectedModelStore,
-    historyOpenStore,
     narrowStore,
     navOpenStore,
   } from "../stores/playground";
@@ -51,49 +49,9 @@
   import type { MemoryEntry } from "../lib/memoryTools";
   import { me, logout } from "../stores/playgroundAuth";
   import { themeMode } from "../stores/theme";
-  import {
-    chatSessions,
-    activeChatId,
-    generatingChatId,
-    newChatId,
-    type ChatSession,
-  } from "../stores/chatHistory";
-  import {
-    imageSessions,
-    activeImageChatId,
-    generatingImageChatId,
-    newImageChatId,
-    type ImageSession,
-  } from "../stores/imageHistory";
-  import {
-    videoSessions,
-    activeVideoChatId,
-    generatingVideoChatId,
-    newVideoChatId,
-    type VideoSession,
-  } from "../stores/videoHistory";
-  import {
-    threeDSessions,
-    activeThreeDChatId,
-    generatingThreeDChatId,
-    newThreeDChatId,
-    type ThreeDSession,
-  } from "../stores/threeDHistory";
-  import {
-    speechSessions,
-    activeSpeechChatId,
-    generatingSpeechChatId,
-    newSpeechChatId,
-    type SpeechSession,
-  } from "../stores/speechHistory";
-  import {
-    musicSessions,
-    activeMusicChatId,
-    generatingMusicChatId,
-    newMusicChatId,
-    type MusicSession,
-  } from "../stores/musicHistory";
-  import { MessageSquare, Image, Film, Box, Volume2, Music, Mic, LogOut, Plus, Trash2, Settings, HelpCircle, BookOpen, SlidersHorizontal, Search, FileText, Pencil, BrainCircuit, RefreshCw, Square, Split, Menu } from "lucide-svelte";
+  import { newChatId } from "../stores/chatHistory";
+  import { askConfirm } from "../lib/confirm";
+  import { Plus, Trash2, Settings, HelpCircle, SlidersHorizontal, Search, FileText, Pencil, BrainCircuit, RefreshCw, Square, Menu, Volume2 } from "lucide-svelte";
   import WikiModal from "../components/WikiModal.svelte";
   import ChatInterface from "../components/playground/ChatInterface.svelte";
   import Select from "../components/Select.svelte";
@@ -105,86 +63,9 @@
   import DecisionInterface from "../components/playground/DecisionInterface.svelte";
   import SpeechInterface from "../components/playground/SpeechInterface.svelte";
   import MusicInterface from "../components/playground/MusicInterface.svelte";
-  import HistoryDrawer, { type DrawerSession } from "../components/playground/HistoryDrawer.svelte";
-  import { fade, slide } from "svelte/transition";
+  import PlaygroundSidebar, { PLACES } from "../components/playground/PlaygroundSidebar.svelte";
+  import { fade } from "svelte/transition";
 
-  type Tab = PlaygroundTab;
-
-  // `hint` is the tooltip. It says what the tab is FOR rather than repeating
-  // `label`: the same hover that raises the tip also expands the rail and
-  // reveals the label, so echoing it would be two copies of one word.
-  const tabs: { id: Tab; label: string; hint: string; icon: typeof MessageSquare }[] = [
-    { id: "chat", label: "Chats", hint: "Text chat with tools, reasoning and web search", icon: MessageSquare },
-    { id: "images", label: "Images", hint: "Generate, edit, mask and upscale images", icon: Image },
-    { id: "video", label: "Video", hint: "Generate short video clips from a prompt", icon: Film },
-    { id: "3d", label: "3D", hint: "Turn a picture into a 3D mesh you can orbit and download", icon: Box },
-    { id: "speech", label: "Speech", hint: "Text to speech: pick a voice and read text aloud", icon: Volume2 },
-    { id: "music", label: "Music", hint: "Songs, edits and stems", icon: Music },
-    { id: "audio", label: "Transcription", hint: "Transcribe recorded or uploaded audio to text", icon: Mic },
-    { id: "decision", label: "Decision", hint: "Ask a decision model questions about a situation and read its probabilities", icon: Split },
-  ];
-
-  let onChats = $derived($selectedTabStore === "chat");
-  let onImages = $derived($selectedTabStore === "images");
-  let onVideo = $derived($selectedTabStore === "video");
-  let onThreeD = $derived($selectedTabStore === "3d");
-  let onSpeech = $derived($selectedTabStore === "speech");
-  let onMusic = $derived($selectedTabStore === "music");
-  // Rows for the history drawer, per tab. Sorting and grouping live in the drawer.
-  let chatRows = $derived<DrawerSession[]>($chatSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.messages.length })));
-  let imageRows = $derived<DrawerSession[]>($imageSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.turns.length })));
-  let videoRows = $derived<DrawerSession[]>($videoSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.turns.length })));
-  let threeDRows = $derived<DrawerSession[]>($threeDSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.turns.length })));
-  let speechRows = $derived<DrawerSession[]>($speechSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.turns.length })));
-  let musicRows = $derived<DrawerSession[]>($musicSessions.map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, count: x.turns.length })));
-
-  // Every tab but transcription and decision keeps threads, so only those two
-  // have no history drawer (a decision run is stateless: the question set is a
-  // saved pref, the answers are not kept). Clicking the tab you are already on toggles it; the
-  // pane headers toggle the same store.
-  const hasHistory = (id: Tab) => id !== "audio" && id !== "decision";
-
-  function clickTab(id: Tab) {
-    if (hasHistory(id) && $selectedTabStore === id) historyOpenStore.update((v) => !v);
-    selectedTabStore.set(id);
-    navOpenStore.set(false);
-  }
-
-  // On a phone the history drawer is a sheet over the pane, so opening a thread
-  // has to get it out of the way; on a desktop it stays docked beside the thread.
-  function threadPicked() {
-    if ($narrowStore) historyOpenStore.set(false);
-  }
-
-  // Thumbnail strip for an image thread's drawer row: the newest results first,
-  // across turns, capped at 4 so the strip fits the drawer width.
-  function imageThumbs(id: string): string[] {
-    const s = $imageSessions.find((x) => x.id === id);
-    if (!s) return [];
-    const out: string[] = [];
-    for (let i = s.turns.length - 1; i >= 0 && out.length < 4; i--) out.push(...s.turns[i].images.slice(0, 4 - out.length));
-    return out;
-  }
-
-  // A 3D thread's thumbnail is its SOURCE image, not its result: a GLB cannot
-  // be drawn in an <img>, and rendering a WebGL preview per history row would
-  // spend a real context on each. The source is also the better identifier -
-  // the title is never derived on this tab, so the picture is all a row has.
-  function threeDThumbs(id: string): string[] {
-    const s = $threeDSessions.find((x) => x.id === id);
-    if (!s) return [];
-    for (let i = s.turns.length - 1; i >= 0; i--) {
-      if (s.turns[i].image) return [s.turns[i].image];
-    }
-    return [];
-  }
-
-  let confirmDeleteId = $state<string | null>(null);
-  let confirmDeleteImageId = $state<string | null>(null);
-  let confirmDeleteVideoId = $state<string | null>(null);
-  let confirmDeleteThreeDId = $state<string | null>(null);
-  let confirmDeleteSpeechId = $state<string | null>(null);
-  let confirmDeleteMusicId = $state<string | null>(null);
   let showSettings = $state(false);
   // Which settings category the modal's side-nav has selected.
   type SettingsCat = "general" | "memory" | "search" | "prompt";
@@ -528,7 +409,10 @@
       openWikiArticle.set(null);
     }
   });
-  let confirmLogout = $state(false);
+
+  async function askLogout(): Promise<void> {
+    if (await askConfirm({ title: `Log out ${$me}?`, confirmLabel: "Log out" })) void logout();
+  }
 
   // Web-search provider chain. Local $state (not the store directly) so a
   // half-typed API key isn't PUT to the server on every keystroke; saveProviders
@@ -578,126 +462,18 @@
       };
     }
   }
-
-  function deleteChat(id: string) {
-    confirmDeleteId = null;
-    const remaining = get(chatSessions).filter((s) => s.id !== id);
-    if (id !== get(activeChatId)) {
-      chatSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      chatSessions.set(remaining);
-      activeChatId.set(remaining[0].id);
-    } else {
-      const s: ChatSession = { id: newChatId(), title: "New chat", messages: [], updatedAt: Date.now() };
-      chatSessions.set([s]);
-      activeChatId.set(s.id);
-    }
-  }
-
-  function deleteImageChat(id: string) {
-    confirmDeleteImageId = null;
-    const remaining = get(imageSessions).filter((s) => s.id !== id);
-    if (id !== get(activeImageChatId)) {
-      imageSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      imageSessions.set(remaining);
-      activeImageChatId.set(remaining[0].id);
-    } else {
-      const s: ImageSession = { id: newImageChatId(), title: "New image", turns: [], updatedAt: Date.now() };
-      imageSessions.set([s]);
-      activeImageChatId.set(s.id);
-    }
-  }
-
-  function deleteThreeDChat(id: string) {
-    confirmDeleteThreeDId = null;
-    const remaining = get(threeDSessions).filter((s) => s.id !== id);
-    if (id !== get(activeThreeDChatId)) {
-      threeDSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      threeDSessions.set(remaining);
-      activeThreeDChatId.set(remaining[0].id);
-    } else {
-      const s: ThreeDSession = { id: newThreeDChatId(), title: "New mesh", turns: [], updatedAt: Date.now() };
-      threeDSessions.set([s]);
-      activeThreeDChatId.set(s.id);
-    }
-  }
-
-  function deleteVideoChat(id: string) {
-    confirmDeleteVideoId = null;
-    const remaining = get(videoSessions).filter((s) => s.id !== id);
-    if (id !== get(activeVideoChatId)) {
-      videoSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      videoSessions.set(remaining);
-      activeVideoChatId.set(remaining[0].id);
-    } else {
-      const s: VideoSession = { id: newVideoChatId(), title: "New video", turns: [], updatedAt: Date.now() };
-      videoSessions.set([s]);
-      activeVideoChatId.set(s.id);
-    }
-  }
-
-  function deleteSpeechChat(id: string) {
-    confirmDeleteSpeechId = null;
-    const remaining = get(speechSessions).filter((s) => s.id !== id);
-    if (id !== get(activeSpeechChatId)) {
-      speechSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      speechSessions.set(remaining);
-      activeSpeechChatId.set(remaining[0].id);
-    } else {
-      const s: SpeechSession = { id: newSpeechChatId(), title: "New speech", turns: [], updatedAt: Date.now() };
-      speechSessions.set([s]);
-      activeSpeechChatId.set(s.id);
-    }
-  }
-
-  function deleteMusicChat(id: string) {
-    confirmDeleteMusicId = null;
-    const remaining = get(musicSessions).filter((s) => s.id !== id);
-    if (id !== get(activeMusicChatId)) {
-      musicSessions.set(remaining);
-      return;
-    }
-    if (remaining.length > 0) {
-      musicSessions.set(remaining);
-      activeMusicChatId.set(remaining[0].id);
-    } else {
-      const s: MusicSession = { id: newMusicChatId(), title: "New music", turns: [], updatedAt: Date.now() };
-      musicSessions.set([s]);
-      activeMusicChatId.set(s.id);
-    }
-  }
 </script>
 
 <!-- overflow-hidden: the shell is exactly one viewport tall and every pane owns
      its own scroller, so anything that escapes (a popover, a dropdown) is a bug
      that would otherwise show up as document scrollbars on both axes. Tooltips
      and modals are `fixed` off <body>, so clipping here does not reach them. -->
-<div class="relative h-screen flex bg-chrome overflow-hidden">
-  <!-- Side rail: icons only at rest; expands on hover.
-       The slot reserves only the RESTING width - the rail itself is absolute inside it, so
-       expanding draws over the tab like a curtain instead of reflowing it. -->
-  <!-- Phones (below md): no slot at all. The same rail is a fixed sheet that
-       slides in from the left with its labels showing, opened by the menu
-       button in each pane's header and closed by picking a row or the scrim.
-       Tailwind v4 gates `hover:` on (hover: hover), so the hover-expand never
-       fires on a touch screen and the two modes cannot fight. -->
+<div class="relative flex h-screen overflow-hidden bg-background">
+  <!-- Phones (below md): the menu is a sheet over the pane, opened by the menu
+       button in each pane's header, closed by picking a row or the scrim. -->
   {#if $navOpenStore}
     <button
-      class="md:hidden fixed inset-0 z-40 bg-black/50 cursor-default"
+      class="fixed inset-0 z-40 cursor-default bg-black/50 md:hidden"
       aria-label="Close menu"
       tabindex="-1"
       onclick={() => navOpenStore.set(false)}
@@ -705,154 +481,35 @@
     ></button>
   {/if}
   <div
-    class="relative shrink-0 z-40 w-14 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-60 max-md:transition-transform max-md:duration-200 {$navOpenStore
+    class="shrink-0 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:transition-transform max-md:duration-200 {$navOpenStore
       ? 'max-md:translate-x-0 max-md:shadow-xl max-md:shadow-black/40'
       : 'max-md:-translate-x-full'}"
     inert={$narrowStore && !$navOpenStore}
   >
-  <nav
-    class="group/rail absolute inset-y-0 left-0 w-14 hover:w-48 max-md:w-full transition-[width] duration-200 overflow-hidden flex flex-col bg-chrome pb-2 max-md:pt-1 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] hover:shadow-xl hover:shadow-black/20"
-  >
-    <!-- No brand block: the title bar carries the mark and the name, so the
-         rail is nav and nothing else, starting at the top (mirrors the
-         dashboard side rail). -->
-    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pretty-scroll flex flex-col">
-    {#each tabs as tab (tab.id)}
-      {@const active = $selectedTabStore === tab.id}
-      <button
-        onclick={() => clickTab(tab.id)}
-        use:tooltip={tab.hint}
-        class="relative w-full flex items-center pr-2 h-10 shrink-0 text-sm transition-colors {active
-          ? 'text-txtmain bg-secondary/60'
-          : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/40'}"
-      >
-        <span class="absolute left-0 top-0 bottom-0 w-0.5 {active ? 'bg-primary' : 'bg-transparent'}"></span>
-        <span class="w-14 shrink-0 flex items-center justify-center">
-          <span class="relative">
-            <tab.icon size={18} strokeWidth={active ? 2.4 : 1.8} class="shrink-0" />
-            {#if tab.id === "chat" && $generatingChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"A chat is generating"}></span>
-            {/if}
-            {#if tab.id === "images" && $generatingImageChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"An image is generating"}></span>
-            {/if}
-            {#if tab.id === "video" && $generatingVideoChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"A video is generating"}></span>
-            {/if}
-            {#if tab.id === "3d" && $generatingThreeDChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"A mesh is generating"}></span>
-            {/if}
-            {#if tab.id === "speech" && $generatingSpeechChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"Speech is generating"}></span>
-            {/if}
-            {#if tab.id === "music" && $generatingMusicChatId}
-              <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-primary reason-glow" use:tooltip={"Music is generating"}></span>
-            {/if}
-          </span>
-        </span>
-        <span class="font-mono text-sm whitespace-nowrap opacity-0 max-md:opacity-100 group-hover/rail:opacity-100 transition-opacity">
-          {tab.label}
-        </span>
-      </button>
-
-    {/each}
-    </div>
-
-    <!-- Settings (placeholder for per-user memory mgmt) above logout, each its
-         own row like the tabs. -->
-    <button
-      onclick={() => { wikiArticleId = null; showWiki = true; navOpenStore.set(false); }}
-      use:tooltip={"The quartermaster wiki: loading, config, backends, troubleshooting"}
-      class="w-full flex items-center pr-2 h-10 max-md:h-12 shrink-0 text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary/40 transition-colors"
-    >
-      <span class="w-14 shrink-0 flex items-center justify-center"><BookOpen size={18} class="shrink-0" /></span>
-      <span class="font-mono text-sm whitespace-nowrap opacity-0 max-md:opacity-100 group-hover/rail:opacity-100 transition-opacity">
-        Help
-      </span>
-    </button>
-    <button
-      onclick={() => { showSettings = true; navOpenStore.set(false); }}
-      use:tooltip={"Theme, memory, web search and the system prompt"}
-      class="w-full flex items-center pr-2 h-10 max-md:h-12 shrink-0 text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary/40 transition-colors"
-    >
-      <span class="w-14 shrink-0 flex items-center justify-center"><Settings size={18} class="shrink-0" /></span>
-      <span class="font-mono text-sm whitespace-nowrap opacity-0 max-md:opacity-100 group-hover/rail:opacity-100 transition-opacity">
-        Settings
-      </span>
-    </button>
-    <button
-      onclick={() => { confirmLogout = true; navOpenStore.set(false); }}
-      use:tooltip={`Log out (${$me})`}
-      class="w-full flex items-center pr-2 h-10 max-md:h-12 shrink-0 text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary/40 transition-colors"
-    >
-      <span class="w-14 shrink-0 flex items-center justify-center"><LogOut size={18} class="shrink-0" /></span>
-      <span class="font-mono text-sm whitespace-nowrap truncate opacity-0 max-md:opacity-100 group-hover/rail:opacity-100 transition-opacity">
-        {$me}
-      </span>
-    </button>
-  </nav>
+    <PlaygroundSidebar
+      onHelp={() => {
+        wikiArticleId = null;
+        showWiki = true;
+      }}
+      onSettings={() => (showSettings = true)}
+      onLogout={askLogout}
+    />
   </div>
 
-  <!-- The notch <main>'s rounded corner carves out shows the root's bg-chrome,
-       the same tone as the rail. When the FIRST rail row is the active one its
-       highlight is what belongs behind the notch, so paint that under there
-       too. Rail rows are h-10, so only the first can ever reach the corner. The rail never
-       reflows <main>, so this patch is always at the resting width.
-       Sits before <main> in the DOM and <main> is `relative`, so it paints over
-       this and leaves it showing only where the corner is cut away. -->
-  {#if $selectedTabStore === tabs[0].id}
-    <span class="max-md:hidden absolute top-0 h-10 w-4 bg-secondary/60 left-14"></span>
-  {/if}
-
-  <!-- Tab content. Hairlines on its top and left edges are the whole separator
-       from the title bar above and the rail beside it, meeting in the rounded
-       corner - the same L the dashboard draws around its status rail. The 8px
-       radius sits inside the 16px gutter, so no child can square it off. -->
-  <!-- The history drawer docks at the left edge of <main> and PUSHES the pane
-       (a flex sibling, not an overlay), so the thread stays readable beside the
-       list. It slides on the x axis; the drawer's fixed width keeps its rows
-       from reflowing while the wrapper's width animates. -->
-  <main class="relative flex-1 min-w-0 flex md:rounded-tl-lg md:border-l border-border bg-background overflow-hidden">
-    {#if $historyOpenStore && hasHistory($selectedTabStore)}
-      <!-- Phones: a sheet over the pane with a scrim, not a pushed column (a
-           260px column would leave the thread ~130px wide). -->
-      <button
-        class="md:hidden absolute inset-0 z-30 bg-black/50 cursor-default"
-        aria-label="Close history"
-        tabindex="-1"
-        onclick={() => historyOpenStore.set(false)}
-        transition:fade={{ duration: 150 }}
-      ></button>
-      <div class="shrink-0 h-full overflow-hidden max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:max-w-[85%] max-md:shadow-xl max-md:shadow-black/40" transition:slide={{ axis: "x", duration: 200 }}>
-        {#if onChats}
-          <HistoryDrawer heading="Chats" sessions={chatRows} activeId={$activeChatId} generatingId={$generatingChatId} unit="msg" emptyLabel="New chat" onOpen={(id) => { activeChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteId = id)} />
-        {:else if onImages}
-          <HistoryDrawer heading="Image threads" sessions={imageRows} activeId={$activeImageChatId} generatingId={$generatingImageChatId} unit="turn" emptyLabel="New image" onOpen={(id) => { activeImageChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteImageId = id)} thumbsFor={imageThumbs} />
-        {:else if onVideo}
-          <HistoryDrawer heading="Videos" sessions={videoRows} activeId={$activeVideoChatId} generatingId={$generatingVideoChatId} unit="clip" emptyLabel="New video" onOpen={(id) => { activeVideoChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteVideoId = id)} />
-        {:else if onThreeD}
-          <HistoryDrawer heading="Meshes" sessions={threeDRows} activeId={$activeThreeDChatId} generatingId={$generatingThreeDChatId} unit="mesh" emptyLabel="New mesh" onOpen={(id) => { activeThreeDChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteThreeDId = id)} thumbsFor={threeDThumbs} />
-        {:else if onSpeech}
-          <HistoryDrawer heading="Speech" sessions={speechRows} activeId={$activeSpeechChatId} generatingId={$generatingSpeechChatId} unit="take" emptyLabel="New speech" onOpen={(id) => { activeSpeechChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteSpeechId = id)} />
-        {:else if onMusic}
-          <HistoryDrawer heading="Music" sessions={musicRows} activeId={$activeMusicChatId} generatingId={$generatingMusicChatId} unit="take" emptyLabel="New music" onOpen={(id) => { activeMusicChatId.set(id); threadPicked(); }} onDelete={(id) => (confirmDeleteMusicId = id)} />
-        {/if}
+  <main class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <!-- Transcription and Decisions draw no PaneHeader, so on a phone they would
+         have no way to reach the menu. Give them a bare band with the button. -->
+    {#if $selectedTabStore === "audio" || $selectedTabStore === "decision"}
+      <div class="flex h-10 shrink-0 items-center gap-2 px-2 md:hidden">
+        <button class="icon-btn shrink-0" onclick={() => navOpenStore.set(true)} aria-label="Open menu">
+          <Menu class="w-4 h-4" />
+        </button>
+        <span class="text-sm">{PLACES.find((t) => t.id === $selectedTabStore)?.label}</span>
       </div>
     {/if}
-    <!-- Chat, Images, Speech and Music draw their own edge-to-edge header band, so they
-         own their padding; the older tabs keep the 16px gutter here. -->
-    <div class="relative flex-1 min-w-0 h-full flex flex-col">
-      <!-- Transcription and Decision draw no PaneHeader, so on a phone they would
-           have no way to reach the menu. Give them a bare band with the button. -->
-      {#if $selectedTabStore === "audio" || $selectedTabStore === "decision"}
-        <div class="md:hidden flex items-center gap-2 px-2 h-10 border-b border-card-border-inner shrink-0">
-          <button class="icon-btn shrink-0" onclick={() => navOpenStore.set(true)} aria-label="Open menu">
-            <Menu class="w-4 h-4" />
-          </button>
-          <span class="text-sm text-txtmain">{tabs.find((t) => t.id === $selectedTabStore)?.label}</span>
-        </div>
-      {/if}
-      <div class="relative flex-1 min-h-0">
+    <!-- Every pane stays mounted: a picture or a clip keeps rendering while you
+         are elsewhere. -->
+    <div class="relative min-h-0 flex-1">
       <div class="h-full" class:tab-hidden={$selectedTabStore !== "chat"}><ChatInterface /></div>
       <div class="h-full" class:tab-hidden={$selectedTabStore !== "images"}><ImageInterface /></div>
       <div class="h-full px-4 pb-4 max-md:px-2 max-md:pb-2" class:tab-hidden={$selectedTabStore !== "video"}><VideoInterface /></div>
@@ -861,255 +518,9 @@
       <div class="h-full" class:tab-hidden={$selectedTabStore !== "music"}><MusicInterface /></div>
       <div class="h-full px-4 pb-4 max-md:px-2 max-md:pb-2" class:tab-hidden={$selectedTabStore !== "audio"}><AudioInterface /></div>
       <div class="h-full px-4 pb-4 max-md:px-2 max-md:pb-2" class:tab-hidden={$selectedTabStore !== "decision"}><DecisionInterface /></div>
-      </div>
     </div>
   </main>
 </div>
-
-<!-- Delete confirmation -->
-{#if confirmDeleteId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this chat? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteId && deleteChat(confirmDeleteId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Delete 3D thread confirmation -->
-{#if confirmDeleteThreeDId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteThreeDId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteThreeDId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this 3D thread? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteThreeDId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteThreeDId && deleteThreeDChat(confirmDeleteThreeDId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Delete video thread confirmation -->
-{#if confirmDeleteVideoId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteVideoId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteVideoId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this video thread? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteVideoId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteVideoId && deleteVideoChat(confirmDeleteVideoId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Delete image thread confirmation -->
-{#if confirmDeleteImageId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteImageId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteImageId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this image thread? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteImageId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteImageId && deleteImageChat(confirmDeleteImageId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Delete speech thread confirmation -->
-{#if confirmDeleteSpeechId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteSpeechId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteSpeechId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this speech thread? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteSpeechId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteSpeechId && deleteSpeechChat(confirmDeleteSpeechId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Delete music thread confirmation -->
-{#if confirmDeleteMusicId}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmDeleteMusicId = null)}
-    onkeydown={(e) => e.key === "Escape" && (confirmDeleteMusicId = null)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Delete this music thread? This can't be undone.</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmDeleteMusicId = null)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => confirmDeleteMusicId && deleteMusicChat(confirmDeleteMusicId)}
-        >
-          Delete
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Logout confirmation -->
-{#if confirmLogout}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (confirmLogout = false)}
-    onkeydown={(e) => e.key === "Escape" && (confirmLogout = false)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-72 flex flex-col gap-3 p-4 rounded-lg border border-card-border bg-surface shadow-lg"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      <p class="text-sm text-txtmain">Are you sure you want to log out?</p>
-      <div class="flex justify-end gap-2">
-        <button
-          class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-          onclick={() => (confirmLogout = false)}
-        >
-          Cancel
-        </button>
-        <button
-          class="px-3 py-1.5 rounded-md text-sm bg-error text-white hover:opacity-90 transition-opacity"
-          onclick={() => { confirmLogout = false; logout(); }}
-        >
-          Log out
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
 
 <!-- Settings - categorized: a left side-nav jumps between panels on the right. -->
 {#if showSettings}
@@ -1121,7 +532,7 @@
     tabindex="-1"
   >
     <div
-      class="w-full max-w-2xl h-[32rem] flex overflow-hidden rounded-lg border border-card-border bg-surface shadow-lg text-[0.8125rem]"
+      class="w-full max-w-2xl h-[32rem] flex overflow-hidden rounded-[1.375rem] border border-card-border bg-surface shadow-lg text-[0.8125rem]"
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => e.stopPropagation()}
       role="dialog"
@@ -1134,8 +545,8 @@
       {/snippet}
 
       <!-- Category side-nav -->
-      <nav class="shrink-0 w-44 flex flex-col gap-0.5 py-3 border-r border-card-border bg-background/40">
-        <div class="flex items-center gap-2 px-3 pb-3 text-txtmain">
+      <nav class="shrink-0 w-44 flex flex-col gap-0.5 py-3 px-2">
+        <div class="flex items-center gap-2 px-2.5 pb-3 text-txtmain">
           <Settings size={16} />
           <span class="text-sm font-medium">Settings</span>
         </div>
@@ -1143,9 +554,9 @@
           {@const active = settingsCat === cat.id}
           <button
             onclick={() => (settingsCat = cat.id)}
-            class="w-full flex items-center gap-2.5 px-3 py-2 border-l-2 text-left transition-colors {active
-              ? 'border-primary text-txtmain bg-secondary/60'
-              : 'border-transparent text-txtsecondary hover:text-txtmain hover:bg-secondary/40'}"
+            class="w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors {active
+              ? 'text-txtmain bg-secondary font-medium'
+              : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/60'}"
           >
             <cat.icon size={15} class="shrink-0" />
             <span class="text-[0.8125rem]">{cat.label}</span>
@@ -1181,7 +592,7 @@
                 id="max-tokens"
                 type="number"
                 min="1"
-                class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary"
+                class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
                 bind:value={$maxTokensStore}
               />
             </div>
@@ -1193,7 +604,7 @@
                 type="number"
                 min="0"
                 step="500"
-                class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary"
+                class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
                 bind:value={$reasoningBudgetStore}
                 disabled={hasEffortLadder}
               />
@@ -1243,7 +654,7 @@
                   />
                   <button
                     type="button"
-                    class="p-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:border-primary/50 disabled:opacity-50 transition-colors"
+                    class="p-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain disabled:opacity-50 transition-colors"
                     use:tooltip={ttsTestAudio || ttsTestBusy
                       ? "Stop (or pick another voice to hear that one instead)"
                       : `Hear this voice (loads the TTS model). Says: "${VOICE_TEST_LINE}"`}
@@ -1258,7 +669,7 @@
                   </button>
                   <button
                     type="button"
-                    class="p-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:border-primary/50 disabled:opacity-50 transition-colors"
+                    class="p-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain disabled:opacity-50 transition-colors"
                     use:tooltip={ttsVoicesOffline ? "Refresh voices" : "Refresh voices (loads the TTS model)"}
                     disabled={ttsVoicesLoading || !$effectiveTtsModel}
                     onclick={refreshTtsVoices}
@@ -1303,7 +714,7 @@
             {#if memEditId === ""}
               <div class="flex flex-col gap-2 p-2.5 rounded-md border border-primary/60 bg-background/40">
                 <textarea
-                  class="w-full min-h-20 px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary resize-y"
+                  class="w-full min-h-20 px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-y"
                   placeholder="Something worth remembering across conversations…"
                   bind:value={memDraft}
                 ></textarea>
@@ -1315,7 +726,7 @@
             {:else}
               <button
                 type="button"
-                class="flex items-center gap-1.5 self-start px-2.5 py-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:border-primary transition-colors"
+                class="flex items-center gap-1.5 self-start px-2.5 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain transition-colors"
                 onclick={startNewMemory}
               >
                 <Plus class="w-3.5 h-3.5" /> Add a memory
@@ -1327,7 +738,7 @@
                 {#if memEditId === m.id}
                   <div class="flex flex-col gap-2 p-2.5 rounded-md border border-primary/60 bg-background/40">
                     <textarea
-                      class="w-full min-h-20 px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary resize-y"
+                      class="w-full min-h-20 px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-y"
                       bind:value={memDraft}
                     ></textarea>
                     <div class="flex justify-end gap-2">
@@ -1336,7 +747,7 @@
                     </div>
                   </div>
                 {:else}
-                  <div class="group flex items-start gap-2 p-2.5 rounded-md border border-card-border bg-background/40">
+                  <div class="group flex items-start gap-2 p-2.5 rounded-xl bg-field">
                     <div class="flex-1 min-w-0 flex flex-col gap-1">
                       <span class="text-txtmain whitespace-pre-wrap break-words">{m.text}</span>
                       <span class="text-xs text-txtsecondary">
@@ -1364,7 +775,7 @@
               {#if $webSearchStore}
                 <!-- Provider chain. Tried top to bottom; a provider that errors,
                      times out or returns nothing hands off to the next one. -->
-                <div class="flex flex-col gap-2 border-t border-card-border pt-2.5">
+                <div class="flex flex-col gap-2 pt-2.5">
                   <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
                     Providers {@render tip("Searched in order, top first. If one times out or returns nothing, the next one is tried - so a rate-limited SearXNG no longer ends the search. Keyed providers only spend quota when the ones above them failed.")}
                   </span>
@@ -1374,7 +785,7 @@
                     {@const probe = searchProbe[p.id]}
                     <div class="rounded-md border {p.enabled ? 'border-card-border' : 'border-card-border/50'} bg-surface/60 p-2 flex flex-col gap-1.5">
                       <div class="flex items-center gap-2">
-                        <span class="font-mono text-micro text-txtsecondary w-4 shrink-0">{i + 1}</span>
+                        <span class="text-label tabular-nums text-txtsecondary w-4 shrink-0">{i + 1}</span>
                         <Toggle
                           size="sm"
                           ariaLabel="Enable {meta.label}"
@@ -1407,7 +818,7 @@
                         {#if meta.needs === "url"}
                           <input
                             type="text"
-                            class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary"
+                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
                             placeholder="http://localhost:8888"
                             bind:value={p.baseUrl}
                             oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
@@ -1417,7 +828,7 @@
                           <input
                             type="password"
                             autocomplete="off"
-                            class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary"
+                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
                             placeholder="API key"
                             bind:value={p.key}
                             oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
@@ -1427,7 +838,7 @@
                         {#if meta.needs === "key+cx"}
                           <input
                             type="text"
-                            class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary"
+                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
                             placeholder="Search engine id (cx)"
                             bind:value={p.cx}
                             oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
@@ -1437,7 +848,7 @@
 
                         <div class="flex items-center gap-2">
                           <button
-                            class="shrink-0 px-2.5 py-1 rounded-md border border-card-border bg-surface text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40"
+                            class="shrink-0 px-2.5 py-1 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40"
                             onclick={() => testProvider(p)}
                             disabled={probe?.state === "testing" || !providerReady(p)}
                             use:tooltip={"Run one query against this provider only"}
@@ -1467,11 +878,11 @@
                 <div class="grid grid-cols-2 gap-2">
                   <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-max">
                     <span class="flex items-center gap-1.5">Max / Turn {@render tip("Cap on web searches per message. Once hit, the model must answer with what it found - protects SearXNG from runaway agents. Shopping mode raises it to at least 12.")}</span>
-                    <input id="search-max" type="number" min="1" max="50" class="px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary" bind:value={$searchMaxPerTurnStore} />
+                    <input id="search-max" type="number" min="1" max="50" class="px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary" bind:value={$searchMaxPerTurnStore} />
                   </label>
                   <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-throttle">
                     <span class="flex items-center gap-1.5">Throttle ms {@render tip("Minimum gap between searches, so SearXNG's rate limiter doesn't trip. 0 = no delay.")}</span>
-                    <input id="search-throttle" type="number" min="0" max="10000" step="100" class="px-2.5 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary" bind:value={$searchThrottleMsStore} />
+                    <input id="search-throttle" type="number" min="0" max="10000" step="100" class="px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary" bind:value={$searchThrottleMsStore} />
                   </label>
                 </div>
                 <label class="flex items-center justify-between text-xs text-txtsecondary" for="search-dedupe">
@@ -1495,7 +906,7 @@
               <!-- Built-in default -->
               <button
                 type="button"
-                class="flex items-center gap-2.5 w-full text-left px-2.5 py-2 border-l-2 transition-colors {$activeSystemPresetStore === null ? 'border-primary bg-secondary/60' : 'border-transparent hover:bg-secondary/40'}"
+                class="flex items-center gap-2.5 w-full text-left rounded-md px-2.5 py-2 transition-colors {$activeSystemPresetStore === null ? 'bg-secondary' : 'hover:bg-secondary/60'}"
                 onclick={() => activeSystemPresetStore.set(null)}
               >
                 {@render radio($activeSystemPresetStore === null)}
@@ -1508,7 +919,7 @@
               <!-- User presets -->
               {#each $systemPresetsStore as p (p.id)}
                 {@const on = $activeSystemPresetStore === p.id}
-                <div class="flex items-center gap-1 w-full border-l-2 transition-colors {on ? 'border-primary bg-secondary/60' : 'border-transparent hover:bg-secondary/40'}">
+                <div class="flex items-center gap-1 w-full rounded-md transition-colors {on ? 'bg-secondary' : 'hover:bg-secondary/60'}">
                   <button type="button" class="flex items-center gap-2.5 flex-1 min-w-0 text-left px-2.5 py-2" onclick={() => activeSystemPresetStore.set(p.id)}>
                     {@render radio(on)}
                     <span class="flex flex-col min-w-0">
@@ -1525,7 +936,7 @@
               <!-- None -->
               <button
                 type="button"
-                class="flex items-center gap-2.5 w-full text-left px-2.5 py-2 border-l-2 transition-colors {$activeSystemPresetStore === '' ? 'border-primary bg-secondary/60' : 'border-transparent hover:bg-secondary/40'}"
+                class="flex items-center gap-2.5 w-full text-left rounded-md px-2.5 py-2 transition-colors {$activeSystemPresetStore === '' ? 'bg-secondary' : 'hover:bg-secondary/60'}"
                 onclick={() => activeSystemPresetStore.set("")}
               >
                 {@render radio($activeSystemPresetStore === "")}
@@ -1537,20 +948,20 @@
 
               <button
                 type="button"
-                class="flex items-center justify-center gap-1.5 w-full px-2.5 py-2 rounded-md border border-dashed border-card-border text-txtsecondary hover:text-txtmain hover:border-primary transition-colors"
+                class="flex items-center justify-center gap-1.5 w-full px-2.5 py-2 rounded-md border border-dashed border-card-border text-txtsecondary hover:text-txtmain transition-colors"
                 onclick={newPreset}
               >
                 <Plus class="w-3.5 h-3.5" /> New preset
               </button>
 
-              <p class="text-xs text-txtsecondary border-t border-card-border pt-3">
+              <p class="text-xs text-txtsecondary pt-3">
                 Each preset carries its own web-search, wiki, and citation instructions - edit a preset to tune them. The built-in default and its shipped tool prompts stay untouched.
               </p>
             </div>
           {/if}
         </div>
 
-        <div class="shrink-0 flex justify-end border-t border-card-border p-3">
+        <div class="shrink-0 flex justify-end p-3">
           <button
             class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
             onclick={() => (showSettings = false)}
@@ -1575,7 +986,7 @@
       <span class="font-medium text-txtmain shrink-0">{presetEditor.presetId === null ? "New Preset" : "Edit Preset"}</span>
       <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col gap-3 pr-1">
         <input
-          class="w-full px-3 py-1.5 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary text-[0.8125rem]"
+          class="w-full px-3 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary text-[0.8125rem]"
           placeholder="Preset name (e.g. Terse Rust expert)"
           bind:value={presetEditor.name}
         />
@@ -1585,7 +996,7 @@
           <button
             type="button"
             onclick={() => openSection(sec.key)}
-            class="flex items-start gap-3 w-full text-left px-3 py-2.5 rounded-md border border-card-border hover:border-primary hover:bg-secondary/40 transition-colors"
+            class="flex items-start gap-3 w-full text-left px-3 py-2.5 rounded-xl bg-field hover:bg-secondary transition-colors"
           >
             <div class="flex-1 min-w-0">
               <span class="flex items-center gap-1.5 text-[0.8125rem] font-medium text-txtmain">
@@ -1601,7 +1012,7 @@
       <div class="flex items-center justify-between gap-2 shrink-0">
         {#if presetEditor.presetId !== null}
           <button
-            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-card-border text-txtsecondary hover:text-error hover:border-error transition-colors text-sm"
+            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-error transition-colors text-sm"
             onclick={deletePreset}
             use:tooltip={"Delete this preset"}
           >
@@ -1611,7 +1022,7 @@
           <span></span>
         {/if}
         <div class="flex gap-2">
-          <button class="px-3 py-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (presetEditor = null)}>Cancel</button>
+          <button class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (presetEditor = null)}>Cancel</button>
           <button class="px-3 py-1.5 rounded-md bg-primary text-white hover:opacity-90 transition-opacity text-sm" onclick={savePreset}>Save</button>
         </div>
       </div>
@@ -1634,7 +1045,7 @@
         <span class="text-xs text-txtsecondary">{sec?.note}</span>
       </div>
       <textarea
-        class="flex-1 min-h-0 w-full px-3 py-2 rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary resize-none text-[0.8125rem] leading-relaxed pretty-scroll"
+        class="flex-1 min-h-0 w-full px-3 py-2 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-none text-[0.8125rem] leading-relaxed pretty-scroll"
         placeholder={sectionEditor.key === "content" ? "Leave empty for no system prompt…" : "Default: " + (sec?.def ?? "")}
         bind:value={sectionEditor.value}
       ></textarea>
@@ -1647,14 +1058,14 @@
       {/if}
       <div class="flex items-center justify-between gap-2 shrink-0">
         <button
-          class="px-3 py-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm"
+          class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm"
           onclick={revertSection}
           use:tooltip={"Restore the default for this section"}
         >
           Revert to default
         </button>
         <div class="flex gap-2">
-          <button class="px-3 py-1.5 rounded-md border border-card-border text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (sectionEditor = null)}>Cancel</button>
+          <button class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (sectionEditor = null)}>Cancel</button>
           <button class="px-3 py-1.5 rounded-md bg-primary text-white hover:opacity-90 transition-opacity text-sm" onclick={saveSection}>Save</button>
         </div>
       </div>

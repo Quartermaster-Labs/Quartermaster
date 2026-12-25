@@ -25,15 +25,15 @@ draft-mtp and draft-dflash cannot be combined, because they share the single dra
 
 ## Changing it
 
-Open a model's cogwheel and find the **Speculative** row under Launch parameters (on the Default tab and per variant). **Auto** hands the choice to Quartermaster. Turn it off to pick the chips yourself: **draft-mtp**, **draft-dflash**, **ngram-mod**, **ngram-map-k4v**. With no chip picked the row reads "none (speculation off)". When Auto is on and a DFlash drafter was found, a **Use DFlash/DSpark drafter** button lets you opt in.
+On a model's **Parameters** tab find **Guessing ahead** under **Speed** (for the default and per variant). **Automatic** hands the choice to Quartermaster. Turn it off to pick yourself: **draft-mtp**, **draft-dflash**, **ngram-mod**, **ngram-map-k4v**. With none picked it is off. When Automatic is on and a DFlash drafter was found, a button to use the drafter lets you opt in.
 
-- **Draft n-max** is how many tokens the drafter guesses per step. Defaults are 2 for MTP, 5 for DFlash and 2 for DSpark.
+- **Guesses per step** (`--spec-draft-n-max`) is how many tokens the drafter guesses per step. Defaults are 2 for MTP, 5 for DFlash and 2 for DSpark.
 - Under **Advanced**: **Draft KV-K** and **Draft KV-V** (cache types for the draft context; empty matches the main model) and **Spec draft n-min**.
 - The VRAM estimate bar has a **Draft** segment, so you can see what the drafter costs before loading.
 
 ## When it hurts
 
-- **More guesses is not better.** Past the default, extra draft tokens are mostly wasted: on one measured model, depths 2, 3, 4 and 5 gave 1.14x, 1.09x, 1.01x and 0.94x. Leave Draft n-max alone unless you are benchmarking.
+- **More guesses is not better.** Past the default, extra draft tokens are mostly wasted: on one measured model, depths 2, 3, 4 and 5 gave 1.14x, 1.09x, 1.01x and 0.94x. Leave it alone unless you are benchmarking.
 - **A model that only just fits.** If the drafter's memory would push part of a mixture-of-experts model off the GPU, Auto drops the drafter. On one measured MoE, MTP with some experts moved to the CPU cost about 23% of prompt speed. This only applies to Auto with an unpinned placement; if you pin the placement or the speculative setting yourself, your choice is respected.
 - **Saved KV caches.** A KV cache saved to disk (see the Slot KV cache article) with MTP on cannot be restored by a launch with a different speculative setting; the saved file is discarded and the prompt is read again. Change the setting rarely if you rely on the cache.
 - **Strata** (the Strata backend article) has its own MTP drafting; batched Strata slots do not draft.

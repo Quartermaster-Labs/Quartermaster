@@ -4,9 +4,9 @@
 
 Common issues and fixes:
 
-- **Model won't load / crashes on load** -> usually not enough free VRAM. Lower its Target VRAM or context in the cogwheel editor, or unload other models. Check Observe -> Logs (Upstream) for what the backend actually said.
+- **Model won't load / crashes on load** -> usually not enough free VRAM. Lower **Context** or **Memory it may use** on its **Parameters** tab, or unload other models. The **Log** tab of the model's page shows what the backend actually said.
 - **"Exited prematurely" right after launch, nothing in the log** -> the backend exe couldn't load its DLLs. Quartermaster names the missing library in the proxy log (e.g. a ROCm/HIP runtime); install that runtime or switch to a build that ships it.
-- **Generation is slow** -> too many layers on CPU (low VRAM target), or a very large context. Raise Target VRAM if you have headroom, and check the model's split in the cogwheel editor's load plan.
+- **Generation is slow** -> too many layers on CPU (low VRAM target), or a very large context. Raise Target VRAM if you have headroom, and look at **What it will take** on the model's **Parameters** tab.
 - **A long chat re-processes its whole prompt after a swap** -> that's a cold prefill. Turn on KV-cache disk save for that model so the cache survives eviction (see its article).
 - **Your request sits at "Waiting its turn"** -> another request holds the model, or one is queued ahead of you (the position is shown). It starts as soon as the model frees up; nothing is lost. If it happens constantly, the two models in play don't fit in VRAM together.
 - **Model swapped out while you weren't looking** -> a request for another model needed the VRAM, so the scheduler evicted the least recently used one. Give the model you care about more of the budget, or keep the other one unloaded.
@@ -17,4 +17,4 @@ Common issues and fixes:
 - **A client gets 401** -> its API key is missing, wrong, or sent in a header the server doesn't read (use `Authorization: Bearer`, Basic password, or `x-api-key`).
 - **A model is missing from a client's `/v1/models`** -> the key is scoped to a subset of models, or the port it connects to has its own catalog. See API keys and access.
 - **The dashboard is unreachable from another machine** -> that's deliberate: binding beyond loopback restricts the admin surface to this host. Add the network with `-admin-allow`.
-- **Config change didn't take effect** -> most settings apply live, but a running model keeps the arguments it launched with until it reloads; the staging card shows what's actually running. Changing a listener's bind address needs a restart.
+- **Config change didn't take effect** -> most settings apply live, but a running model keeps the arguments it launched with until it reloads; the **Now** tab of its page shows the command it was started with. Changing a listener's bind address needs a restart.

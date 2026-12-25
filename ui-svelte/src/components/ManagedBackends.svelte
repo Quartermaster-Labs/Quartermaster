@@ -302,6 +302,7 @@
     asr: "Transcription",
     audio: "Audio", // audio.cpp: one install serving both of the two above
     segment: "Segmentation",
+    "3d": "3D",
     tools: "Tools", // helper binaries (yt-dlp) — never registered as a backend
     custom: "Other",
   };
@@ -346,7 +347,7 @@
   <div class="mb-6">
     <div class="flex items-baseline gap-2 mb-1">
       <h6 >Install a backend</h6>
-      <span class="font-mono text-micro text-txtsecondary truncate">{catalog.root}</span>
+      <span class="text-label text-txtsecondary truncate">{catalog.root}</span>
       <!-- Anything that publishes release assets can be installed the same way
            as the built-ins: pick a build from a real release, and the matching
            rule is worked out from it. -->
@@ -380,7 +381,7 @@
             onclick={() => (tab = g.id)}
           >
             {g.label}
-            <span class="font-mono text-micro text-txtsecondary">{g.comps.length}</span>
+            <span class="text-label text-txtsecondary">{g.comps.length}</span>
             {#if groupHasUpdate(g)}
               <span class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary" use:tip={"Update available"}></span>
             {/if}
@@ -394,8 +395,8 @@
         {@const job = activeJob(comp.id)}
         {@const last = lastJob(comp.id)}
         {@const upd = newerAvailable(comp)}
-        <section class="rounded-md border border-card-border bg-surface/40">
-          <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
+        <section class="rounded-xl bg-secondary/50">
+          <header class="flex items-center gap-2 px-3 py-2">
             <span class="text-[0.8125rem] text-txtmain">{comp.name}</span>
             <!-- The version chip says which BUILD of this backend is selected;
                  it deliberately carries no "in use" colour, because several
@@ -404,17 +405,17 @@
                  different fact gets its own chip below. -->
             {#if comp.active}
               <span
-                class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
+                class="text-label text-txtsecondary"
                 use:tip={"The build this backend would launch"}
               >
                 {comp.active.version} · {comp.active.variant}
               </span>
             {:else if comp.installed.length}
-              <span class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary">
+              <span class="text-label text-txtsecondary">
                 installed, not active
               </span>
             {:else if comp.manual}
-              <span class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary">
+              <span class="text-label text-txtsecondary">
                 manual setup
               </span>
             {/if}
@@ -424,14 +425,14 @@
             {#if comp.installed.length && comp.kind !== ""}
               {#if comp.isDefault}
                 <span
-                  class="font-mono text-micro rounded px-1.5 py-0.5 border border-primary text-primary"
+                  class="text-label text-primary"
                   use:tip={comp.defaultImplicit
                     ? `Used for ${comp.class || comp.kind} models because it is the only backend registered for them; nothing is starred.`
                     : `The ★ auto-pick for ${comp.class || comp.kind} models. Models pinned to another backend keep their pin.`}
                 >in use</span>
               {:else}
                 <span
-                  class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
+                  class="text-label text-txtsecondary"
                   use:tip={comp.defaultOwner
                     ? `${comp.defaultOwner} runs for ${comp.class || comp.kind} models instead`
                     : "Installed, but not what gets launched"}
@@ -439,13 +440,13 @@
               {/if}
             {/if}
             {#if upd}
-              <span class="font-mono text-micro text-primary">update: {upd}</span>
+              <span class="text-label text-primary">update: {upd}</span>
             {:else if comp.active && releases[comp.id]}
-              <span class="font-mono text-micro text-txtsecondary">up to date</span>
+              <span class="text-label text-txtsecondary">up to date</span>
             {/if}
             {#if comp.custom}
               <span
-                class="font-mono text-micro rounded px-1.5 py-0.5 border border-card-border text-txtsecondary"
+                class="text-label text-txtsecondary"
                 use:tip={"A repo you added"}
               >tracked</span>
               <button
@@ -488,7 +489,7 @@
                    how to get it instead of rendering an install button that
                    could only ever fail. -->
               <p class="text-micro text-txtsecondary">{comp.setup}</p>
-              <span class="font-mono text-micro text-txtsecondary">Add its path in the backend list below.</span>
+              <span class="text-label text-txtsecondary">Add its path in the backend list below.</span>
             {:else if !comp.supported}
               <p class="text-micro text-txtsecondary">No build is published for {catalog.os}.</p>
             {:else}
@@ -497,7 +498,7 @@
                    button below them is the one-click path AND the pin-a-specific-
                    build path. A separate "install latest" button was the same
                    action twice. -->
-              <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
+              <div class="flex flex-wrap items-center gap-2 text-label">
                 {#if comp.variants.length > 1}
                   <Select
                     bind:value={variantSel[comp.id]}
@@ -556,7 +557,7 @@
                      picks instead — that is the thing a user can check. -->
                 {@const key = `${comp.id}/${variantSel[comp.id] ?? ""}/${versionSel[comp.id] ?? ""}`}
                 {@const res = resolved[key]}
-                <div class="font-mono text-micro text-txtsecondary">
+                <div class="text-label text-txtsecondary">
                   {#if res?.asset}
                     Downloads <span class="text-txtmain">{res.asset}</span> from {res.tag}
                   {:else if res?.closest}
@@ -577,7 +578,7 @@
                   <div class="h-1.5 rounded bg-card-border overflow-hidden">
                     <div class="h-full bg-primary transition-[width]" style={`width:${progress(job)}%`}></div>
                   </div>
-                  <span class="font-mono text-micro text-txtsecondary">{phaseLabel(job)}</span>
+                  <span class="text-label text-txtsecondary">{phaseLabel(job)}</span>
                 </div>
               {:else if last?.phase === "error"}
                 <span class="font-mono text-micro text-error">{last.error}</span>
@@ -591,7 +592,7 @@
                    the runtime is beside it. -->
               {#if comp.installed.some((b) => b.warning)}
                 <div
-                  class="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-micro text-txtmain"
+                  class="flex items-start gap-2 rounded-xl bg-warning/10 px-2 py-1.5 text-micro text-txtmain"
                 >
                   <AlertTriangle size={13} class="mt-0.5 shrink-0 text-warning" />
                   <!-- The hint carries its own advice — a missing HIP runtime and
@@ -605,7 +606,7 @@
                    earlier, so say plainly when a managed build is on disk but
                    not the thing that actually gets launched. -->
               {#if comp.installed.length && comp.kind !== "" && !comp.isDefault}
-                <div class="flex flex-wrap items-center gap-2 rounded border border-card-border bg-surface/60 px-2 py-1.5">
+                <div class="flex flex-wrap items-center gap-2 rounded-xl bg-secondary/50 px-2 py-1.5">
                   <span class="text-micro text-txtsecondary">
                     {#if comp.defaultOwner && comp.defaultImplicit}
                       Installed, but not in use - <span class="text-txtmain font-mono">{comp.defaultOwner}</span> runs
@@ -633,7 +634,7 @@
                        not a registry pointer, so removing it strands nothing —
                        only a real active build is protected from deletion. -->
                   {#each comp.installed as b (b.version + b.variant)}
-                    <div class="flex items-center gap-2 px-3 py-1.5 font-mono text-micro">
+                    <div class="flex items-center gap-2 px-3 py-1.5 text-label">
                       <span class="text-txtmain">{b.version}</span>
                       <span class="text-txtsecondary">{b.variant}</span>
                       <span class="text-txtsecondary">{fmtBytes(b.sizeBytes)}</span>
@@ -672,7 +673,7 @@
                           ? "Switch to another version before removing this one"
                           : "Remove this build"}
                         aria-label="Remove this build"
-                        class="shrink-0 p-1 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors disabled:opacity-40"
+                        class="shrink-0 p-1 rounded-full text-txtsecondary hover:text-error transition-colors disabled:opacity-40"
                         disabled={(b.active && comp.kind !== "") || !!busy[comp.id]}
                         onclick={() => remove(comp, b.version, b.variant)}
                       ><Trash2 size={13} /></button>
@@ -731,7 +732,7 @@
       <div class="h-8 mb-3 border-b border-card-border"></div>
       <div class="flex flex-col gap-3">
         {#each [0, 1, 2] as i (i)}
-          <div class="h-[5.5rem] rounded-md border border-card-border bg-surface/40"></div>
+          <div class="h-[5.5rem] rounded-xl bg-secondary/50"></div>
         {/each}
       </div>
     </div>

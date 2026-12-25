@@ -3505,8 +3505,8 @@
               {@render hint("--ple. Qwen4 ships a second gguf holding a ~20B-parameter n-gram table. When the build has only file 1, the table is paired from the model's folder or its ngram/ subfolder (BF16 before Q8_0). Empty = that pairing, a path = that file, none = no --ple. A complete set (shard 2 beside file 1) needs nothing here: llama.cpp finds it itself.")}
               {@render knobBadge("ngramFile")}
             </span>
-            <div class="flex items-center gap-2">
-              <input type="text" bind:value={adv.ngramFile} disabled={knobOwned("ngramFile")} class="cfg-input flex-1 font-mono disabled:opacity-40" placeholder={config?.ngramPath || "D:/LLM/Models/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"} spellcheck="false" />
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <input type="text" bind:value={adv.ngramFile} disabled={knobOwned("ngramFile")} class="cfg-input min-w-44 flex-1 font-mono disabled:opacity-40" placeholder={config?.ngramPath || "D:/LLM/Models/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"} spellcheck="false" />
               <button
                 type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
                 disabled={knobOwned("ngramFile")}
@@ -3793,8 +3793,8 @@
                 N-gram table
                 {@render hint("--ple. Empty inherits the Default tab's table; none drops --ple on this variant. The I/O choice inherits too. VRAM is not an option: the engine keeps this table in host memory.")}
               </span>
-              <div class="flex items-center gap-2">
-                <input type="text" value={sv.ngramFile ?? ""} oninput={(e) => (sv.ngramFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
+              <div class="flex flex-wrap items-center justify-end gap-2">
+                <input type="text" value={sv.ngramFile ?? ""} oninput={(e) => (sv.ngramFile = (e.currentTarget as HTMLInputElement).value)} class="cfg-input min-w-44 flex-1 font-mono" placeholder="inherit / none" spellcheck="false" />
                 <button
                   type="button" use:tip={"Browse for an n-gram table .gguf"} aria-label="Browse for an n-gram table file"
                   class="icon-btn shrink-0"

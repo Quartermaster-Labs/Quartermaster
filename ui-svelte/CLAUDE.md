@@ -15,7 +15,7 @@ port-gated into two apps** (`App.svelte` `onMount` fetches `GET /api/mode`):
 
 | Doc | Covers |
 |---|---|
-| [`dashboard.md`](dashboard.md) | Every dashboard route — Dashboard, Downloads menu, Settings + managed backends, the Models spreadsheet, Observe, API keys, and the fork-specific panels (`ModelConfigModal` etc.) |
+| [`dashboard.md`](dashboard.md) | Every dashboard route: Home, Models, a model's own page (Now / Parameters / Requests / Log), Activity, API keys, the Downloads menu, Settings + managed backends, and the LED drawings |
 | [`browse.md`](browse.md) | `/browse` — the Hugging Face model browser: filters, infinite scroll, model-card sanitization, the file table and the fit column |
 | [`playground-chat.md`](playground-chat.md) | `ChatInterface` / `ChatMessage` — server-run turns, reasoning headers, read-aloud, diagrams |
 | [`playground-tools.md`](playground-tools.md) | Modes, tools and the KV-prefix rules: web search, assistant tools, memory, ask wizard, shopping, file attachments |
@@ -56,22 +56,22 @@ changing anything under `ui-svelte/`.
 
 | Dir / file | Role |
 |---|---|
-| `src/main.ts`, `src/App.svelte` | Entry point + root. `App.svelte` fetches `/api/mode` and renders either the dashboard shell (Sidebar + StatusRail + Router) **or** the standalone `PlaygroundApp`. |
+| `src/main.ts`, `src/App.svelte` | Entry point + root. `App.svelte` fetches `/api/mode` and renders either the dashboard shell (Sidebar + Router) **or** the standalone `PlaygroundApp`. |
 | `src/routes/PlaygroundApp.svelte` | Playground root: gates the app behind login (`playgroundAuth` `me`), hydrates server-backed chats/prefs, then mounts `PlaygroundShell`. |
-| `src/routes/PlaygroundShell.svelte` | Playground shell: icon side-rail (Chat / Images / Video / 3D / Speech / Music / Transcription / Decision, hover-expand), the history drawer (`HistoryDrawer`, slides in and pushes the pane, every tab but Transcription and Decision, open state in `historyOpenStore`), logout + username, and the playground Settings modal (**General / Memory / Search / Prompt**). Below `md` the rail and the drawer become sheets; see **Phone layout** under Conventions. |
+| `src/routes/PlaygroundShell.svelte` | Playground shell: `PlaygroundSidebar` (New chat, Search, the rooms, then the saved threads of the room you are in; one component, folds to icons, a sheet on a phone), the open room, and the Settings modal (**General / Memory / Search / Prompt**). The threads of every kind go through `lib/playgroundThreads.ts`. See **Phone layout** under Conventions. |
 | `src/routes/Login.svelte` | Playground username/password sign-in **and** sign-up (hashed; unknown users are rejected, not registered). Opens on the sign-up pane when `GET /auth/accounts` says no account exists yet. |
 | `src/routes/` | Top-level pages mounted by the router. |
 | `src/components/` | Reusable UI components (panels, modals, gauges, charts, tooltips). |
 | `src/components/TitleBar.svelte`, `WindowControls.svelte`, `src/lib/native.ts` | The native app window's caption + the `qm*` bridge. Feature-tested, never build-flagged — see Conventions. |
 | `src/components/UIScaleControl.svelte`, `src/stores/uiScale.ts` | Interface size (`--qm-scale` → `zoom`) as a snapped slider, plus Ctrl+Plus/Minus/0. In Settings → Appearance (with the theme dropdown) and the playground's General settings — not in the sidebar footer. |
 | `src/components/SoftwareUpdate.svelte`, `src/stores/update.ts` | Which build is running, check for a newer one, apply it. Settings → System; shares its state with the sidebar's update button. |
-| `src/components/UpdatePill.svelte`, `WhatsNewModal.svelte`, `src/lib/releaseNotes.ts` | The update offer in the title bar (status rail in a browser) + the release-notes popup, and the passive post-update "New in vX" chip. Popup opened via the `whatsNewOpen` store, host mounted once in App. Notes render through `hubMarkdown.sanitizeHTML` (network content). Never auto-opens. |
+| `src/components/UpdatePill.svelte`, `WhatsNewModal.svelte`, `src/lib/releaseNotes.ts` | The update offer in the title bar (side menu in a browser) + the release-notes popup, and the passive post-update "New in vX" chip. Popup opened via the `whatsNewOpen` store, host mounted once in App. Notes render through `hubMarkdown.sanitizeHTML` (network content). Never auto-opens. |
 | `src/components/TabStrip.svelte`, `src/stores/appTabs.ts` | The app window's browser-style tabs (shell side). |
 | `src/lib/embed.ts`, `src/lib/tabScope.ts`, `src/lib/sessionSync.ts` | The frame side of a tab: embed detection + the postMessage wire, per-tab storage keys, cross-document history convergence. |
 | `src/components/playground/` | The playground's per-mode interfaces and shared widgets. |
 | `src/stores/` | Backend state, SSE wiring, persisted prefs, theme, routing. |
 | `src/lib/` | Framework-agnostic helpers: API client modules, shared `types.ts`, markdown/histogram utilities, the `scrollFade` action. |
-| `index.css` | Theme tokens, dark/light variables, shared component classes (`.card`, `.scroll-fade-y`). |
+| `index.css` | Theme tokens, dark/light variables, shared component classes (`.btn`, `.seg`, `.card`, `.composer-*`, `.scroll-fade-y`). |
 | `site/` | The public GitHub Pages site — `build.mjs` (generator), `content.mjs` (landing copy), `styles.css`. Standalone: plain node + the repo's existing remark/rehype deps, no Svelte, no Vite. Its `/docs` half is the same wiki corpus as the Help modal. |
 | `vite.config.ts`, `svelte.config.js`, `tsconfig.json` | Build / compiler / TS configuration. |
 
@@ -83,7 +83,7 @@ Backend communication is centralized in `src/stores/api.ts`, with shared types i
   auto-reconnect (exponential backoff). The envelope `type` is dispatched to writable stores:
   `modelStatus` → `models`, `logData` → `proxyLogs`/`upstreamLogs`, `metrics` → `metrics`,
   `inflight` → `inFlightRequests`, `liveTokens` → `liveRequests` (one entry per in-flight request, by `request_id`), `backendMetrics` → KV-fill /
-  throughput gauges. `connectionState` drives the title-bar status dot.
+  throughput gauges. `connectionState` drives `ConnectionStatus`.
 - **Polling** covers what SSE doesn't: `startPerfPolling()` (`stores/perf.ts`) calls
   `fetchPerformance()` against `/api/performance` (`stores/vram.ts` derives `vramBreakdown` —
   System / Weights / Draft / KV / Checkpoints / CUDA / Foreign — via `estimateSegments`), and both
@@ -111,7 +111,7 @@ Backend communication is centralized in `src/stores/api.ts`, with shared types i
 `lib/promptEnhance.ts` + the Enhance button in `playground/ImageInterface.svelte` and
 `playground/VideoInterface.svelte`.
 
-Both id fields (the Settings table, and the per-model picker in `ModelConfigModal.svelte`) are
+Both id fields (the Settings table, and the per-model picker in `ModelParameters.svelte`) are
 **free text with a suggestion list, never a dropdown**. Nothing server-side validates
 the id against the catalog: `promptEnhancerFor` resolves any id, row or no row, and the id is
 passed straight through as `model` on the chat request. A closed list would be a rule the UI
@@ -429,42 +429,32 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   Boolean settings use the `Toggle.svelte` switch (`size="sm"` in dense config grids), not a raw
   `<input type="checkbox">`; tick boxes are only for multi-select lists (pick N of M).
 - **Buttons are `.btn` plus modifiers (`index.css`), never hand-rolled hover/case utilities.**
-  `.btn--sm` is always uppercase (confirm dialogs included). `.btn--icon` for glyph-only buttons.
+  A button is a filled pill with no outline, in sentence case. `.btn--icon` for glyph-only buttons.
   Colour: `--primary` (filled), `--primary-outline`, `--ghost`, `--quiet` (the `.seg` look:
   muted label, neutral hover; for per-row actions in a long list). Destructive has three weights:
   `--danger` (filled red) only for an irreversible confirm, `--danger-outline` for a globally
   reachable destructive action (Unload all), `--danger-hover` for removing one row item. Variant
   hovers are written `:hover:not(:disabled)` so they tie `.btn`'s own hover on specificity and win
-  by source order; a bare `:hover` loses to it and the button turns orange. Use `error`, never
+  by source order; a bare `:hover` loses to it. Use `error`, never
   Tailwind's `red-*`/`rose-*`: the token is re-tuned per theme, the palette is not.
-- **One hairline L separates the chrome from the page.** `--color-chrome` (title bar + both apps'
-  side rails) is the same tone as `--color-surface`, so the chrome reads as a raised plane with the
-  page recessed into it. The rule lives on the elements BELOW-RIGHT of the chrome, never on the
-  title bar or the rail's slot: `rounded-tl-lg border-t border-l` on the dashboard's `StatusRail`
-  and on the playground's `<main>`, plus `border-l` on the dashboard's `<main>` to carry the
-  vertical half to the bottom. A `border-b` on the title bar or `border-r` on the rail's slot would
-  cut straight past the `rounded-tl-lg` corner instead of curving into it, and would run the line
-  over the rail as well. Tone-only separation was tried and reverted: every chrome value between
-  flush with the page and ~4 L\* off it either read as a dark gutter or landed close enough to
-  `--color-rail` to erase the status rail's corner. Whatever shows through the NOTCH that corner
-  carves out has to be the side rail's own paint, so both apps put an underlay behind it: the tone
-  (`bg-chrome`), plus `bg-secondary/60` when the first rail row is the active one - rail rows are
-  `h-10`, the same height as the status rail, so only the first can ever reach the corner. The
-  underlay must come first in the DOM with the element in front of it `relative`, or it paints over
-  the thing it is supposed to sit behind.
-- **Phone layout (playground only).** Below Tailwind's `md` (768px) the playground stops being a
-  three-column app, because a 56px rail plus a 260px drawer plus a 310-400px studio panel leaves a
-  390px phone nothing for the thread. `stores/playground.ts` `narrowStore` is the same breakpoint as a
-  matchMedia, for the few things CSS cannot do (closing the history sheet when a thread is opened);
-  everything else is `max-md:` classes so script and CSS cannot disagree.
-  - The rail is a fixed sheet (`navOpenStore`, not persisted) opened by the `md:hidden` menu button
-    in `PaneHeader`, and by a bare band the shell draws for the two tabs with no PaneHeader
-    (Transcription, Decision). `inert` while closed, so its off-screen rows are not tab stops. Picking
-    a row, Help, Settings or Logout closes it. Tailwind v4 gates `hover:` on `(hover: hover)`, which
-    is why the hover-expand never fights the sheet on a touch screen.
-  - The history drawer is an overlay with a scrim instead of a pushed column. `<main>` drops its
-    `rounded-tl-lg border-t border-l` and the notch underlay is hidden: with no rail beside it there
-    is no chrome for the hairline L to separate.
+- **The frame is the page's own tone.** `--color-chrome`, `--color-rail` and `--color-background` are
+  one colour, so there is no seam to draw: the dashboard has one hairline beside its side menu, the
+  playground none. Structure comes from `surface` blocks and space. Before adding a border, check
+  whether a gap already says it.
+- **A component's own `<style>` beats anything in a Tailwind layer**, whatever the specificity. So a
+  `.composer-row button` rule in `index.css` cannot restyle `Select`: give the component a prop
+  (`bare`) instead.
+- **LED drawings share `lib/ledCanvas.ts`**: sharp at any interface scale, one fixed-rate loop, asleep
+  while hidden, 6 Hz and `still` under `prefers-reduced-motion`. Draw lit dots only, no backplate.
+  `LiveLine` is the one "please wait" line. See the table in `DESIGN.md`.
+- **Phone layout (playground only).** Below Tailwind's `md` (768px) the playground is one column.
+  `stores/playground.ts` `narrowStore` is the same breakpoint as a matchMedia, for the few things CSS
+  cannot do; everything else is `max-md:` classes so script and CSS cannot disagree.
+  - The side menu (rooms and threads together) is a sheet with a scrim (`navOpenStore`, not
+    persisted) opened by the `md:hidden` menu button in `PaneHeader`, and by a bare band the shell
+    draws for the two rooms with no PaneHeader (Transcription, Decisions). `inert` while closed, so
+    its off-screen rows are not tab stops. Picking anything closes it. Between 768 and 900px it
+    folds to icons by itself.
   - Studio tabs (Speech, Music, Images, Video, 3D) stack: the side panel goes on top, `max-md:w-full`
     and capped at `max-h-[45%]` (Speech 35%: the voice list matters less than the takes), and the
     panel's own inner scroller takes the overflow. The Images/Video prompt lives IN that panel, so it
@@ -491,12 +481,10 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   anyway. `tap()` is refused on a CDP-attached page; `click()` works and still lands as touch.
   Measure overflow with `scrollWidth > clientWidth` on `overflow-x:auto` elements plus any element
   whose rect passes the viewport's right edge.
-- **`h-10` is the app's row unit.** A sidebar item, the status rail and every page's first
-  toolbar row are all 40px, so the chrome and the page content share one horizontal grid. Give a
-  toolbar `min-h-10` (not `h-10`) wherever its contents can wrap, and `items-stretch` on a tab bar
-  so each tab's underline sits on the ROW's bottom edge instead of its own text box's. Table headers
-  pay for this twice: the global `table th` rule adds `p-2` on top of whatever the cell's content
-  pads with, so a header whose cells hold padded buttons needs `p-0` on the `th`.
+- **A page is `PageTop` + optional `PageTabs` + `Split`** (main column, details at the right; under
+  1024px the panel goes below and both scroll as one). Table headers: the global `table th` rule adds
+  `p-2` on top of whatever the cell's content pads with, so a header whose cells hold padded buttons
+  needs `p-0` on the `th`.
 - **The native window is a feature test, never a build flag.** `src/lib/native.ts` reports
   `isNative` from the presence of the `qm*` functions `internal/nativewin` injects before it
   navigates. The same bundle serves the browser and `quartermaster -app`; nothing is conditionally
@@ -536,7 +524,7 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   `rect.left * scale` — right at 100%, and drifting further from the target the further it sits from
   the top-left corner. That is what untethered every tooltip and popup at any other interface size.
   `lib/uiZoom.ts` (`cssZoom`, `toLocalPx`) is the correction; `lib/tooltip.ts`, `lib/popupPlace.ts` (`Select` +
-  `Combobox`), `MetadataTooltip` and the chat reply anchors all go through it. Ratio math like
+  `Combobox`) and the chat reply anchors all go through it. Ratio math like
   `(e.clientX - r.left) / r.width` is already zoom-safe — both operands are visual — and needs none
   of this.
 - **`h-screen` is shortened, not threaded.** The app measures full-height roots in `h-screen` in six

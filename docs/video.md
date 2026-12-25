@@ -2,7 +2,7 @@
 
 # Video generation
 
-The Video tab renders **short clips** from a text prompt, optionally starting from an image. It runs on the same **stable-diffusion.cpp** `sd-server` backend the Images tab uses, so if image generation already works there is no second engine to install - only the checkpoint and its components.
+**Video** in the playground renders **short clips** from a text prompt, optionally starting from an image. It runs on the same **stable-diffusion.cpp** `sd-server` backend **Pictures** uses, so if image generation already works there is no second engine to install - only the checkpoint and its components.
 
 ## It is asynchronous, and that changes what you can do
 
@@ -32,21 +32,21 @@ Two LTX quirks are worth knowing before you pick a file:
 
 A checkpoint that also denoises a soundtrack needs an **audio VAE** as well, and the audio VAEs are **not interchangeable between families**: MiniMax-H3's and LTX's are unrelated networks over unrelated latents, so each is matched to its own family rather than to whichever one happens to be on disk. If any required piece is missing, config generation still emits the model but writes a `WARNING:` line above it naming what it could not find - a half-wired model is visible rather than silently broken.
 
-Find them under **Browse -> Video**, which lists safetensors video repos as well as GGUF ones.
+Find them under **Discover -> Video**, which lists safetensors video repos as well as GGUF ones.
 
 **On steps and turbo LoRAs**: neither family is distilled, so both sample at the backend's default step count. The 4-step figure quoted for video models belongs to the **turbo LoRAs** (lightx2v and friends), which apply *per request*, not at launch. Pick one in the LoRA picker (or write `<lora:name:1.0>` in the prompt) and then drop the steps; without one, 4 steps renders mush.
 
 ## Generating
 
-Each prompt renders a fresh clip into the thread, the same way the Images tab works.
+Each prompt renders a fresh clip into the thread, the same way **Pictures** works.
 
 **Framing and length**: pick an **aspect** and a **size**, then a **length in seconds**. The rungs are not round numbers on purpose - the backend's grid is defined in *frames*, there are three of them (17k+5 for MiniMax-H3, 8k+1 for LTX, 4n+1 for everything else), and an off-grid number is not rejected, it is silently changed. Only exact values are offered so a clip cannot quietly become a different length than you asked for. LTX is also the one family that rounds **down** rather than up, and it stops at **153 frames**: that is a hard ceiling in the checkpoint's own positional embedding table, not a VRAM judgement, so no card makes a longer single clip possible.
 
 A setting that probably will not fit turns **orange** with the arithmetic behind it: the latent-token count for that size and length against what your card is estimated to hold. It stays selectable, because the estimate ignores VAE tiling and backend offload. If a render does fail, cut length before resolution.
 
-**Controls**: steps, seed, sampler, scheduler, an optional negative prompt, and **LoRAs** from the model's own folder (**Load list** loads the model to enumerate them), each with its own strength. Keeping video LoRAs in a tree of their own (a ComfyUI layout always does) is the **LoRA folder** button in the Models page toolbar while the Video tab is open: it applies to video models only and leaves image models on theirs. Settings -> Backends -> LoRA folder is the fallback for everything with no folder of its own.
+**Controls**: steps, seed, sampler, scheduler, an optional negative prompt, and **LoRAs** from the model's own folder (**Load list** loads the model to enumerate them), each with its own strength. Keeping video LoRAs in a tree of their own (a ComfyUI layout always does) is **LoRA folder** in the three-dots menu of the **Models** page while its **Video** list is open: it applies to video models only and leaves image models on theirs. Settings -> Backends -> LoRA folder is the fallback for everything with no folder of its own.
 
-**Prompt enhancer**: if the model names one (the cogwheel, same two fields the Images tab uses), an **Enhance** button appears next to the prompt. It hands your prompt to a chat model, and the rewrite lands back in the box for you to read and edit before anything renders. Nothing is ever rewritten automatically.
+**Prompt enhancer**: if the model names one (on its **Parameters** tab, the same two fields a picture model has), an **Enhance** button appears next to the prompt. It hands your prompt to a chat model, and the rewrite lands back in the box for you to read and edit before anything renders. Nothing is ever rewritten automatically.
 
 It matters more here than for stills. LTX is trained on **long single-paragraph audio-visual captions**, so a six-word prompt is not merely vague, it is outside the distribution the model was conditioned on, and the result degrades accordingly. Lightricks handles this on their own side the same way: a stock instruct model (`google/gemma-4-E2B-it`, not the projected Gemma that conditions the DiT) driven by one of two system prompts, shipped as `gemma4_t2v_system_prompt.txt` and `gemma4_i2v_system_prompt.txt` in the LTX-2 repo. Those two map onto the two fields: the text one for a prompt with no start frame, the **first frame** one for a prompt that has one, where the caption has to open on the frame that already exists. Paste the text you want into the prompt dialog beside each field; a vision model is the right pick for the first-frame direction, since it is shown the frame.
 
@@ -63,7 +63,7 @@ Models trained for it accept frame conditioning, offered only where it applies:
 
 ## Per-model settings
 
-The cogwheel on a video model carries two knobs the other classes do not:
+The **Parameters** tab of a video model has two knobs the other classes do not:
 
 - **Temporal tiling** decodes the VAE in windows along time, which is the main lever on decode-time VRAM. It is emitted **only for Wan and LTX**, whose VAEs actually implement it; MiniMax-H3's transformer autoencoder has no tiled decode path, and the backend would accept the flag and silently ignore it.
 - **Stream layers** streams the diffusion weights against the VRAM cap instead of pinning them resident, which hands that headroom to the sampler. It only does anything when the weights are offloaded to RAM in the first place: sd.cpp ignores the flag outright when they are resident on the card, so it is emitted alongside offload rather than for every clip.

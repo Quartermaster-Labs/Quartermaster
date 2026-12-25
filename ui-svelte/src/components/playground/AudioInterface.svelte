@@ -7,6 +7,8 @@
   import { transcribeAudio } from "../../lib/audioApi";
   import { playgroundStores } from "../../stores/playgroundActivity";
   import ModelSelector from "./ModelSelector.svelte";
+  import LedChase from "../LedChase.svelte";
+  import LedScene from "../LedScene.svelte";
   import { scrollFade } from "../../lib/scrollFade";
   import { ASR_SAMPLE_RATE, concat, encodeWav, resample, rms } from "../../lib/wav";
   import { Mic, Square, Upload, FileAudio, Copy, Check, Trash2, Download, X, Radio } from "lucide-svelte";
@@ -383,7 +385,7 @@
                     <Mic class="w-4 h-4" /> Start listening
                   </button>
                   {#if !hasModel}
-                    <span class="shrink-0 text-[0.6875rem] text-txtsecondary">Pick a transcription model below first.</span>
+                    <span class="shrink-0 text-label text-txtsecondary">Pick a transcription model below first.</span>
                   {/if}
                 {/if}
 
@@ -393,8 +395,8 @@
                 </div>
 
                 {#if pending > 0}
-                  <span class="shrink-0 inline-flex items-center gap-1.5 text-[0.6875rem] text-txtsecondary tabular-nums">
-                    <span class="inline-block w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
+                  <span class="shrink-0 inline-flex items-center gap-1.5 text-label text-txtsecondary tabular-nums">
+                    <LedChase />
                     {pending}
                   </span>
                 {/if}
@@ -402,7 +404,7 @@
 
               {#if micError}<span class="shrink-0 text-error text-xs">{micError}</span>{/if}
 
-              <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll rounded-xl border border-card-border bg-surface p-3">
+              <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll rounded-xl bg-surface p-3">
                 {#if liveText}
                   <p class="font-serif text-sm leading-relaxed text-txtmain whitespace-pre-wrap">{liveText}</p>
                 {:else}
@@ -414,7 +416,7 @@
                   </div>
                 {/if}
               </div>
-              <p class="shrink-0 text-[0.6875rem] text-txtsecondary px-1">
+              <p class="shrink-0 text-label text-txtsecondary px-1">
                 Text updates about every {POLL_SEC}s as you speak and may revise itself; it settles at each pause (or every {MAX_WINDOW}s). Stopping saves the whole run to the library.
               </p>
             </div>
@@ -432,14 +434,14 @@
             >
               {#if isTranscribing}
                 <div class="text-center text-txtsecondary">
-                  <div class="inline-block w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mb-2"></div>
-                  <p class="reason-shimmer-white text-[0.8125rem]">Transcribing audio…</p>
+                  <LedScene />
+                  <p class="text-label font-medium text-txtmain">Transcribing audio…</p>
                 </div>
               {:else if selectedFile}
                 <div class="flex flex-col items-center gap-2 text-txtsecondary p-4">
                   <FileAudio class="w-8 h-8 opacity-60" strokeWidth={1.5} />
                   <p class="text-[0.8125rem] font-medium text-txtmain">{selectedFile.name}</p>
-                  <p class="text-[0.6875rem]">{formatFileSize(selectedFile.size)}</p>
+                  <p class="text-label">{formatFileSize(selectedFile.size)}</p>
                   <div class="flex items-center gap-2 mt-1">
                     <button
                       class="px-2.5 py-1 rounded-md bg-primary text-btn-primary-text text-[0.8125rem] font-medium hover:bg-primary-hover disabled:opacity-40 transition-colors"
@@ -461,7 +463,7 @@
                   <Upload class="w-8 h-8 opacity-40" strokeWidth={1.5} />
                   <p class="text-[0.8125rem]">Drop an audio file here</p>
                   <button class="text-[0.8125rem] text-primary hover:underline" onclick={() => fileInput?.click()}>or browse files</button>
-                  <p class="text-[0.6875rem] mt-2">{ACCEPTED_FORMATS.join(", ")} · max 25MB</p>
+                  <p class="text-label mt-2">{ACCEPTED_FORMATS.join(", ")} · max 25MB</p>
                 </div>
               {/if}
             </div>
@@ -500,14 +502,14 @@
           {:else}
             <div class="flex flex-col gap-3 pb-6 px-1">
               {#each entries as e (e.id)}
-                <div class="rounded-xl border border-card-border bg-surface p-2 flex flex-col gap-1.5">
+                <div class="rounded-xl bg-surface p-2 flex flex-col gap-1.5">
                   <div class="flex items-center gap-1.5">
                     {#if e.source === "live"}
                       <Mic class="w-3.5 h-3.5 shrink-0 text-txtsecondary" />
                     {:else}
                       <FileAudio class="w-3.5 h-3.5 shrink-0 text-txtsecondary" />
                     {/if}
-                    <span class="flex-1 min-w-0 truncate text-[0.6875rem] text-txtsecondary">{e.label}</span>
+                    <span class="flex-1 min-w-0 truncate text-label text-txtsecondary">{e.label}</span>
                     <button class="shrink-0 p-1 rounded hover:bg-secondary text-txtsecondary" onclick={() => copyEntry(e)} use:tip={"Copy"}>
                       {#if copiedId === e.id}<Check class="w-4 h-4 text-green-500" />{:else}<Copy class="w-4 h-4" />{/if}
                     </button>
@@ -526,7 +528,7 @@
         </div>
 
         {#if entries.length > 0}
-          <div class="shrink-0 flex items-center gap-2 pt-3 mt-2 border-t border-card-border text-[0.6875rem] text-txtsecondary">
+          <div class="shrink-0 flex items-center gap-2 pt-3 mt-2 text-label text-txtsecondary">
             <span class="tabular-nums">{entries.length} transcript{entries.length === 1 ? "" : "s"}</span>
             <div class="flex-1"></div>
             <button class="inline-flex items-center gap-1 hover:text-txtmain transition-colors" onclick={() => (entries = [])}>

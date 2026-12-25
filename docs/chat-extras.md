@@ -2,7 +2,7 @@
 
 # Chat: files, diagrams, questions and more
 
-Features of the Chat tab that sit around the basic conversation. Reasoning levels, tools, Rewrite mode, read-aloud, the queue and compaction are in the Chat article; this one covers the rest.
+Features of the chat that sit around the basic conversation. Reasoning levels, tools, Rewrite mode, read-aloud, the queue and compaction are in the Chat article; this one covers the rest.
 
 ## Files the assistant creates
 
@@ -35,11 +35,11 @@ A drawn diagram or chart has a **Source** toggle to show the underlying text, an
 
 ## YouTube links
 
-A YouTube link in a message is shown as a card with the thumbnail, title and channel; clicking opens the video in a new tab (at most three cards per message). In the composer, each distinct link you type or paste gets a preview card above the box, with an **X** on hover to remove that link from your message. The link is underlined in the text box: dotted while it is being looked up, solid once it is valid. A video that cannot be looked up (private, deleted, or you are offline) gets neither underline nor card. Reading a video's transcript is a separate feature, covered in the YouTube article.
+A YouTube link in a message is shown as a card with the thumbnail, title and channel; clicking opens the video in a new tab (at most three cards per message). In the message box, each distinct link you type or paste gets a preview card above the box, with an **X** on hover to remove that link from your message. The link is underlined in the text box: dotted while it is being looked up, solid once it is valid. A video that cannot be looked up (private, deleted, or you are offline) gets neither underline nor card. Reading a video's transcript is a separate feature, covered in the YouTube article.
 
 ## Attaching files
 
-Use the paperclip, paste, or drag files onto the chat pane. A dropped folder is rejected.
+Use the plus button, paste, or drag files onto the chat pane. A dropped folder is rejected.
 
 - **Documents**: text and code files (txt, md, csv, json, yaml, xml, html, log, sql, diff and most source-code extensions), PDF and DOCX. They are read in your browser and show as collapsible chips. Up to 5 documents per message, 32 MB each. A message with documents attached cannot be edited afterwards.
 - **Images**: JPG, PNG, GIF and WebP (WebP, AVIF and HEIC are re-encoded to PNG when attached), up to 5 per message, 20 MB each.
@@ -48,7 +48,7 @@ Use the paperclip, paste, or drag files onto the chat pane. A dropped folder is 
 
 ### Images and text-only models
 
-The paperclip is never disabled. If you attach an image while a text-only model is selected and that model has a vision variant, Quartermaster switches to the vision variant for you, starts loading it, and shows "Switched to the vision variant". The switch happens when you pick the file, so attaching a PDF does not change the model. To go back, pick the text model again in the model picker. If the model has no vision variant you get "This model can't read images. Pick a vision model, or attach a document instead."
+The plus button is never disabled. If you attach an image while a text-only model is selected and that model has a vision variant, Quartermaster switches to the vision variant for you, starts loading it, and shows "Switched to the vision variant". The switch happens when you pick the file, so attaching a PDF does not change the model. To go back, pick the text model again in the model picker. If the model has no vision variant you get "This model can't read images. Pick a vision model, or attach a document instead."
 
 ## Chat titles
 
@@ -56,7 +56,7 @@ A new chat gets a short automatic title (six words at most) written by the chat 
 
 ## Smaller things worth knowing
 
-- **Each chat remembers its model.** Opening an old chat selects the model it used, and the model starts loading while you type, so the first answer does not wait for a load. The dashboard's Chat button on a model opens a fresh chat pinned to that model.
+- **Each chat remembers its model.** Opening an old chat selects the model it used, and the model starts loading while you type, so the first answer does not wait for a load. On the dashboard, **Load and chat** in a model's three-dots menu opens a fresh chat pinned to that model.
 - **The date is fixed per chat**, so the start of the conversation stays unchanged for caching. If you come back on a later day, a date note is added for the model.
 - **Live status** under the reply says what a tool is doing: "Searching for ...", "Reading <site>", "Reading the transcript", "Checking the exchange rate", "Remembering that".
 - **Empty chats are not saved.** A chat that never produced an answer, or only errored, disappears when you leave it; one with its own instructions is kept.

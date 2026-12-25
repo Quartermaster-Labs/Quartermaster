@@ -61,6 +61,8 @@ export const reasoningEffortStore = userPref<string>("playground-reasoning-effor
 // Read-aloud: the TTS model the chat tab's speaker button uses. Empty = the
 // button is inert (nothing picked yet). Separate from the Speech tab's model so
 // reading a reply out doesn't hijack whatever that tab is set up for.
+// The model behind pictures made in the chat; blank = the first one installed.
+export const chatPictureModelStore = userPref<string>("playground-chat-picture-model", "");
 export const chatTtsModelStore = userPref<string>("playground-chat-tts-model", "");
 // The voice is kept PER MODEL (see lib/voices pickedVoice): read-aloud and the
 // Speech tab agree whenever they use the same model, and never fight over a
@@ -121,12 +123,8 @@ export const SHOPPING_MIN_SEARCHES = 12;
 export const searchThrottleMsStore = userPref<number>("playground-search-throttle-ms", 500);
 export const searchDedupeStore = userPref<boolean>("playground-search-dedupe", true);
 
-// History drawer open state, one for every tab. Shared so the rail icon (click
-// the active tab again) and each pane's header toggle drive the same drawer.
-export const historyOpenStore = persistentStore<boolean>("playground-history-open", false);
-
-// Phone layout: below Tailwind's `md` (768px) the side rail and the history
-// drawer stop taking a column and become sheets over the pane. Same breakpoint
+// Phone layout: below Tailwind's `md` (768px) the side menu stops
+// taking a column and becomes a sheet over the pane. Same breakpoint
 // as every `max-md:` class that styles them, so script and CSS cannot disagree.
 // The query is in CSS pixels of the zoomed document's viewport, which is what
 // the `max-md:` media queries see too.

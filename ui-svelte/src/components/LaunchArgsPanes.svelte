@@ -92,7 +92,7 @@
     rows="6"
     disabled={customArgsOff && !variant}
     placeholder={placeholder}
-    class="mt-2 w-full rounded-xl border bg-[var(--color-field)] {blocking
+    class="mt-2 w-full rounded-xl border bg-field {blocking
       ? 'border-error'
       : 'border-transparent'} p-3 text-xs font-mono whitespace-pre-wrap break-all resize-y text-txtmain {customArgsOff && !variant
       ? 'opacity-50'
@@ -116,7 +116,7 @@
     Final launch arguments
   </summary>
   {#if layers?.tokens?.length}
-    <div class="mt-2 max-h-56 overflow-auto rounded-xl bg-[var(--color-field)] p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
+    <div class="mt-2 max-h-56 overflow-auto rounded-xl bg-field p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
       {#each layers.tokens as t, i (i)}{#if t.section}<span class="block mt-2 text-txtsecondary"># {t.section}</span>{/if}<span
           class={t.suppressed
             ? "text-txtsecondary/50 line-through"

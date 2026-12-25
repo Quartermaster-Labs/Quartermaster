@@ -3,6 +3,12 @@
 `src/components/playground/`. The chat surface is in
 [`playground-chat.md`](playground-chat.md).
 
+**Shared by the rooms.** `AudioPlayer.svelte` draws the waveform as lit dots (played part orange; click or
+arrow keys to seek; `rate` for playback speed). A picture or clip being made is `PaintingFire`, sized like
+the result, its height what is left to do; before and after the sampler steps (`painting` is false) it is
+a `LiveLine`, because the encode and decode bars count something else. `Select.svelte` in this folder is
+its own thing: options that warn or are refused, clipped to the panel it opens in.
+
 ## `ImageInterface.svelte`
 
 Full SD image-gen UI: txt2img/img2img (`ImageGenMode`), denoise/hires (`enable_hr`), reference
@@ -17,7 +23,7 @@ whenever the turn count or the thread changes, so a new render or a regenerate a
 
 **Batch** (Settings → Batch, `sdapi batch_size` → sd.cpp `batch_count`, capped at `MAX_BATCH`):
 N images per prompt, rendered sequentially with the seed incrementing per image — the step bar
-therefore restarts per image (the in-flight row shows `×N`). Each turn keeps a **picked** image
+therefore restarts per image (the running picture says "N pictures, one after the other"). Each turn keeps a **picked** image
 index (numbered segment in the canvas toolbar, batch>1 only) that the reply/copy/download/upscale
 actions act on.
 
@@ -45,7 +51,7 @@ enqueues a `QueuedJob` instead of being refused. The job carries a **snapshot** 
 (`captureParams()` → `GenParams`: model, size, steps, cfg, seed, sampler, scheduler, LoRAs,
 denoise, negative, batch, the edit-mode flags), so changing the panel afterwards only affects the
 *next* job you queue. `runningParams` is the snapshot of the in-flight job and is what the progress
-parser, the `×N` batch badge and `cancelGeneration()`'s unload read - never the live panel, which
+parser, the batch line and `cancelGeneration()`'s unload read - never the live panel, which
 the user may have already retargeted at another model.
 
 A queued job whose source image is implicit (no attachment, no mask, no skip-base) stores

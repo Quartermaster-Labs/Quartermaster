@@ -118,7 +118,7 @@
     {/if}
     <div class="relative ml-auto">
       <Search size={15} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-txtsecondary" />
-      <input type="text" bind:value={search} placeholder="Model, address or code" aria-label="Find a request" class="h-9 w-60 rounded-full bg-[var(--color-field)] pl-9 pr-8 text-sm placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+      <input type="text" bind:value={search} placeholder="Model, address or code" aria-label="Find a request" class="h-9 w-60 rounded-full bg-field pl-9 pr-8 text-sm placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
       {#if search}<button class="absolute right-3 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain" aria-label="Clear" onclick={() => (search = "")}><X size={14} /></button>{/if}
     </div>
   </div>

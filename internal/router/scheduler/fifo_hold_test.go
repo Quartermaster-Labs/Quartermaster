@@ -219,3 +219,41 @@ func TestFIFO_PositionZeroOnPromotion(t *testing.T) {
 		t.Fatalf("position=%d want 0 once promoted into the swap", got)
 	}
 }
+
+// A chat that asks for a picture between two rounds loads another model while
+// its own chat model is held for it. That hold is for the chat's benefit, so it
+// must not make the chat wait, and it must still stop everybody else, including
+// when a second conversation is on the same model.
+func TestFIFO_HoldDoesNotBlockItsOwnConversation(t *testing.T) {
+	from := func(model, conv string) HandlerReq {
+		r := req(model)
+		r.Conv = conv
+		return r
+	}
+	for _, c := range []struct {
+		name   string
+		served []string // conversations that used model a, one after the other
+		asks   string
+		starts int
+	}{
+		{"own hold", []string{"chat"}, "chat", 1},
+		{"someone else's hold", []string{"chat"}, "other", 0},
+		{"no conversation named", []string{""}, "", 0},
+		{"shared hold", []string{"other", "chat"}, "chat", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			eff := newFakeEffects()
+			eff.states["a"] = process.StateReady
+			eff.states["b"] = process.StateStopped
+			s := holdFIFO(&stubPlanner{evict: map[string][]string{"b": {"a"}}}, eff)
+			for _, conv := range c.served {
+				s.OnRequest(from("a", conv))
+				s.OnServeDone(ServeDoneEvent{ModelID: "a"})
+			}
+			s.OnRequest(from("b", c.asks))
+			if got := eff.startsFor("b"); got != c.starts {
+				t.Fatalf("StartSwap(b)=%d want %d", got, c.starts)
+			}
+		})
+	}
+}

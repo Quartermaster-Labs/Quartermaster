@@ -17,6 +17,27 @@ Pure helpers live in `chatHelpers.ts` (`quotePrefix`, `TEMP_STEPS`/`TEMP_LABELS`
 `nearestTempIdx`, `dateLineFor`/`dateChangeNote`/`localDay`, `REWRITE_SYSTEM`, attach limits + `validateImageFile`/
 `fileToDataUrl`).
 
+### An empty chat
+
+`fresh` (no messages): the Q in lit dots (`LedMark`), "What can I help you with?", the composer in the
+middle of the page and a row of `suggestions`. A suggestion either starts a composer mode (Make a
+picture, Read aloud), opens the file picker (Write down a recording, Summarise a file) or turns web
+search on. One that no installed model can serve is not shown. An empty chat has no row in the side
+menu (`THREADS[kind].blank`): it is the New chat button's page, and the button is lit while it is open.
+
+### Composer modes: Picture and Read aloud
+
+`mode` puts a tag on the composer and sends ONE message past the chat model. The turn carries
+`direct: {tool, args}` (`lib/makeTools.ts` `directCall`) and the server runs that tool as if a model had
+called it, so the result, its card and its replay are the same either way. The user's message keeps
+`make` (kind, model, shape, voice, the picture to change), which is what Regenerate runs again.
+`forModel()` drops `make` and sends only the text. Direct turns skip naming and compaction and do not
+change the model the chat remembers.
+
+"Change" under a picture is the same mode with `from` set; "Another one" repeats it with a new seed.
+`pictureModels` leaves out models known (by name, nothing in the catalog says so) to need a picture
+first.
+
 ### Finished before the turn is
 
 `isStreaming` on a bubble is `genId === activeChatId && !answerDone`, not just `genId`. The server
@@ -201,10 +222,15 @@ midnight (or on a device with another locale), and a hybrid model then re-read t
 its count churns with every tool round. "Done" here means the server's `answer` delta, not `done`:
 see [Finished before the turn is](#finished-before-the-turn-is).
 
-## `ChatMessage.svelte`: paced reveal, burn-in and the spinning mark
+## `ChatMessage.svelte`: waiting, paced reveal and burn-in
 
-`lib/burnReveal.ts` + the `pacing` / `burn` blocks in `ChatMessage.svelte`, `.qm-burn` /
-`.qm-follow` / `.qm-spin` in `index.css`, the mark itself in `components/QmMark.svelte`.
+**One line says what is being waited for**: `LiveLine`, a `LedScene` and words ("Thinking", "Searching for
+...", "Waiting for the graphics card: ..."), with a percentage when the server knows one. Every wait in
+the chat goes through it; there is no spinner and no shimmering text. `paint` (the server's delta)
+replaces it with `PaintingFire`.
+
+`lib/burnReveal.ts` + the `pacing` / `burn` blocks in `ChatMessage.svelte`, `.qm-burn` / `.qm-follow` in
+`index.css`.
 
 - **Paced reveal, in batches.** An assistant turn shows `rawText.slice(0, shownLen)`. Every
   `POLL_MS` the reveal checks whether the sweep is free (`sweepUntil`); if so, `batchEnd` releases
@@ -235,15 +261,12 @@ see [Finished before the turn is](#finished-before-the-turn-is).
   `.katex`, `button` and `[data-burn-skip]` are left alone. Once the stream is over and the last
   word has cooled, `settle` unwraps every span: a completed block is never re-rendered, so its
   spent spans would otherwise stay in the finished answer for good.
-- **The mark.** Before the first token it spins (slower while the model loads) beside the usual
-  shimmering, dot-cycling label. The label stays: a cold swap and a one-second prefill are
-  indistinguishable as a bare spinner. Once text arrives the label goes and the mark keeps
-  spinning at the left edge, one line below the line the sweep is on (`pathAt(sweepPath, now)`
-  in a rAF loop, eased by a CSS transition), until the reveal drains; hidden while reasoning or
-  searching. It moves only vertically. In flow under the text it looked fixed on screen, since
-  autoscroll keeps the bottom of the list at the bottom of the view. An earlier version rolled it along the text ahead of each word; on a fast model it
-  was a blur, and the geared-roll and strobe math it needed was not worth what it added.
-- `prefers-reduced-motion` turns off the burn and the spin; the pacing stays.
+- **The chase.** While text arrives a `LedChase` (twelve dots running round a square) sits at the left
+  edge, one line below the line the sweep is on (`pathAt(sweepPath, now)` in a rAF loop, eased by a
+  CSS transition), until the reveal drains; hidden while reasoning or searching. It moves only
+  vertically. In flow under the text it looked fixed on screen, since autoscroll keeps the bottom of
+  the list at the bottom of the view.
+- `prefers-reduced-motion` turns off the burn and stills the dots; the pacing stays.
 
 ## `ChatMessage.svelte` — read-aloud
 

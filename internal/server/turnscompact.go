@@ -94,7 +94,7 @@ func (s *Server) handleTurnCompact(w http.ResponseWriter, r *http.Request) {
 // so the forwarded prompt is a continuation of what the slot holds.
 func (tm *turnManager) compactMessages(user string, start turnStart) ([]json.RawMessage, error) {
 	var base []json.RawMessage
-	if err := json.Unmarshal(tm.pg.inlineMedia(user, start.Messages), &base); err != nil {
+	if err := json.Unmarshal(tm.pg.inlineMedia(user, dropSearchFiles(start.Messages)), &base); err != nil {
 		return nil, err
 	}
 	if len(start.Tools) > 0 {

@@ -25,6 +25,7 @@
   import AudioPlayer from "./AudioPlayer.svelte";
   import TakeSpotlight from "./TakeSpotlight.svelte";
   import PaneHeader from "./PaneHeader.svelte";
+  import LedChase from "../LedChase.svelte";
   import { newSpeechChat } from "../../lib/playgroundThreads";
 
   // Speech studio. Left: a voice panel that fills the height (voice list +
@@ -699,8 +700,8 @@
     <div class="flex-1 min-h-0 flex max-md:flex-col">
       <!-- LEFT: voice panel. voice_design lists user presets; every other model
            type lists the server's voices. -->
-      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[35%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
-        <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
+      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[35%] shrink-0 flex flex-col min-h-0 bg-rail max-md:border-b border-card-border-inner">
+        <div class="flex items-center gap-2 pl-4 pr-2 h-10 shrink-0">
           <span class="text-micro font-medium text-txtsecondary">{isVoiceDesign ? "Voice preset" : "Voice"}</span>
           {#if !isVoiceDesign}
             <span
@@ -708,7 +709,7 @@
               use:tip={modelReady || voicesOffline ? "Voice list is live" : "Model not loaded - voice list is from cache"}
             ></span>
           {/if}
-          <span class="font-mono text-micro text-txtsecondary tabular-nums">{isVoiceDesign ? allPresets.length : availableVoices.length}</span>
+          <span class="text-label text-txtsecondary tabular-nums">{isVoiceDesign ? allPresets.length : availableVoices.length}</span>
           {#if !isVoiceDesign}
             <button
               class="icon-btn ml-auto"
@@ -740,7 +741,7 @@
               type="text"
               placeholder="Filter voices…"
               onkeydown={(e) => e.key === "Escape" && (voiceQuery = "")}
-              class="w-full rounded border border-card-border bg-background pl-7 pr-2 py-1 text-xs focus:outline-none focus:border-primary"
+              class="w-full rounded-xl border border-transparent bg-field pl-7 pr-2 py-1 text-xs focus:outline-none focus:border-primary"
             />
           </div>
         {/if}
@@ -750,7 +751,7 @@
           <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col p-2">
             {#each allPresets as p (p.name)}
               <div
-                class="group flex items-center gap-2 pr-1 rounded-md {$selectedPresetStore === p.name ? 'bg-secondary text-txtmain shadow-[inset_2px_0_var(--color-primary)]' : 'text-txtmain hover:bg-secondary/50'}"
+                class="group flex items-center gap-2 pr-1 rounded-md {$selectedPresetStore === p.name ? 'bg-secondary text-txtmain' : 'text-txtmain hover:bg-secondary/50'}"
               >
                 <button class="flex-1 min-w-0 flex flex-col items-start px-3 py-1.5 text-left" onclick={() => selectedPresetStore.set(p.name)}>
                   <span class="truncate w-full text-[0.8125rem] font-medium">{p.name}</span>
@@ -776,7 +777,7 @@
               </div>
             {/each}
           </div>
-          <div class="shrink-0 px-4 py-2.5 border-t border-card-border-inner">
+          <div class="shrink-0 px-4 py-2.5">
             <button class="btn btn--sm inline-flex items-center gap-1.5" onclick={() => openPreset()}>
               <Plus class="w-3.5 h-3.5" /> Design a voice
             </button>
@@ -785,7 +786,7 @@
           <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col p-2">
             {#each shownVoices as v (v)}
               <div
-                class="group flex items-center gap-2 pr-1 rounded-md {selectedVoice === v ? 'bg-secondary text-txtmain shadow-[inset_2px_0_var(--color-primary)]' : 'text-txtmain hover:bg-secondary/50'}"
+                class="group flex items-center gap-2 pr-1 rounded-md {selectedVoice === v ? 'bg-secondary text-txtmain' : 'text-txtmain hover:bg-secondary/50'}"
               >
                 <button
                   class="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 text-[0.8125rem] text-left"
@@ -812,7 +813,7 @@
           <!-- Voice cloning (base models). tts-server accepts a clone on any model,
                but only base models need it — custom_voice ships its own speakers. -->
           {#if isBaseModel}
-            <div class="shrink-0 px-4 py-2.5 border-t border-card-border-inner">
+            <div class="shrink-0 px-4 py-2.5">
               <button class="btn btn--sm inline-flex items-center gap-1.5" onclick={openClone}>
                 <Plus class="w-3.5 h-3.5" /> Clone a voice
               </button>
@@ -826,13 +827,13 @@
         <!-- Takes header: playback volume + auto-play live with the clips they act on. -->
         <div class="flex items-center gap-2.5 h-10 shrink-0">
           <span class="text-micro font-medium text-txtsecondary">Takes</span>
-          <span class="font-mono text-micro text-txtsecondary tabular-nums">{turns.length}</span>
+          <span class="text-label text-txtsecondary tabular-nums">{turns.length}</span>
           <div class="ml-auto flex items-center gap-2">
             <VolumeX class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
             <input type="range" min="0" max="1" step="0.01" bind:value={$volumeStore} class="w-24 max-sm:w-14 accent-primary" aria-label="Playback volume" />
             <Volume2 class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
-            <span class="font-mono text-micro text-txtsecondary tabular-nums w-9 text-right">{Math.round($volumeStore * 100)}%</span>
-            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 border-l border-card-border-inner text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
+            <span class="text-label text-txtsecondary tabular-nums w-9 text-right">{Math.round($volumeStore * 100)}%</span>
+            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
               <Toggle size="sm" bind:checked={$autoPlayStore} />
               Auto-play
             </label>
@@ -856,12 +857,12 @@
               {#each pagedTurns as item (item.ti)}
                 {@const t = item.t}
                 {@const ti = item.ti}
-                <div class="relative min-w-0 rounded-[0.625rem] border bg-surface p-3 flex flex-col gap-2 {focused && focus?.ti === ti ? 'border-primary/50' : 'border-card-border'} {menuIdx === ti ? 'z-30' : ''}">
+                <div class="relative min-w-0 rounded-[1.125rem] border bg-surface p-3 flex flex-col gap-2 {focused && focus?.ti === ti ? 'border-primary/50' : 'border-transparent'} {menuIdx === ti ? 'z-30' : ''}">
                   {#if editingIdx === ti}
                     <!-- Edit mode: textarea replaces the card body. -->
                     <div class="flex flex-col gap-2">
                       <textarea
-                        class="w-full px-2.5 py-1.5 rounded-lg border border-card-border bg-background text-[0.8125rem] resize-none focus:outline-none focus:border-primary"
+                        class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-[0.8125rem] resize-none focus:outline-none focus:border-primary"
                         rows="3"
                         bind:value={editText}
                         onkeydown={editKeyDown}
@@ -884,20 +885,20 @@
                       <!-- In-flight: spinner + label + elapsed. -->
                       <div class="flex items-center justify-between gap-2 h-8">
                         <div class="flex items-center gap-2 text-txtsecondary">
-                          <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                          <span class="reason-shimmer-white font-medium text-xs">Generating speech…</span>
+                          <LedChase />
+                          <span class="text-label font-medium text-txtmain">Generating speech…</span>
                         </div>
-                        <span class="font-mono text-micro text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
+                        <span class="text-label text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
                       </div>
                     {/if}
 
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="truncate rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary">{t.voice || "Default"}</span>
+                      <span class="truncate text-label text-txtsecondary">{t.voice || "Default"}</span>
                       {#if t.model}
-                        <span class="truncate min-w-0 rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary" use:tip={t.model}>{t.model}</span>
+                        <span class="truncate min-w-0 text-label text-txtsecondary" use:tip={t.model}>{t.model}</span>
                       {/if}
                       {#if t.secs}
-                        <span class="shrink-0 font-mono text-micro text-txtsecondary tabular-nums" use:tip={"Generation time"}>{t.secs.toFixed(1)}s</span>
+                        <span class="shrink-0 text-label text-txtsecondary tabular-nums" use:tip={"Generation time"}>{t.secs.toFixed(1)}s</span>
                       {/if}
                       <div class="ml-auto flex items-center shrink-0">
                         {#if t.audio}
@@ -949,14 +950,14 @@
         {#if pageCount > 1}
           <div class="shrink-0 flex items-center justify-center gap-3 pt-2">
             <button class="btn btn--sm" onclick={() => (page = Math.max(1, page - 1))} disabled={page <= 1}>Prev</button>
-            <span class="font-mono text-micro text-txtsecondary tabular-nums">{page} / {pageCount}</span>
+            <span class="text-label text-txtsecondary tabular-nums">{page} / {pageCount}</span>
             <button class="btn btn--sm" onclick={() => (page = Math.min(pageCount, page + 1))} disabled={page >= pageCount}>Next</button>
           </div>
         {/if}
 
         <!-- Composer: text, then one control row (voice, model, length, speak). -->
         <div class="shrink-0 pt-2.5 pb-3">
-          <div class="rounded-[1.125rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
+          <div class="rounded-[1.75rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
             <textarea
               bind:this={promptEl}
               class="block w-full bg-transparent px-4 pt-3.5 pb-1.5 text-sm leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pretty-scroll min-h-[3rem] max-h-[calc(40vh/var(--qm-scale))]"
@@ -984,7 +985,7 @@
                   dropUp
                 />
               </div>
-              <span class="ml-auto shrink-0 font-mono text-micro text-txtsecondary tabular-nums">{prompt.length} chars</span>
+              <span class="ml-auto shrink-0 text-label text-txtsecondary tabular-nums">{prompt.length} chars</span>
               {#if isGenerating}
                 <button class="btn btn--icon !rounded-full w-8 h-8 shrink-0" onclick={cancelGeneration} use:tip={"Stop"} aria-label="Stop">
                   <Square class="w-3.5 h-3.5" fill="currentColor" />
@@ -1001,10 +1002,6 @@
                 </button>
               {/if}
             </div>
-          </div>
-          <div class="hidden sm:flex justify-center gap-4 mt-2 text-micro text-txtsecondary select-none">
-            <span><kbd class="font-mono">Enter</kbd> speak</span>
-            <span><kbd class="font-mono">Shift+Enter</kbd> new line</span>
           </div>
         </div>
       </div>
@@ -1031,7 +1028,7 @@
           {#if cloneStep === "choose"}
             <!-- Step 1: name + method. -->
             <input
-              class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
+              class="w-full px-3 py-2 rounded-xl border border-transparent bg-field text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
               placeholder="Voice name"
               bind:value={newVoiceName}
             />
@@ -1043,7 +1040,7 @@
               >
                 <Mic class="w-6 h-6" />
                 <span class="text-[0.8125rem] font-medium">Clone live</span>
-                <span class="text-[0.6875rem] text-txtsecondary text-center">Read a short passage aloud</span>
+                <span class="text-label text-txtsecondary text-center">Read a short passage aloud</span>
               </button>
               <div class="w-px bg-card-border"></div>
               <button
@@ -1053,7 +1050,7 @@
               >
                 <Upload class="w-6 h-6" />
                 <span class="text-[0.8125rem] font-medium">Clone from clip</span>
-                <span class="text-[0.6875rem] text-txtsecondary text-center">Upload a WAV or MP3 sample</span>
+                <span class="text-label text-txtsecondary text-center">Upload a WAV or MP3 sample</span>
               </button>
             </div>
           {:else if cloneStep === "live"}
@@ -1097,13 +1094,13 @@
             </div>
           {:else}
             <!-- Step 2b: upload a clip. -->
-            <label class="flex items-center gap-2 px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] text-txtsecondary hover:bg-secondary cursor-pointer truncate">
+            <label class="flex items-center gap-2 px-3 py-2 rounded-md bg-surface text-[0.8125rem] text-txtsecondary hover:bg-secondary cursor-pointer truncate">
               <Upload class="w-4 h-4 shrink-0" />
               <span class="truncate">{newVoiceFile ? newVoiceFile.name : "Choose a WAV or MP3 sample…"}</span>
               <input type="file" accept="audio/wav,audio/mpeg,audio/mp3,.wav,.mp3" class="hidden" onchange={onVoiceFile} />
             </label>
             <textarea
-              class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
+              class="w-full px-3 py-2 rounded-xl border border-transparent bg-field text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
               rows="2"
               placeholder="Type exactly what is said in the clip"
               bind:value={newVoiceRefText}
@@ -1139,12 +1136,12 @@
             </button>
           </div>
           <input
-            class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
+            class="w-full px-3 py-2 rounded-xl border border-transparent bg-field text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
             placeholder="Preset name"
             bind:value={presetName}
           />
           <textarea
-            class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
+            class="w-full px-3 py-2 rounded-xl border border-transparent bg-field text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
             rows="4"
             placeholder="Describe the voice - e.g. “a calm elderly man with a slight rasp, speaking slowly and warmly”"
             bind:value={presetInstr}

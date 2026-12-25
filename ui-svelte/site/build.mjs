@@ -307,8 +307,8 @@ function sectionHead(key) {
 /**
  * The ember streaks behind the hero.
  *
- * Same colour ramp the app's own inference readout uses (STREAM_HEAT in
- * InferenceFeedback.svelte): the page's one piece of decoration is the thing the
+ * Same colour ramp the app's own inference readout uses
+ * (src/lib/fireField.ts): the page's one piece of decoration is the thing the
  * product actually shows you while a model is decoding, not a stock glow.
  *
  * Each streak is one element carrying its own timing as custom properties, and

@@ -31,6 +31,8 @@
     ariaLabel?: string;
     /** Render the closed value + the list in the mono face (quants, paths, ids). */
     mono?: boolean;
+    /** No field around it: a word with a chevron, for a row of buttons. */
+    bare?: boolean;
     /** Hover/focus hint on the trigger (the `tip` action, not a native title). */
     tooltip?: string;
     onchange?: (value: string) => void;
@@ -46,6 +48,7 @@
     disabled = false,
     ariaLabel,
     mono = false,
+    bare = false,
     tooltip = "",
     onchange,
     onopen,
@@ -197,6 +200,7 @@
     use:tip={tooltip}
     class="qm-select-trigger {mono ? 'font-mono' : ''}"
     class:is-open={open}
+    class:is-bare={bare}
   >
     <span class="truncate {selected < 0 ? 'text-txtsecondary' : ''}">{label || " "}</span>
     <ChevronDown size={13} class="shrink-0 text-txtsecondary transition-transform {open ? 'rotate-180' : ''}" />
@@ -275,6 +279,19 @@
   }
   .qm-select-trigger.is-open {
     border-color: var(--color-primary);
+  }
+  .qm-select-trigger.is-bare {
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-txtsecondary);
+    font-size: var(--text-label);
+    font-weight: 500;
+  }
+  .qm-select-trigger.is-bare:hover:not(:disabled),
+  .qm-select-trigger.is-bare.is-open {
+    background: var(--color-secondary);
+    color: var(--color-txtmain);
   }
   .qm-select-trigger:disabled {
     opacity: 0.5;

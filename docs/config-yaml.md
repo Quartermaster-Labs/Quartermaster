@@ -2,7 +2,7 @@
 
 # Hand-editing config.yaml
 
-You rarely need to touch `config.yaml`: Quartermaster builds it for you (see **Automatic config generation**), and per-model changes belong in the **Per-model configuration (the cogwheel editor)**. This page is for when you want to write or adjust the file yourself.
+You rarely need to touch `config.yaml`: Quartermaster builds it for you (see **Automatic config generation**), and per-model changes belong in the **Per-model configuration (the Parameters tab)**. This page is for when you want to write or adjust the file yourself.
 
 ## Where it lives
 
@@ -20,10 +20,10 @@ Next to `config.yaml` sit the files you actually own:
 
 With the normal setup, **`config.yaml` is an output**. It is rebuilt from the control file, the overrides file and the model files whenever one of those changes (a model is added, you save a setting, a download finishes). A hand edit to `config.yaml` is kept only until the next rebuild, then lost. Put lasting changes in the places that survive:
 
-- the cogwheel editor or the control file, for anything about a model Quartermaster generates;
+- the **Parameters** tab or the control file, for anything about a model Quartermaster generates;
 - `settings.extraModels` in the control file, for a server it has no engine for (see **Hand-written models (other engines)**).
 
-If you would rather own the whole file, run with `-config` and no `-generate` (or `-no-generate`): the file is then loaded exactly as written and never regenerated, at the price of the cogwheel editor and automatic discovery no longer writing it.
+If you would rather own the whole file, run with `-config` and no `-generate` (or `-no-generate`): the file is then loaded exactly as written and never regenerated, at the price of the **Parameters** tab and automatic discovery no longer writing it.
 
 ## The main ideas
 

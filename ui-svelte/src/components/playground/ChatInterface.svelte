@@ -28,6 +28,13 @@
     shoppingPrefsStore,
     extraToolsStore,
     memoryStore,
+    effectiveTtsModel,
+    chatTtsModelStore,
+    chatPictureModelStore,
+    chatTtsRateStore,
+    ttsModels,
+    voiceByModelStore,
+    legacyVoiceStore,
   } from "../../stores/playground";
   import { memories, loadMemories } from "../../stores/memories";
   import {
@@ -43,17 +50,22 @@
   import { WIKI_TOOL } from "../../lib/wiki";
   import { QM_INSPECT_TOOL, QM_CONFIGURE_TOOL } from "../../lib/qmTools";
   import { YOUTUBE_TOOL, YOUTUBE_SEARCH_TOOL, YOUTUBE_COMMENTS_TOOL, extractYouTubeIds, findYouTubeLinks, fetchYouTubeMeta, removeYouTubeLinks } from "../../lib/youtube";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { FETCH_PAGE_TOOL } from "../../lib/fetchPage";
   import { CONVERT_CURRENCY_TOOL } from "../../lib/currency";
   import { ALWAYS_TOOLS, EXTRA_TOOLS } from "../../lib/assistantTools";
   import { CREATE_FILE_TOOL } from "../../lib/files";
+  import {
+    CREATE_PICTURE_TOOL, READ_ALOUD_TOOL, SHAPES, directCall, lastPicture, modelName, pickModel, pictureModels, pictureSetup, voiceName,
+    type Make, type Shape,
+  } from "../../lib/makeTools";
+  import { cachedVoices, fetchVoices, pickedVoice, safeVoice } from "../../lib/voices";
   import { MEMORY_TOOLS, memoryBlock } from "../../lib/memoryTools";
   import { playgroundStores } from "../../stores/playgroundActivity";
   import { getTextContent, getImageUrls, forModel } from "../../lib/types";
   import { buildBasePrompt } from "../../lib/systemPrompt";
   import type { ChatMessage, ContentPart } from "../../lib/types";
-  import { Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, HelpCircle, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
+  import { Plus, Globe, Image as ImageIcon, ImagePlus, AudioLines, Mic, Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, HelpCircle, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
   import {
     acceptAttr,
     buildFileBlock,
@@ -63,6 +75,7 @@
     extractPdfText,
     oversizeError,
     pickTranscribeModel,
+    splitFileBlocks,
     readTextFile,
     MAX_DOCS_PER_MESSAGE,
     MAX_DOC_BYTES,
@@ -75,6 +88,8 @@
   import PaneHeader from "./PaneHeader.svelte";
   import { newChat } from "../../lib/playgroundThreads";
   import { slide } from "svelte/transition";
+  import LedMark from "../LedMark.svelte";
+  import LiveLine from "../LiveLine.svelte";
   import ToolMenu from "./ToolMenu.svelte";
   import { modelCategory } from "../../lib/modelUtils";
   import { EFFORT_OFF, effortOptions, resolveEffort, requestEffort } from "../../lib/effort";
@@ -82,7 +97,7 @@
   import { dropZone } from "../../lib/dropZone";
   import Select from "../Select.svelte";
   import Toggle from "../Toggle.svelte";
-  import { quotePrefix, fmtTokens, TEMP_STEPS, TEMP_LABELS, nearestTempIdx, dateLineFor, dateChangeNote, localDay, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type ToolItem } from "./chatHelpers";
+  import { quotePrefix, fmtTokens, TEMP_STEPS, TEMP_LABELS, nearestTempIdx, dateLineFor, dateChangeNote, localDay, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type PaintState, type ToolItem } from "./chatHelpers";
 
   // Modes are per-conversation: switching chats drops back to a plain chat rather
   // than silently carrying rewrite/shopping into the new one. (They already reset
@@ -92,14 +107,80 @@
     const id = $activeChatId;
     if (id === lastModeChatId) return;
     lastModeChatId = id;
+    leaveModes();
+  });
+  function leaveModes() {
     rewriteStore.set(false);
     shoppingStore.set(false);
+    mode = null;
+    changeFrom = "";
+  }
+
+  // Picture and Read aloud: the next message goes straight to that model, without
+  // the chat model. One message each, then the composer is a chat again: a mode
+  // that stayed on would paint "thanks, now write a poem".
+  let mode = $state<Make["kind"] | null>(null);
+  let changeFrom = $state(""); // the earlier picture this one starts from
+  let shape = $state<Shape>("square");
+  const pictures = $derived(pictureModels($models));
+  const pictureModel = $derived(pickModel(pictures, $chatPictureModelStore)?.id ?? "");
+  const speechModel = $derived($ttsModels.find((m) => m.id === $effectiveTtsModel));
+  const transcriber = $derived(pickTranscribeModel($models));
+  const voices = $derived.by(() => {
+    void $voiceByModelStore;
+    return cachedVoices($effectiveTtsModel);
   });
+  const voice = $derived(pickedVoice($voiceByModelStore, $effectiveTtsModel, $legacyVoiceStore));
+  function startMode(kind: Make["kind"], from = "") {
+    leaveModes();
+    mode = kind;
+    changeFrom = from;
+    // Asking for the voice list must not load a model (voices.ts).
+    if (kind === "speech" && speechModel && (speechModel.state === "ready" || speechModel.capabilities?.voice_list_offline)) {
+      void fetchVoices(speechModel.id).then(() => voiceByModelStore.update((m) => ({ ...m })));
+    }
+    // The mode remounts the composer ({#key mode}): focus the new box, not the old.
+    void tick().then(() => inputEl?.focus());
+  }
+
+  // The models behind create_picture and read_aloud, for a turn of any kind.
+  function makeSetup(id: string, make?: Make, own?: string) {
+    const pic = pickModel(pictures, make?.kind === "picture" ? make.model : "", $chatPictureModelStore);
+    const from = make ? make.from || own : lastPicture(sessionById(id)?.messages ?? []);
+    const speaker = make?.kind === "speech" ? make.model : $effectiveTtsModel;
+    const tts = $ttsModels.find((m) => m.id === speaker) ?? speechModel;
+    return {
+      picture: pic ? pictureSetup(pic, from) : undefined,
+      speech: tts
+        ? { model: tts.id, name: modelName(tts), voice: safeVoice(tts.id, make?.voice ?? pickedVoice($voiceByModelStore, tts.id, $legacyVoiceStore)) }
+        : undefined,
+    };
+  }
 
   // Composer tool menu: agent MODES only — each one rewires how the assistant
   // answers, and the menu button wears the active mode's icon. Plain capability
-  // flags (reasoning, web search, qm tools) belong in the Configs popover.
+  // flags (reasoning, web search, qm tools) belong in the Chat settings panel.
   const toolMenuItems = $derived<ToolItem[]>([
+    ...(pictures.length
+      ? [{
+          key: "picture",
+          label: "Picture",
+          description: "Describe a picture and get it, without the chat model.",
+          icon: ImageIcon,
+          active: mode === "picture",
+          onToggle: () => (mode === "picture" ? leaveModes() : startMode("picture")),
+        }]
+      : []),
+    ...(speechModel
+      ? [{
+          key: "speech",
+          label: "Read aloud",
+          description: "Hear a text or a file spoken.",
+          icon: AudioLines,
+          active: mode === "speech",
+          onToggle: () => (mode === "speech" ? leaveModes() : startMode("speech")),
+        }]
+      : []),
     {
       key: "rewrite",
       label: "Rewrite",
@@ -110,9 +191,8 @@
         const on = !$rewriteStore;
         // Modes are exclusive: rewrite is a single-shot text edit with no tool
         // loop, so it can't co-exist with the shopping assistant's research.
-        if (on) shoppingStore.set(false);
+        leaveModes();
         rewriteStore.set(on);
-        showToast(on ? "Rewrite mode on" : "Rewrite mode off");
       },
     },
     {
@@ -123,12 +203,12 @@
       active: $shoppingStore,
       onToggle: () => {
         const on = !$shoppingStore;
-        if (on) rewriteStore.set(false);
+        leaveModes();
         shoppingStore.set(on);
-        showToast(on ? "Shopping assistant on" : "Shopping assistant off");
       },
     },
   ]);
+  const activeMode = $derived(toolMenuItems.find((i) => i.active));
 
   // Ensure a valid active conversation exists, migrating the legacy single-chat
   // store the first time. The store (chatSessions) is the single source of truth
@@ -268,7 +348,7 @@
   // reply quote prepended) rather than just the text: the composer is cleared
   // when the message is queued, so anything left behind would be lost or, worse,
   // silently ride along with whatever is typed next. `preview` is the chip label.
-  type QueuedMsg = { content: string | ContentPart[]; preview: string };
+  type QueuedMsg = { content: string | ContentPart[]; preview: string; make?: Make };
   let queued = $state<QueuedMsg[]>([]);
 
   // Reply target: a past assistant message the next send quotes. The whole
@@ -350,6 +430,7 @@
     toastTimer = setTimeout(() => (toast = ""), ms);
   }
   let isStreaming = $derived(genId !== null);
+  const fresh = $derived(messages.length === 0);
   // The prose of the live turn is final, but the turn itself hasn't ended: the
   // server is still running its end-of-turn title mop-up (up to ~2.5s of CPU
   // model) before it sends `done`. Everything the bubble holds back until the
@@ -365,6 +446,8 @@
   // Prompt-processing progress from the server's `prefill` delta (llama-server's
   // prompt_progress). Null when nothing is being prefilled.
   let prefill = $state<{ done: number; total: number } | null>(null);
+  // The picture being made right now, from the `paint` delta.
+  let paint = $state<PaintState | null>(null);
   let isSearching = $derived(busyLabel !== "");
   let reasoningStartTime = $state<number>(0);
   let abortController = $state<AbortController | null>(null);
@@ -448,9 +531,47 @@
   // any model can take one. Only IMAGES need vision, and that is decided when a
   // file is actually picked (swapToVision), not when the picker opens — opening
   // it used to swap the model even if the user then chose a PDF.
-  function openAttach() {
-    fileInput?.click();
+  function openAttach(accept = "") {
+    if (!fileInput) return;
+    fileInput.accept = accept || acceptAttr(canAttach);
+    fileInput.click();
   }
+
+  // The suggestions under an empty chat. Each puts the composer in the state for
+  // that job; only what this machine has a model for is offered.
+  const searchReady = $derived(normalizeProviders($searchProvidersStore, $searxngUrlStore).some(providerReady));
+  let askFor = $state(""); // placeholder of the picked suggestion
+  function withFile(text: string, accept = "") {
+    leaveModes();
+    userInput = text;
+    openAttach(accept);
+  }
+  const suggestions = $derived([
+    ...(pictures.length ? [{ label: "Make a picture", icon: ImageIcon, run: () => startMode("picture") }] : []),
+    ...(speechModel ? [{ label: "Read aloud", icon: AudioLines, run: () => startMode("speech") }] : []),
+    ...(transcriber ? [{ label: "Write down a recording", icon: Mic, run: () => withFile("Write down what is said in this recording, in clean paragraphs.", "audio/*") }] : []),
+    ...(searchReady
+      ? [{
+          label: "Look something up",
+          icon: Globe,
+          run: () => {
+            webSearchStore.set(true);
+            askFor = "What should I look up?";
+            inputEl?.focus();
+          },
+        }]
+      : []),
+    { label: "Summarise a file", icon: FileText, run: () => withFile("Summarise this file.") },
+  ]);
+  const EXAMPLES = [
+    { label: "A cat on a windowsill", text: "An orange cat sitting on a wooden windowsill between two basil plants, warm morning light, photo" },
+    { label: "A birthday card", text: "A birthday card with the words \"Happy birthday\", hand painted flowers in a ring, soft watercolour" },
+    { label: "A logo for a bakery", text: "A simple logo for a bakery called \"Crumb\", one loaf drawn in thick lines, dark brown on cream" },
+  ];
+  $effect(() => {
+    void $activeChatId;
+    askFor = "";
+  });
 
   // Attaching an image IS the vision switch: swap to the twin (loading its mmproj
   // projector). Going back to the text-only build is the model picker's job — no
@@ -527,7 +648,8 @@
     const typing = userInput.trim().length > 0;
     const id = $selectedModelStore;
     const state = $models.find((m) => m.id === id)?.state;
-    if (!typing || !id || genId !== null || preloadedModel === id) return;
+    // A picture or a voice needs the card itself: do not fill it with a chat model.
+    if (!typing || !id || mode || genId !== null || preloadedModel === id) return;
     if (state === "ready" || state === "starting") return;
     const t = setTimeout(() => {
       preloadedModel = id;
@@ -546,7 +668,7 @@
   // images at all (no native vision and no vision twin), so a stale image can't
   // be sent into a backend that will reject it.
   $effect(() => {
-    if (!canAttach && attachedImages.length > 0) {
+    if (!canAttach && mode !== "picture" && attachedImages.length > 0) {
       attachedImages = [];
       imageError = null;
     }
@@ -721,7 +843,11 @@
     }
     const trimmedInput = userInput.trim();
     const readyDocs = attachedDocs.filter((d) => d.status === "ready");
-    if ((!trimmedInput && attachedImages.length === 0 && readyDocs.length === 0) || !$selectedModelStore) return;
+    if ((!trimmedInput && attachedImages.length === 0 && readyDocs.length === 0) || (!mode && !$selectedModelStore)) return;
+    if (mode === "picture" && !trimmedInput) {
+      showToast(attachedImages.length || changeFrom ? "Say what to change" : "Describe the picture you want");
+      return;
+    }
     // Don't send half of an attachment set: a file still extracting would silently
     // be dropped from the message the model answers.
     if (attachedDocs.some((d) => d.status === "loading")) {
@@ -772,6 +898,12 @@
     // can be pure attachment, and an empty chip says nothing about what is
     // waiting.
     const nImages = attachedImages.length;
+    const make: Make | undefined =
+      mode === "picture"
+        ? { kind: "picture", model: pictureModel, shape, ...(changeFrom && !nImages ? { from: changeFrom } : {}) }
+        : mode === "speech"
+          ? { kind: "speech", model: $effectiveTtsModel, voice }
+          : undefined;
     const preview =
       trimmedInput ||
       readyDocs.map((d) => d.name).join(", ") ||
@@ -780,16 +912,29 @@
     attachedImages = [];
     attachedDocs = [];
     imageError = null;
+    if (make) leaveModes();
 
     // This chat is mid-turn: park the finished message and let the turn's own
     // drain send it. Everything it carries (images, documents, quote) is already
     // folded into `content`, so the composer is free for the next one.
     if (isStreaming) {
-      queued = [...queued, { content, preview }];
+      queued = [...queued, { content, preview, make }];
       return;
     }
 
-    appendMessage(id, { role: "user", content });
+    appendMessage(id, { role: "user", content, ...(make ? { make } : {}) });
+    await regenerateFromIndex(id, sessionById(id)!.messages.length - 1);
+  }
+
+  // "Another one" under a picture: the same words again, as a new message, so
+  // both pictures stay.
+  async function anotherPicture(file: { shape?: string; model?: string }, prompt: string, idx: number) {
+    if (genId !== null) return;
+    const id = $activeChatId;
+    const before = messages[idx - 1];
+    const make: Make = before?.make ?? { kind: "picture", model: file.model ?? pictureModel, shape: (file.shape || "square") as Shape };
+    appendMessage(id, { role: "user", content: before?.make ? before.content : prompt, make });
+    userScrolledUp = false;
     await regenerateFromIndex(id, sessionById(id)!.messages.length - 1);
   }
 
@@ -918,6 +1063,8 @@
       ...(!isRewrite && $shoppingStore ? [CONVERT_CURRENCY_TOOL] : []),
       ...(assistantEnabled ? ALWAYS_TOOLS : []),
       ...(assistantEnabled ? [CREATE_FILE_TOOL] : []),
+      ...(assistantEnabled && pictures.length ? [CREATE_PICTURE_TOOL] : []),
+      ...(assistantEnabled && speechModel ? [READ_ALOUD_TOOL] : []),
       ...(extrasEnabled ? EXTRA_TOOLS : []),
       ...(memoryEnabled ? MEMORY_TOOLS : []),
       ...(wikiEnabled ? [WIKI_TOOL] : []),
@@ -969,6 +1116,13 @@
     patchSession(id, { messages, dateDay: day });
   }
 
+  // What a mode works on. For reading aloud that is the attached files too, not
+  // their wrapping.
+  function makeText(make: Make, content: string | ContentPart[]): string {
+    const { files, rest } = splitFileBlocks(getTextContent(content));
+    return (make.kind === "speech" ? [...files.map((f) => f.text), rest] : [rest]).filter((t) => t.trim()).join("\n\n").trim();
+  }
+
   async function regenerateFromIndex(id: string, idx: number) {
     // Only one turn in flight at a time. Without this, the "Generate response"
     // pill / edit-save (which call here directly, bypassing send()'s isStreaming
@@ -982,10 +1136,11 @@
     }
     // Capture the model now — the user may switch chats/models while this turn
     // streams in the background; the turn must stay on the model it started on.
-    const modelId = $selectedModelStore;
+    const make = sessionById(id)?.messages[idx]?.make;
+    const modelId = make?.model || $selectedModelStore;
     if (!modelId || !sessionById(id)) return;
     // The chat now belongs to this model — reopening it re-selects it.
-    rememberModel(modelId);
+    if (!make) rememberModel(modelId);
 
     // Editing/regenerating inside the already-summarized region would make the
     // summary describe messages that no longer match — drop compaction and resend
@@ -1001,7 +1156,7 @@
     if (pendingCtx?.chatId === id) pendingCtx = null;
     // Remove all messages after the edited user message
     patchSession(id, { messages: sessionById(id)!.messages.slice(0, idx + 1) });
-    stampDate(id, idx);
+    if (!make) stampDate(id, idx);
 
     // Rewrite turn? The user message at idx carries the rewrite instruction;
     // its content is the original prose to diff the model's output against.
@@ -1015,6 +1170,7 @@
     isReasoning = false;
     busyLabel = "";
     prefill = null;
+    paint = null;
     reasoningStartTime = 0;
     abortController = new AbortController();
     const signal = abortController.signal;
@@ -1090,6 +1246,8 @@
           // threshold is read in parts server-side (turnsdigest.go). Off for a
           // rewrite: its "message" is the text to transform, not material to note.
           digestAt: isRewrite ? undefined : COMPACT_AT,
+          ...makeSetup(id, make, getImageUrls(reqUser.content)[0]),
+          ...(make ? { messages: [], tools: undefined, direct: directCall({ ...make, from: make.from || getImageUrls(reqUser.content)[0] }, makeText(make, reqUser.content)) } : {}),
         }),
         signal,
       });
@@ -1104,6 +1262,8 @@
       // searches and citations) so the local view matches disk exactly.
       await viewServerTurn(id, signal);
       await syncSessionFromServer(id);
+      // Naming or folding the chat would load the chat model for nothing.
+      if (make) return;
       // Turn complete — fold older turns into the summary if near the ctx limit.
       await maybeCompact(id, modelId, signal);
       // First exchange done → let the model name the chat. Awaited (not fired
@@ -1148,6 +1308,7 @@
       isReasoning = false;
       busyLabel = "";
       prefill = null;
+      paint = null;
       abortController = null;
     }
 
@@ -1157,7 +1318,7 @@
     if (queued.length > 0 && !signal.aborted) {
       const [next, ...rest] = queued;
       queued = rest;
-      appendMessage(id, { role: "user", content: next.content });
+      appendMessage(id, { role: "user", content: next.content, ...(next.make ? { make: next.make } : {}) });
       await regenerateFromIndex(id, sessionById(id)!.messages.length - 1);
     }
   }
@@ -1270,6 +1431,9 @@
         // total 0 = prefill over (first token, or the round ended).
         prefill = d.total > 0 ? { done: d.done || 0, total: d.total } : null;
         break;
+      case "paint":
+        paint = d.data ?? null;
+        break;
       case "approval":
         // A qm config change awaiting accept/deny (or its resolved outcome).
         // Lives on the bubble only for the turn; the post-turn sync drops it.
@@ -1280,12 +1444,14 @@
         // `done`. Carries genMs so the footer's timing is right immediately.
         busyLabel = "";
         prefill = null;
+        paint = null;
         answerDone = true;
         if (d.genMs) patchLast(id, (m) => (m.role === "assistant" ? { ...m, genTimeMs: d.genMs } : m));
         break;
       case "done":
         busyLabel = "";
         prefill = null;
+        paint = null;
         answerDone = true;
         if (d.genMs) patchLast(id, (m) => (m.role === "assistant" ? { ...m, genTimeMs: d.genMs } : m));
         break;
@@ -1328,6 +1494,7 @@
     isReasoning = false;
     busyLabel = "";
     prefill = null;
+    paint = null;
     reasoningStartTime = 0;
     abortController = new AbortController();
     const signal = abortController.signal;
@@ -1347,6 +1514,7 @@
       isReasoning = false;
       busyLabel = "";
       prefill = null;
+      paint = null;
       abortController = null;
     }
   }
@@ -1522,7 +1690,7 @@
   }
 
   async function editMessage(idx: number, newContent: string, images: string[] = []) {
-    if (isStreaming || !$selectedModelStore) return;
+    if (isStreaming) return;
     const id = $activeChatId;
     // Rebuild the content the same way sendMessage does: multimodal parts while
     // any attachment survived the edit, a plain string once they are all gone,
@@ -1655,7 +1823,11 @@
       else rejected.push(f.name);
     }
     if (images.length > 0) {
-      if (!canAttach) {
+      if (mode === "picture") {
+        changeFrom = "";
+        attachedImages = [];
+        await processImageFiles(images.slice(0, 1));
+      } else if (!canAttach) {
         imageError = "This model can't read images. Pick a vision model, or attach a document instead.";
       } else {
         swapToVision();
@@ -1741,8 +1913,8 @@
   <aside class="w-[18.75rem] h-full flex flex-col min-h-0 bg-rail border-l border-card-border-inner">
     <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
       <SlidersHorizontal class="w-3.5 h-3.5 text-txtsecondary" />
-      <span class="text-micro font-medium text-txtsecondary">Configs</span>
-      <button class="icon-btn ml-auto" onclick={() => (showSettings = false)} use:tooltip={"Close"} aria-label="Close configs">
+      <span class="text-micro font-medium text-txtsecondary">Chat settings</span>
+      <button class="icon-btn ml-auto" onclick={() => (showSettings = false)} use:tooltip={"Close"} aria-label="Close chat settings">
         <X class="w-4 h-4" />
       </button>
     </div>
@@ -1860,7 +2032,7 @@
 {#snippet chatHeaderRight()}
   <!-- Context-window usage (yellow → orange → red) with the used/max readout.
        Clicking compacts on demand, the same as typing /compact. -->
-  {#if ctxN > 0}
+  {#if ctxN > 0 && !fresh}
     <button
       type="button"
       class="flex items-center gap-2 px-1.5 h-7 rounded hover:bg-secondary transition-colors"
@@ -1869,11 +2041,11 @@
         ? `Context ~${fmtTokens(ctxUsed)} / ${fmtTokens(ctxN)} tokens (~${Math.round(ctxRatio * 100)}%), estimated for the next message after compaction · click to compact now`
         : `Context ${fmtTokens(ctxUsed)} / ${fmtTokens(ctxN)} tokens (${Math.round(ctxRatio * 100)}%) · click to compact now`}
     >
-      <span class="text-micro font-medium text-txtsecondary">Ctx</span>
+      <span class="text-label text-txtsecondary max-md:hidden">Context</span>
       <span class="h-1 w-16 rounded-full bg-secondary overflow-hidden">
         <span class="block h-full rounded-full transition-all" style="width: {Math.max(ctxRatio * 100, 3)}%; background: {ctxColor};"></span>
       </span>
-      <span class="font-mono text-micro tabular-nums text-txtsecondary">{ctxEstimate != null ? "~" : ""}{fmtTokens(ctxUsed)}/{fmtTokens(ctxN)}</span>
+      <span class="text-label tabular-nums text-txtsecondary">{ctxEstimate != null ? "~" : ""}{fmtTokens(ctxUsed)} of {fmtTokens(ctxN)}</span>
     </button>
   {/if}
 {/snippet}
@@ -1896,12 +2068,12 @@
   {/if}
 
   <PaneHeader
-    title={activeSession?.title || "New chat"}
-    onRename={activeSession ? renameThread : undefined}
-    meta={messages.length ? `${messages.length} msg${messages.length === 1 ? "" : "s"}` : ""}
+    title={messages.length ? activeSession?.title || "New chat" : ""}
+    onRename={messages.length ? renameThread : undefined}
     updatedAt={messages.length ? activeSession?.updatedAt : undefined}
     newLabel="New chat"
     onNew={newChat}
+    newInMenu
     right={chatHeaderRight}
   />
 
@@ -1927,11 +2099,11 @@
     <div class="flex-1 min-h-0 flex">
     <!-- Chat column — full-width so the whole pane scrolls; the message list and
          composer are width-constrained and centered inside. -->
-    <div class="flex-1 flex flex-col min-w-0 min-h-0 px-4 pb-3">
+    <div class="flex-1 flex flex-col min-w-0 min-h-0 px-4 {fresh ? 'justify-center pb-[12vh]' : 'pb-5'}">
     <!-- Messages area — scrolls across the full width; content centered within. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="flex-1 min-h-0 overflow-y-auto [overflow-anchor:none] pretty-scroll scroll-fade-b"
+      class="{fresh ? 'shrink-0' : 'flex-1 min-h-0 overflow-y-auto scroll-fade-b'} [overflow-anchor:none] pretty-scroll"
       bind:this={messagesContainer}
       onscroll={handleMessagesScroll}
       onpointerdown={(e) => {
@@ -1941,11 +2113,11 @@
       onpointerup={onSelection}
       use:scrollFade
     >
-      <div class="w-full max-w-3xl mx-auto px-2 pt-4 pb-2 {messages.length === 0 ? 'h-full' : ''}" bind:this={messagesInner}>
-      {#if messages.length === 0}
-        <div class="h-full flex flex-col items-center justify-center gap-3 text-txtsecondary">
-          <MessagesSquare class="w-10 h-10 opacity-40" strokeWidth={1.5} />
-          <p>Start a conversation by typing a message below.</p>
+      <div class="w-full max-w-[45rem] mx-auto {fresh ? 'pb-6' : 'pt-4 pb-2'}" bind:this={messagesInner}>
+      {#if fresh}
+        <div class="flex flex-col items-center gap-6">
+          <LedMark pitch={5} class="h-28 w-28" />
+          <h1 class="text-center text-[1.75rem] font-semibold leading-tight tracking-[-0.015em] text-txtmain text-balance">What can I help you with?</h1>
         </div>
       {:else}
         {#each messages as message, idx (idx)}
@@ -1976,6 +2148,10 @@
             {busyLabel}
             prefillPct={prefill && genId === $activeChatId && idx === messages.length - 1 && message.role === "assistant" ? Math.min(100, Math.floor((prefill.done * 100) / prefill.total)) : -1}
             modelReady={modelReady}
+            paint={genId === $activeChatId && idx === messages.length - 1 ? paint : null}
+            making={!!messages[idx - 1]?.make}
+            onChangePicture={genId === null ? (f) => startMode("picture", f.url) : undefined}
+            onAnotherPicture={genId === null ? (f, prompt) => anotherPicture(f, prompt, idx) : undefined}
             hasVisionInput={message.role === "assistant" && idx > 0 && getImageUrls(messages[idx - 1].content).length > 0}
             onEdit={message.role === "user" && message.rewriteInstruction == null ? (newContent, images) => editMessage(idx, newContent, images) : undefined}
             onRegenerate={message.role === "assistant" && idx > 0 && messages[idx - 1].role === "user"
@@ -2002,19 +2178,14 @@
            an existing one, not a region that appears already filled. -->
       <div role="status" aria-live="polite">
         {#if compactingId === $activeChatId}
-          <div class="flex items-center gap-2 mt-1 mb-2">
-            <span class="inline-flex items-center gap-1.5 text-xs italic">
-              <span class="w-1.5 h-1.5 bg-primary rounded-full reason-glow"></span>
-              <span class="reason-shimmer-white font-medium">Compacting conversation…</span>
-            </span>
-          </div>
+          <div class="mb-4"><LiveLine label="Summarising the conversation so far" /></div>
         {/if}
       </div>
       </div>
     </div>
 
     <!-- Input area — narrower than the message column, taller composer. -->
-    <div class="shrink-0 relative w-full max-w-2xl mx-auto">
+    <div class="shrink-0 relative w-full max-w-[47.5rem] mx-auto">
       <!-- Unanswered user turn (e.g. cancelled during load) → offer to generate. -->
       {#if genId === null && messages.length > 0 && messages[messages.length - 1].role === "user" && messages[messages.length - 1].rewriteInstruction == null}
         <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 z-20">
@@ -2174,7 +2345,6 @@
       <!-- Hidden file input -->
       <input
         type="file"
-        accept={acceptAttr(canAttach)}
         multiple
         class="hidden"
         bind:this={fileInput}
@@ -2221,11 +2391,10 @@
       <!-- Composer -->
       {#snippet chatTopExtra()}
         {#if $rewriteStore}
-          <div class="flex items-start gap-2 pb-2 border-b border-card-border">
-            <PenLine class="w-3.5 h-3.5 mt-1.5 shrink-0 text-primary" />
+          <div class="flex items-start gap-2 pb-2 border-b border-card-border-inner">
             <textarea
               bind:this={rewriteEl}
-              class="w-full bg-transparent text-[0.8125rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary min-h-[1.5rem] max-h-60 pretty-scroll"
+              class="w-full bg-transparent text-[0.9375rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary min-h-[1.5rem] max-h-60 pretty-scroll"
               rows="1"
               placeholder="How should I help? e.g. make it more concise and formal"
               bind:value={$rewriteInstructionStore}
@@ -2238,53 +2407,135 @@
       {/snippet}
 
       {#snippet chatLeftButtons()}
-        <ToolMenu items={toolMenuItems} />
-        <!-- Always shown so the composer row doesn't reshuffle per model. It is no
-             longer gated on vision: documents are read into text in the browser,
-             so every model can take one; only the image half of the accept list
-             depends on the model. -->
-        <button
-          class="composer-icon-btn"
-          onclick={openAttach}
-          disabled={!$selectedModelStore}
-          use:tooltip={!$selectedModelStore
-            ? "Pick a model first"
-            : canAttach
-              ? visionTwin
-                ? "Attach a file or image (an image loads the vision projector)"
-                : "Attach a file or image"
-              : "Attach a file (text, PDF, Word, audio); this model can't read images"}
-        >
-          <Paperclip class="w-[1.125rem] h-[1.125rem]" />
-        </button>
+        {#if mode === "picture"}
+          <button type="button" class="composer-chip" onclick={() => openAttach("image/*")}>
+            <ImagePlus class="h-4 w-4 shrink-0" /><span class="max-sm:hidden">Start from a photo</span>
+          </button>
+          {#if !changeFrom && attachedImages.length === 0}
+            <Select
+              bare
+              value={shape}
+              options={SHAPES.map((x) => ({ value: x.id, label: x.label }))}
+              ariaLabel="Shape"
+              onchange={(v) => (shape = v as Shape)}
+            />
+          {/if}
+        {:else}
+          <!-- Always shown so the row doesn't reshuffle per model. Documents are
+               read into text in the browser, so every model can take one; only the
+               image half of the accept list depends on the model. -->
+          <button
+            type="button"
+            class="composer-icon-btn"
+            onclick={() => openAttach()}
+            aria-label="Add a file"
+            use:tooltip={mode === "speech"
+              ? "Add a file to read aloud"
+              : canAttach
+                ? visionTwin
+                  ? "Add a file or picture (a picture loads the model's image reader)"
+                  : "Add a file or picture"
+                : "Add a file (text, PDF, Word, audio); this model can't read pictures"}
+          >
+            <Plus class="h-5 w-5" />
+          </button>
+        {/if}
+        {#if mode === "speech"}
+          <Select
+            bare
+            value={voice}
+            options={voices.map((v) => ({ value: v, label: voiceName(v) }))}
+            placeholder={voiceName(voice)}
+            ariaLabel="Voice"
+            onchange={(v) => voiceByModelStore.update((m) => ({ ...m, [$effectiveTtsModel]: v }))}
+          />
+          <Select
+            bare
+            class="max-sm:hidden"
+            value={String($chatTtsRateStore)}
+            options={[0.75, 1, 1.25, 1.5].map((x) => ({ value: String(x), label: x === 1 ? "Normal speed" : `${x}x speed` }))}
+            placeholder={`${$chatTtsRateStore}x speed`}
+            ariaLabel="Speed"
+            onchange={(v) => chatTtsRateStore.set(Number(v))}
+          />
+        {/if}
+        {#if !mode}
+          <button
+            type="button"
+            class="composer-icon-btn {$webSearchStore ? 'text-primary' : ''}"
+            onclick={() => webSearchStore.set(!$webSearchStore)}
+            aria-pressed={$webSearchStore}
+            aria-label="Search the web"
+            use:tooltip={$webSearchStore ? "Can search the web" : "Does not search the web"}
+          >
+            <Globe class="h-[1.125rem] w-[1.125rem]" />
+          </button>
+          <ToolMenu items={toolMenuItems} />
+          <button
+            type="button"
+            class="composer-icon-btn {showSettings ? 'bg-secondary text-txtmain' : ''}"
+            onclick={() => (showSettings = !showSettings)}
+            aria-pressed={showSettings}
+            aria-label="Chat settings"
+            use:tooltip={"Chat settings"}
+          >
+            <SlidersHorizontal class="h-[1.125rem] w-[1.125rem]" />
+          </button>
+        {/if}
       {/snippet}
 
-
-      <Composer
-        bind:value={userInput}
-        placeholder={$rewriteStore ? "Paste the text to rewrite…" : isStreaming ? "Queue a message…" : "Type a message..."}
-        bind:textareaEl={inputEl}
-        onKeydown={handleKeyDown}
-        onPaste={handlePaste}
-        underlines={ytUnderlines}
-        bind:modelValue={$selectedModelStore}
-        onModelChange={rememberModel}
-        modelPlaceholder="Select a model..."
-        category="llm"
-        busy={isStreaming}
-        onStop={cancelStreaming}
-        bind:showSettings
-        settingsExternal
-        settingsTitle="Configs"
-        topExtra={chatTopExtra}
-        leftButtons={chatLeftButtons}
-      />
-      <div class="hidden sm:flex justify-center gap-4 mt-2 text-micro text-txtsecondary select-none">
-        <span><kbd class="font-mono">Enter</kbd> send</span>
-        <span><kbd class="font-mono">Shift+Enter</kbd> new line</span>
-        <span><kbd class="font-mono">Esc</kbd> stop</span>
-        <span><kbd class="font-mono">/compact</kbd> fold context</span>
-      </div>
+      {#key mode}
+        <Composer
+          bind:value={userInput}
+          placeholder={mode === "picture"
+            ? changeFrom || attachedImages.length ? "What should be different?" : "Describe the picture you want"
+            : mode === "speech"
+              ? "Paste some text, or add a file"
+              : $rewriteStore
+                ? "Paste the text to rewrite"
+                : isStreaming
+                  ? "Write the next message"
+                  : askFor || (fresh ? "Ask anything" : "Ask a follow-up")}
+          bind:textareaEl={inputEl}
+          onKeydown={handleKeyDown}
+          onPaste={handlePaste}
+          underlines={ytUnderlines}
+          bind:modelValue={
+            () => (mode === "picture" ? pictureModel : mode === "speech" ? $effectiveTtsModel : $selectedModelStore),
+            (v) => (mode === "picture" ? chatPictureModelStore : mode === "speech" ? chatTtsModelStore : selectedModelStore).set(v)
+          }
+          onModelChange={mode ? undefined : rememberModel}
+          category={mode === "picture" ? "image" : mode === "speech" ? "tts" : "llm"}
+          busy={isStreaming}
+          canSend={!!userInput.trim() || attachedImages.length > 0 || attachedDocs.length > 0}
+          onSend={sendMessage}
+          onStop={cancelStreaming}
+          tag={activeMode
+            ? {
+                label: changeFrom ? "Change this picture" : activeMode.label,
+                icon: activeMode.icon,
+                image: changeFrom || undefined,
+                onClose: leaveModes,
+              }
+            : undefined}
+          topExtra={chatTopExtra}
+          leftButtons={chatLeftButtons}
+        />
+      {/key}
+      {#if fresh}
+        <div class="mt-4 flex min-h-20 flex-wrap content-start justify-center gap-2 lg:-mx-16">
+          {#if mode === "picture"}
+            {#each EXAMPLES as ex (ex.label)}
+              <button type="button" class="composer-suggestion" onclick={() => ((userInput = ex.text), inputEl?.focus())}>{ex.label}</button>
+            {/each}
+          {:else if !activeMode}
+            {#each suggestions as sg (sg.label)}
+              {@const Icon = sg.icon}
+              <button type="button" class="composer-suggestion" onclick={sg.run}><Icon class="h-4 w-4 text-txtsecondary" />{sg.label}</button>
+            {/each}
+          {/if}
+        </div>
+      {/if}
     </div>
     </div>
     <!-- Docked beside the thread from md up. Below that there is no room to push
@@ -2293,7 +2544,7 @@
     {#if showSettings}
       <button
         class="md:hidden fixed inset-0 z-40 bg-black/40 cursor-default"
-        aria-label="Close configs"
+        aria-label="Close chat settings"
         tabindex="-1"
         onclick={() => (showSettings = false)}
       ></button>

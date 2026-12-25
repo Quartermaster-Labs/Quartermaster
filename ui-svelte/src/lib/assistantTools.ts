@@ -9,7 +9,7 @@ import type { ToolDef } from "./types";
 //   ALWAYS_TOOLS — local, no network, and universally applicable. Cheap enough
 //     to carry on every chat.
 //   EXTRA_TOOLS  — network-backed and situational. Behind the "Weather & feeds"
-//     toggle in the Configs popover.
+//     toggle in the Chat settings panel.
 
 // A model has no clock: without a search in the turn, today's date never
 // reaches it and it answers from its training cutoff.

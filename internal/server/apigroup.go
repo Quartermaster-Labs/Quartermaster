@@ -16,6 +16,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
+	"github.com/quartermaster-labs/quartermaster/internal/process"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -804,6 +805,16 @@ func (s *Server) slotsFull(model string) bool {
 	n, ok := s.local.Inflight(id)
 	// n counts the asking request itself, so "full" is more than slots.
 	return ok && n > int64(slots)
+}
+
+// modelState is the process state behind a model id, "" when it is not running.
+func (s *Server) modelState(model string) process.ProcessState {
+	cfg := s.config()
+	id, ok := cfg.RealModelName(model)
+	if !ok {
+		return ""
+	}
+	return s.local.RunningModels()[id]
 }
 
 // conversationCtx is perSlotCtx for a model id, read off the command the model

@@ -31,10 +31,12 @@
     ghost?: boolean;
     // Open the menu upward — for triggers pinned near the viewport bottom.
     dropUp?: boolean;
+    // The menu keeps the trigger's right edge instead of centring on it.
+    alignRight?: boolean;
     onChange?: (value: string) => void;
   }
 
-  let { value = $bindable(), placeholder = "Select a model...", disabled = false, capabilities, matchAny = false, category, compact = false, ghost = false, dropUp = false, onChange }: Props = $props();
+  let { value = $bindable(), placeholder = "Select a model...", disabled = false, capabilities, matchAny = false, category, compact = false, ghost = false, dropUp = false, alignRight = false, onChange }: Props = $props();
 
   // Hard-filter local models so non-matching ones don't appear at all. Peers
   // stay in — they aren't categorized locally. For "llm" also drop rerankers
@@ -255,12 +257,12 @@
 {/snippet}
 
 {#if hasModels}
-  <div class="relative {ghost ? 'inline-block max-w-full' : compact ? 'w-full' : 'min-w-0 flex-1 basis-48'}" use:clickOutside>
+  <div class="relative {ghost ? 'inline-block min-w-0 max-w-full' : compact ? 'w-full' : 'min-w-0 flex-1 basis-48'}" use:clickOutside>
     {#if ghost}
       <button
         type="button"
         {disabled}
-        class="max-w-full flex items-center gap-1 text-xs font-medium text-txtsecondary hover:text-txtmain focus:outline-none disabled:opacity-50 transition-colors"
+        class="max-w-full flex items-center gap-1 text-label font-medium text-txtsecondary hover:text-txtmain disabled:opacity-50 transition-colors"
         onclick={toggle}
         onkeydown={(e) => e.key === "Escape" && (open = false)}
         use:tip={value || placeholder}
@@ -287,7 +289,7 @@
     {#if open}
       <div
         class="absolute z-30 max-h-80 overflow-y-auto pretty-scroll rounded-md border border-card-border bg-surface shadow-lg pb-1.5 text-[0.8125rem] {ghost
-          ? 'left-1/2 -translate-x-1/2 min-w-[min(22rem,calc(100vw/var(--qm-scale)-1rem))] max-w-[min(30rem,calc(100vw/var(--qm-scale)-1rem))]'
+          ? (alignRight ? 'right-0 max-sm:-right-13' : 'left-1/2 -translate-x-1/2') + ' min-w-[min(22rem,calc(100vw/var(--qm-scale)-1rem))] max-w-[min(30rem,calc(100vw/var(--qm-scale)-1rem))]'
           : 'left-0 right-0'} {dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}"
       >
         <!-- The first section heading, with the search box filling the rest of
@@ -332,9 +334,9 @@
               <!-- my-2 (not my-0.5): adjacent families collapse to ONE margin,
                    and with the same rail + tint on both a hairline gap reads as
                    a single continuous block. Rounded ends close each family. -->
-              <div class="my-2 rounded-r border-l-2 border-l-primary/60 bg-primary/[0.06] pb-1">
+              <div class="mx-1.5 my-2 rounded-lg bg-secondary/60 pb-1">
                 <div
-                  class="px-2.5 pt-1 pb-0.5 font-mono text-micro text-primary"
+                  class="px-2.5 pt-1.5 pb-0.5 text-micro font-medium text-txtsecondary"
                   use:tip={`${fam.label} - ${fam.groups.length} finetunes of one base model`}
                 >
                   {fam.label}

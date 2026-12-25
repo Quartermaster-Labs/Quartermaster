@@ -23,7 +23,7 @@
   --dot: rgb(180 180 190 / 0.09);
   --shadow: 0 24px 60px -20px rgb(0 0 0 / 0.6);
   --glow: rgb(255 106 43 / 0.16);
-  /* The app's own inference ramp (STREAM_HEAT in InferenceFeedback.svelte):
+  /* The app's own inference ramp (src/lib/fireField.ts):
      dim ember -> red -> orange -> amber -> hot yellow. Tail to tip along a
      streak, so the leading edge is the hot end. */
   --ember-tail: rgb(185 28 28);

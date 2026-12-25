@@ -190,7 +190,7 @@
             <label class="flex min-w-0 flex-col gap-1">
               <span class="text-label text-txtsecondary">Name</span>
               <input
-                class="h-9 w-64 rounded-xl bg-[var(--color-field)] px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                class="h-9 w-64 rounded-xl bg-field px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 placeholder="For example, my-app"
                 bind:value={newName}
                 onkeydown={(e) => e.key === "Enter" && create()}

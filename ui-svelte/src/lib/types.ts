@@ -442,7 +442,7 @@ export interface ChatMessage {
   // model ran mid-think (field-based reasoning_content); `reasoningAt` is its
   // offset into reasoning_content, so the UI nests it inside the reasoning box
   // instead of dropping it below.
-  searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[]; file?: CreatedFile }[];
+  searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file" | "picture" | "speech"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[]; file?: CreatedFile }[];
   // Inline-citation registry for this turn: the bracketed source numbers the
   // model was fed (and cites with, e.g. "[3]") mapped to their title + URL, so
   // the renderer can turn "[3]" in the answer into a clickable chip. A wiki
@@ -454,6 +454,9 @@ export interface ChatMessage {
   // rewrite, so the bubble can render a side-by-side diff against its output.
   rewriteInstruction?: string;
   rewriteOriginal?: string;
+  // On a user message sent in a composer mode (Picture, Read aloud): what was
+  // asked for, so the turn runs without a chat model and can be run again.
+  make?: import("./makeTools").Make;
   // A pending/resolved quartermaster config change the model proposed this turn.
   // Live-only (streamed via the turn SSE, not persisted): while status is
   // "pending" the bubble shows a before/after diff with Accept/Deny; once
@@ -480,6 +483,12 @@ export interface ChatMessage {
  * display copy is left untouched; the digest and note fields are not sent.
  */
 export function forModel(m: ChatMessage): ChatMessage {
+  if (m.make) {
+    // It never went to a chat model. The words are enough: a start picture would
+    // be refused by a model that cannot read one.
+    const { make: _make, ...rest } = m;
+    return { ...rest, content: getTextContent(m.content) };
+  }
   const { digest, digestInfo: _info, dateNote, ...rest } = m;
   if (typeof digest !== "string" && !dateNote) return m;
   let content = m.content;
@@ -644,8 +653,15 @@ export interface SpeechGenerationRequest {
 /** A file the assistant created with create_file (turnFile in internal/server/turnsfiles.go). */
 export interface CreatedFile {
   name: string;
-  url: string; // /api/media/doc/<hash>.<ext>
-  format: "md" | "html" | "pdf" | "txt" | "csv" | "json";
+  url: string; // /api/media/<kind>/<hash>.<ext>
+  format: "md" | "html" | "pdf" | "txt" | "csv" | "json" | "png" | "jpg" | "webp" | "wav";
   mime: string;
   size: number;
+  // Pictures and sounds (internal/server/turnsmedia.go).
+  width?: number;
+  height?: number;
+  shape?: string;
+  model?: string;
+  voice?: string;
+  seconds?: number;
 }

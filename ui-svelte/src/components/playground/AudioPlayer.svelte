@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tip } from "../../lib/tooltip";
+  import { onMount } from "svelte";
   import { Play, Pause } from "lucide-svelte";
+  import { drawDots, ledCanvas, ledGrid, LED, type LedGrid } from "../../lib/ledCanvas";
+  import { isDarkMode } from "../../stores/theme";
 
-  // Custom audio clip player matching the playground design language (warm
-  // palette, primary fill) — replaces the ugly native <audio controls>. Shows a
-  // real waveform decoded from the clip; the played portion fills primary.
-  // Parent auto-play still works via the exported play().
+  // The app's audio player: the clip's real loudness as columns of LED dots, the
+  // played part lit. Parent auto-play works via the exported play().
   //
   // The Speech studio's spotlight drives a read-along off this player, which is
   // what the optional hooks are for: `onplayrequest` turns a grid card's play
@@ -15,6 +16,7 @@
   let {
     src,
     volume = 1,
+    rate = 1,
     label = "",
     wide = false,
     startAt = 0,
@@ -25,6 +27,7 @@
   }: {
     src: string;
     volume?: number;
+    rate?: number;
     label?: string;
     wide?: boolean;
     startAt?: number;
@@ -35,7 +38,8 @@
     ondecoded?: (samples: Float32Array, rate: number) => void;
   } = $props();
 
-  const BARS = 48;
+  const PITCH = 6;
+  const ROWS = 7; // odd: a column grows both ways from the middle row
 
   let audioEl: HTMLAudioElement | null = $state(null);
   let playing = $state(false);
@@ -43,7 +47,10 @@
   let dur = $state(0);
   let seeking = $state(false);
   let trackEl: HTMLDivElement | null = $state(null);
-  let peaks = $state<number[]>([]);
+  // Plain, not $state: only the canvas reads them.
+  let samples: Float32Array | null = null;
+  let grid: LedGrid | null = null;
+  let heights: number[] = []; // dots above the middle row, per column
 
   // Parent calls this on the component instance (bind:this) to auto-play.
   export function play() {
@@ -72,15 +79,16 @@
     if (autoplay) audioEl.play().catch(() => {});
   }
 
-  const frac = $derived(dur > 0 ? Math.min(1, cur / dur) : 0);
-
   // Keep the element's playback volume in sync with the composer setting.
   $effect(() => {
     if (audioEl) audioEl.volume = Math.min(1, Math.max(0, volume));
   });
+  $effect(() => {
+    if (audioEl) audioEl.playbackRate = rate;
+  });
 
-  // Decode the clip once into per-bar peaks for the waveform. Falls back to a
-  // flat bar row if the browser can't decode (peaks stays empty).
+  // Decode the clip once for its loudness. A browser that cannot decode it
+  // leaves a flat line of dots.
   $effect(() => {
     const url = src;
     let cancelled = false;
@@ -92,10 +100,11 @@
         const audio = await ctx.decodeAudioData(buf);
         ctx.close();
         if (cancelled) return;
-        peaks = computePeaks(audio.getChannelData(0), BARS);
+        samples = audio.getChannelData(0);
+        measure();
         ondecoded?.(audio.getChannelData(0), audio.sampleRate);
       } catch {
-        if (!cancelled) peaks = [];
+        if (!cancelled) samples = null;
       }
     })();
     return () => {
@@ -103,24 +112,49 @@
     };
   });
 
-  function computePeaks(data: Float32Array, n: number): number[] {
-    const block = Math.floor(data.length / n) || 1;
-    const out: number[] = [];
-    let max = 0;
-    for (let i = 0; i < n; i++) {
-      let peak = 0;
-      const start = i * block;
-      for (let j = 0; j < block; j++) {
-        const v = Math.abs(data[start + j] || 0);
-        if (v > peak) peak = v;
-      }
-      out.push(peak);
-      if (peak > max) max = peak;
-    }
-    return max > 0 ? out.map((v) => v / max) : out;
+  /** Loudness per dot column, on the canvas as it is now. */
+  function measure() {
+    if (!grid) return;
+    heights = new Array(grid.cols).fill(0);
+    if (!samples) return;
+    const block = Math.max(1, Math.floor(samples.length / grid.cols));
+    // Every 8th sample is plenty for a column of four dots, and a song is long.
+    const step = Math.max(1, Math.floor(block / 2048));
+    const peaks = heights.map((_, i) => {
+      let p = 0;
+      for (let j = i * block, end = j + block; j < end; j += step) p = Math.max(p, Math.abs(samples![j] || 0));
+      return p;
+    });
+    const top = Math.max(...peaks, 1e-6);
+    heights = peaks.map((p) => Math.round((p / top) * ((ROWS - 1) / 2)));
   }
 
-  const bars = $derived(peaks.length ? peaks : new Array(BARS).fill(0));
+  let canvas: HTMLCanvasElement;
+  onMount(() =>
+    ledCanvas(canvas, {
+      hz: () => (playing || seeking ? 30 : 15),
+      size: (w, h) => {
+        grid = ledGrid(w, h, PITCH, 2);
+        measure();
+      },
+      draw: (ctx, w, h) => {
+        if (!grid) return;
+        // Read the clock itself: timeupdate comes four times a second.
+        const at = seeking ? cur : (audioEl?.currentTime ?? 0);
+        const edge = dur > 0 ? (at / dur) * grid.cols : 0;
+        const ink = $isDarkMode ? LED.dark : LED.light;
+        const mid = Math.floor(grid.rows / 2);
+        const lit: [number, number][] = [];
+        const dim: [number, number][] = [];
+        heights.forEach((n, c) => {
+          for (let r = -n; r <= n; r++) (c < edge ? lit : dim).push([c, mid + r]);
+        });
+        ctx.clearRect(0, 0, w, h);
+        drawDots(ctx, grid, dim, 1.6, ink.off);
+        drawDots(ctx, grid, lit, 2.1, ink.hot);
+      },
+    }),
+  );
 
   function seekTo(clientX: number) {
     if (!trackEl || !audioEl || dur <= 0) return;
@@ -142,6 +176,13 @@
   function onPointerUp() {
     seeking = false;
   }
+  function onSeekKey(e: KeyboardEvent) {
+    const by = e.key === "ArrowRight" ? 5 : e.key === "ArrowLeft" ? -5 : 0;
+    if (!by || !audioEl || dur <= 0) return;
+    e.preventDefault();
+    audioEl.currentTime = cur = Math.min(dur, Math.max(0, cur + by));
+    ontime?.(cur);
+  }
 
   function fmt(s: number): string {
     if (!Number.isFinite(s) || s < 0) s = 0;
@@ -151,7 +192,7 @@
   }
 </script>
 
-<div class="flex items-center gap-2.5 {wide ? 'w-full' : 'w-72'} max-w-full">
+<div class="flex items-center gap-2.5 {wide ? 'w-full' : 'w-80'} max-w-full">
   <audio
     bind:this={audioEl}
     {src}
@@ -163,54 +204,41 @@
   ></audio>
 
   <button
-    class="shrink-0 grid place-items-center w-9 h-9 rounded-full bg-[#141414] text-white hover:opacity-90 active:opacity-80 transition-opacity"
+    type="button"
+    class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-btn-primary-text transition-colors hover:bg-primary-hover"
     onclick={toggle}
+    aria-label={playing ? "Pause" : "Play"}
     use:tip={playing ? "Pause" : "Play"}
   >
     {#if playing}
-      <Pause class="w-4 h-4" fill="currentColor" />
+      <Pause class="h-4 w-4" fill="currentColor" />
     {:else}
-      <Play class="w-4 h-4 translate-x-px" fill="currentColor" />
+      <Play class="h-4 w-4 translate-x-px" fill="currentColor" />
     {/if}
   </button>
 
-  <div class="flex-1 min-w-0 flex flex-col gap-1">
-    <!-- Waveform: bar heights = clip peaks; played bars fill primary. Click / drag to seek. -->
-    <div
-      bind:this={trackEl}
-      class="relative h-7 cursor-pointer touch-none"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      role="slider"
-      tabindex="0"
-      aria-label="Seek"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(dur)}
-      aria-valuenow={Math.round(cur)}
-    >
-      <!-- SVG bars: preserveAspectRatio="none" scales every rect's x by the same
-           factor, so all bars render at identical width (DOM flex bars land on
-           fractional pixels → antialias to uneven widths). -->
-      <svg class="w-full h-full" viewBox="0 0 {BARS * 2} 100" preserveAspectRatio="none">
-        {#each bars as p, i}
-          {@const h = 15 + p * 85}
-          <rect
-            x={i * 2 + 0.4}
-            y={(100 - h) / 2}
-            width="1.2"
-            height={h}
-            rx="0.6"
-            class={i / BARS < frac ? "text-primary" : "text-secondary"}
-            fill="currentColor"
-          />
-        {/each}
-      </svg>
+  <div class="flex min-w-0 flex-1 flex-col">
+    <div class="flex items-center gap-3">
+      <!-- Click or drag to seek, arrow keys for five seconds. -->
+      <div
+        bind:this={trackEl}
+        class="h-10 min-w-0 flex-1 cursor-pointer touch-none rounded"
+        onpointerdown={onPointerDown}
+        onpointermove={onPointerMove}
+        onpointerup={onPointerUp}
+        onkeydown={onSeekKey}
+        role="slider"
+        tabindex="0"
+        aria-label="Position"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(dur)}
+        aria-valuenow={Math.round(cur)}
+        aria-valuetext="{fmt(cur)} of {fmt(dur)}"
+      >
+        <canvas bind:this={canvas} class="block h-full w-full" aria-hidden="true"></canvas>
+      </div>
+      <span class="shrink-0 whitespace-nowrap text-label tabular-nums text-txtsecondary">{fmt(cur)} of {fmt(dur)}</span>
     </div>
-    <div class="flex justify-between items-center gap-2 text-[0.6875rem] text-txtsecondary tabular-nums leading-none">
-      <span>{fmt(cur)}</span>
-      {#if label}<span class="truncate normal-nums">{label}</span>{/if}
-      <span>{fmt(dur)}</span>
-    </div>
+    {#if label}<span class="truncate text-label text-txtsecondary">{label}</span>{/if}
   </div>
 </div>

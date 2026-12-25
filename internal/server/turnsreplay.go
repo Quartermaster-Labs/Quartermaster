@@ -105,7 +105,11 @@ func replayToolCalls(msgs []json.RawMessage, lookup func([]turnSearch) *turnReco
 			"role": "assistant", "content": "", "tool_calls": calls,
 		}))
 		out = append(out, results...)
-		out = append(out, mustJSON(map[string]any{"role": "assistant", "content": m.Content}))
+		answer := m.Content
+		if strings.TrimSpace(answer) == "" && isMediaKind(m.Searches[len(m.Searches)-1].Kind) {
+			answer = mediaDoneText
+		}
+		out = append(out, mustJSON(map[string]any{"role": "assistant", "content": answer}))
 	}
 	return out
 }
@@ -138,6 +142,10 @@ func replayCall(s turnSearch) (name, args string, ok bool) {
 		return "fetch_feed", mustArg("url", link), true
 	case "weather":
 		return "get_weather", mustArg("location", s.Query), true
+	case "picture":
+		return "create_picture", mustArg("prompt", s.Query), true
+	case "speech":
+		return "read_aloud", mustArg("text", s.Query), true
 	case "calc":
 		// The recorded query IS the expression, so this one round-trips exactly.
 		return "calculate", mustArg("expression", s.Query), true

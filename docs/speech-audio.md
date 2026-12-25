@@ -2,7 +2,7 @@
 
 # Speech and transcription
 
-Three playground tabs cover audio: **Speech** (text to speech), **Transcription** (speech to text) and **Music** (see *Music (create, edit, stems, scores)*). Speech and transcription models come from several engines: **qwentts.cpp** and **TTS.cpp** (Kokoro and others) for speech, **parakeet.cpp** for transcription, and **audio.cpp** for both (see *audio.cpp (speech, transcription and music models)*). The pickers list whatever you have installed, whichever engine it runs on.
+Three rooms of the playground cover audio: **Voice** (text to speech), **Transcription** (speech to text) and **Music** (see *Music (create, edit, stems, scores)*). Speech and transcription models come from several engines: **qwentts.cpp** and **TTS.cpp** (Kokoro and others) for speech, **parakeet.cpp** for transcription, and **audio.cpp** for both (see *audio.cpp (speech, transcription and music models)*). The pickers list whatever you have installed, whichever engine it runs on.
 
 **Speech (TTS)** is a small studio: type text on the left, pick a voice, and each generation becomes a waveform card in the clip library on the right. Cards can be played, edited (which regenerates), regenerated, downloaded (WAV), or deleted; a volume slider and Auto-play toggle sit pinned at the bottom, and clips are saved per user as threads.
 

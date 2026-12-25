@@ -19,8 +19,10 @@
   import ModelSelector from "./ModelSelector.svelte";
   import PaneHeader from "./PaneHeader.svelte";
   import GlbViewer from "./GlbViewer.svelte";
+  import LiveLine from "../LiveLine.svelte";
+  import LedChase from "../LedChase.svelte";
   import { dropZone } from "../../lib/dropZone";
-  import { Box, X, Download, RefreshCw, Sparkles, ImagePlus, Loader2, HelpCircle, Dices, Square, Expand } from "lucide-svelte";
+  import { Box, X, Download, RefreshCw, Sparkles, ImagePlus, HelpCircle, Dices, Square, Expand } from "lucide-svelte";
   import {
     THREED_DEFAULTS,
     TEXTURE_SIZE_OPTIONS,
@@ -350,10 +352,10 @@
     <div class="flex-1 min-h-0 flex max-md:flex-col">
       <!-- Params. There is no prompt: the source image IS the request, so it
            takes the slot the other tabs give their prompt box. -->
-      <aside class="w-[25rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
+      <aside class="w-[25rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail max-md:border-b border-card-border-inner">
         <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll">
-          <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
-            <div class="rounded-xl border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring transition-colors flex flex-col">
+          <div class="px-4 py-3.5 flex flex-col gap-2.5">
+            <div class="rounded-[1.375rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring transition-colors flex flex-col">
               {#if pending}
                 <div class="group relative m-2 mb-0 h-[8.5rem] rounded-lg overflow-hidden bg-secondary flex items-center justify-center">
                   <img src={pending} alt="Source" class="max-h-full max-w-full object-contain" />
@@ -391,7 +393,7 @@
             <input type="file" accept="image/*" class="hidden" bind:this={fileInput} onchange={pickImage} />
           </div>
 
-          <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-3">
+          <div class="px-4 py-3.5 flex flex-col gap-3">
             <div class="flex flex-col gap-2">
               <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Profile {@render hint("The coordinate resolution the model works at. 1024 is the higher-quality profile and is not safe on every GPU: it can exhaust VRAM or fail the texture bake.")}
@@ -399,7 +401,7 @@
               <div class="seg w-full" role="group" aria-label="Profile">
                 {#each PIPELINE_OPTIONS as o (o.value)}
                   <button
-                    class="flex-1 font-mono !normal-case !tracking-normal {o.warn ? '!text-orange-400' : ''}"
+                    class="flex-1 tabular-nums !normal-case !tracking-normal {o.warn ? '!text-orange-400' : ''}"
                     aria-pressed={$pipelineStore === o.value}
                     disabled={isGenerating}
                     onclick={() => ($pipelineStore = o.value)}
@@ -413,7 +415,7 @@
               <div class="seg w-full" role="group" aria-label="Texture size">
                 {#each TEXTURE_SIZE_OPTIONS as o (o.value)}
                   <button
-                    class="flex-1 font-mono !normal-case !tracking-normal disabled:opacity-40 disabled:pointer-events-none"
+                    class="flex-1 tabular-nums !normal-case !tracking-normal disabled:opacity-40 disabled:pointer-events-none"
                     aria-pressed={$textureSizeStore === o.value}
                     disabled={isGenerating || $shapeOnlyStore}
                     onclick={() => ($textureSizeStore = o.value)}
@@ -429,29 +431,29 @@
             </label>
           </div>
 
-          <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
+          <div class="px-4 py-3.5 flex flex-col gap-2.5">
             <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
               <label class="flex flex-col gap-1.5">
                 <span class="text-micro font-medium text-txtsecondary">Steps</span>
-                <input type="number" min="1" max="100" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$stepsStore} />
+                <input type="number" min="1" max="100" class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$stepsStore} />
               </label>
               <div class="flex flex-col gap-1.5">
                 <span class="text-micro font-medium text-txtsecondary">Seed</span>
                 <div class="flex items-stretch gap-1.5">
-                  <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$seedStore} />
+                  <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$seedStore} />
                   <button class="btn btn--sm btn--icon shrink-0" aria-pressed={$seedStore === -1} onclick={() => ($seedStore = -1)} use:tip={"Random seed each run (-1)"} aria-label="Random seed">
                     <Dices class="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             </div>
-            <p class="font-mono text-micro text-txtsecondary tabular-nums">
+            <p class="text-label text-txtsecondary tabular-nums">
               Backend default · {THREED_DEFAULTS.steps} steps · {THREED_DEFAULTS.pipeline} profile · {THREED_DEFAULTS.textureSize} texture
             </p>
           </div>
         </div>
 
-        <div class="shrink-0 px-4 py-3 flex flex-col gap-2 border-t border-card-border-inner">
+        <div class="shrink-0 px-4 py-3 flex flex-col gap-2">
           <div class="flex items-center gap-2">
             <button
               class="btn btn--primary flex-1 inline-flex items-center justify-center gap-2 h-9"
@@ -471,7 +473,7 @@
               </button>
             {/if}
           </div>
-          <div class="font-mono text-micro text-txtsecondary tabular-nums">
+          <div class="text-label text-txtsecondary tabular-nums">
             Takes {estLabel}{$shapeOnlyStore ? " · shape only" : ""}
           </div>
         </div>
@@ -489,17 +491,17 @@
           {@const ti = sel}
           {@const inFlight = !t.meshes.length && !t.error && genId === $activeThreeDChatId && ti === turns.length - 1}
           <div class="shrink-0 flex items-center gap-2 px-6 h-10 min-w-0">
-            <span class="font-mono text-micro text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
+            <span class="text-label text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
             {#if t.model}
               <span class="flex items-center gap-1 min-w-0 text-micro font-medium text-txtsecondary">
                 <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{t.model}</span>
               </span>
             {/if}
             {#if t.bytes}
-              <span class="font-mono text-micro text-txtsecondary tabular-nums">· {fmtBytes(t.bytes)}</span>
+              <span class="text-label text-txtsecondary tabular-nums">· {fmtBytes(t.bytes)}</span>
             {/if}
             {#if t.secs != null}
-              <span class="font-mono text-micro text-txtsecondary tabular-nums">· {fmtDur(t.secs)}</span>
+              <span class="text-label text-txtsecondary tabular-nums">· {fmtDur(t.secs)}</span>
             {/if}
             {#if t.meshes.length}
               <div class="ml-auto flex items-center gap-0.5 shrink-0">
@@ -532,15 +534,9 @@
               <!-- No progress field exists on this route, so the readout is the
                    elapsed counter against a rough estimate and nothing finer. A
                    percentage here would be invented. -->
-              <div class="w-72 flex flex-col gap-2 rounded-xl border border-card-border bg-surface px-4 py-3.5">
-                <div class="flex items-center gap-2 text-sm text-txtsecondary">
-                  <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                  <span class="reason-shimmer-white font-medium">Building mesh…</span>
-                </div>
-                <div class="flex items-center justify-between font-mono text-micro text-txtsecondary tabular-nums pt-1.5 border-t border-card-border-inner">
-                  <span>usually {estLabel}</span>
-                  <span>{fmtDur(elapsed)}</span>
-                </div>
+              <div class="flex flex-col items-center gap-3 text-label tabular-nums text-txtsecondary">
+                <LiveLine label="Building the 3D model" />
+                <span>{fmtDur(elapsed)} so far, usually {estLabel}</span>
               </div>
             {:else}
               <div class="text-sm text-error">No mesh returned.</div>
@@ -549,7 +545,7 @@
 
           <!-- The image this mesh was built from: the 3D tab's "prompt". -->
           <div class="shrink-0 px-6 pb-3">
-            <div class="max-w-3xl mx-auto flex items-center gap-3 rounded-xl border border-card-border bg-surface px-3.5 py-2.5">
+            <div class="max-w-3xl mx-auto flex items-center gap-3 rounded-xl bg-surface px-3.5 py-2.5">
               <img src={t.image} alt="source" class="h-12 w-auto rounded-md border border-card-border object-contain" />
               <span class="text-micro font-medium text-txtsecondary">Source image</span>
             </div>
@@ -557,7 +553,7 @@
         {/if}
 
         {#if turns.length > 0}
-          <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 border-t border-card-border-inner min-w-0">
+          <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 min-w-0">
             <span class="shrink-0 text-micro font-medium text-txtsecondary">This thread</span>
             <div bind:this={threadEl} class="flex-1 min-w-0 flex gap-2 overflow-x-auto pretty-scroll py-0.5">
               {#each turns as tt, i (i)}
@@ -572,7 +568,7 @@
                   {#if tt.error}
                     <span class="absolute inset-0 flex items-center justify-center"><X class="w-4 h-4 text-error" /></span>
                   {:else if !tt.meshes.length && genId === $activeThreeDChatId && i === turns.length - 1}
-                    <span class="absolute inset-0 flex items-center justify-center"><Loader2 class="w-4 h-4 text-primary animate-spin" /></span>
+                    <span class="absolute inset-0 flex items-center justify-center"><LedChase /></span>
                   {/if}
                 </button>
               {/each}

@@ -34,17 +34,17 @@ These live in the `settings` section of the generate file (`multiGpu`, `minGpuVr
 - A machine with a real card **and** an integrated GPU does not split onto the integrated one by default, because layers on it run slower than the ones it would take from RAM. Turn on **Pool integrated GPU** only if you have measured that it helps.
 - Whether a device is integrated comes from the driver where it can say so (on Linux, the kernel's own answer), then from its name (Ryzen, Radeon Graphics, a Radeon M or S model number), then from a memory-shape guess. The integrated adapter's small dedicated memory on Windows is expected to show up in the list and is simply left out of the split.
 
-## Per model (the cogwheel editor)
+## Per model (the Parameters tab)
 
-Under **Advanced** in the model's editor, llama.cpp models have:
+On a llama.cpp model's **Parameters** tab, **Graphics cards** takes your own per-card ratio, and **Advanced** has:
 
 - **Split mode** (`-sm`): auto, none, layer, row or tensor.
-- **Tensor split** (`-ts`): your own per-card ratio such as `3,1`. Empty means the ratio Quartermaster worked out.
+- **Graphics cards** / **Tensor split** (`-ts`): the ratio, such as `3,1`. Empty means the ratio Quartermaster worked out.
 - **Main GPU** (`-mg`): the primary card. Only used with split mode none or row; the default layer split ignores it.
 
 Setting your own **Tensor split** means you own the numbers: Quartermaster then stops naming the devices, because your ratio is positional against the list the backend would enumerate itself.
 
-The **Device** control in the same editor is not a GPU picker. It only chooses **GPU** or **CPU only**, which launches with no GPU at all (the model and its cache sit in RAM, and it is admitted against the RAM budget instead of VRAM). For audio.cpp models there is a separate **GPU device** field, the adapter number within the backend it was built for; auto picks the first discrete GPU.
+**Runs on** on the same tab is not a GPU picker. It only chooses **GPU** or **CPU only**, which launches with no GPU at all (the model and its cache sit in RAM, and it is admitted against the RAM budget instead of VRAM). For audio.cpp models there is a separate **GPU device** field, the adapter number within the backend it was built for; auto picks the first discrete GPU.
 
 ## Device names
 

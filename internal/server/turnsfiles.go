@@ -37,6 +37,13 @@ type turnFile struct {
 	Format string `json:"format"`
 	Mime   string `json:"mime"`
 	Size   int    `json:"size"`
+	// Pictures and sounds (turnsmedia.go).
+	Width   int     `json:"width,omitempty"`
+	Height  int     `json:"height,omitempty"`
+	Shape   string  `json:"shape,omitempty"`
+	Model   string  `json:"model,omitempty"`
+	Voice   string  `json:"voice,omitempty"`
+	Seconds float64 `json:"seconds,omitempty"` // picture: time taken; sound: length
 }
 
 const (
@@ -151,18 +158,23 @@ func sanitizeFilename(raw, format string) string {
 // ref. Same locking and naming rule as handlePlaygroundMediaUpload: content-hash
 // name, written under p.mu so gcMedia never sees the gap.
 func (p *Playground) storeDoc(user string, data []byte, ext string) (string, error) {
+	return p.storeMedia(user, "doc", data, ext)
+}
+
+// storeMedia is storeDoc for any bucket under media/.
+func (p *Playground) storeMedia(user, kind string, data []byte, ext string) (string, error) {
 	sum := sha256.Sum256(data)
 	name := hex.EncodeToString(sum[:8]) + "." + ext
 	if !pgUserRe.MatchString(user) || !mediaNameRe.MatchString(name) {
 		return "", errors.New("bad media name")
 	}
-	dir := filepath.Join(p.mediaDir(user), "doc")
+	dir := filepath.Join(p.mediaDir(user), kind)
 	path := filepath.Join(dir, name)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, err := os.Stat(path); err == nil {
 		now := time.Now()
-		return "/api/media/doc/" + name, os.Chtimes(path, now, now)
+		return "/api/media/" + kind + "/" + name, os.Chtimes(path, now, now)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -170,7 +182,7 @@ func (p *Playground) storeDoc(user string, data []byte, ext string) (string, err
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		return "", err
 	}
-	return "/api/media/doc/" + name, nil
+	return "/api/media/" + kind + "/" + name, nil
 }
 
 // createFileName pulls the display name out of a create_file call for the busy

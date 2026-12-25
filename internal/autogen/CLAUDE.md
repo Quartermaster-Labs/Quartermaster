@@ -624,7 +624,7 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   truncation, `--temp 0` is greedy), so `0 => inherit` would make the exact values model cards
   recommend unexpressible. Everything downstream must follow: the variant merge tests `!= nil`,
   the DTO patch tests `!= nil`, and the UI reads them with `??` not `||` (`advFromOverride`,
-  `vsamp`/`vsampSet` in `ModelConfigModal.svelte`).
+  `vsamp`/`vsampSet` in `ModelParameters.svelte`).
 - The UI's launch-command box parses these back (`parseCmdFields`), capturing them as a **delta
   vs what the generator already emits** (`genDefaultNum`, same trick as `genDefaultKv` for
   `-ctk`) — otherwise blurring the box for any unrelated reason freezes the arch baseline into
@@ -668,7 +668,7 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   only — `chatTemplateFile`, `extraArgs`, `tensorSplit`, `overrideTensor`, `kvKDraft`/
   `kvVDraft`, and the sd-server component paths. The enums are deliberately excluded: they
   already spell out their own off state (`flashAttn: off`, `mmproj: none`, `ropeScaling:
-  none`), and a second spelling would be ambiguous. `ModelConfigModal.svelte` keeps hand-kept
+  none`), and a second spelling would be ambiguous. `ModelParameters.svelte` keeps hand-kept
   twins (`inheritStr`/`deltaStr`) so the previewed command matches what the generator emits,
   and so deleting a flag from a variant's launch box saves as `none` rather than silently
   inheriting it straight back.

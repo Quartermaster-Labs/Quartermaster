@@ -1,11 +1,11 @@
 <script lang="ts">
   // Conversations kept on the disk when their model leaves the card, so the next
   // message does not make it read everything again.
-  import { link } from "svelte-spa-router";
   import { fetchCanon, fetchKvCache, models, type CanonStats, type KvCacheFile, type KvCacheStats } from "../stores/api";
   import { clock } from "../stores/inflight";
   import { showIdorName } from "../stores/modelPrefs";
   import { observeTab } from "../stores/observe";
+  import { settingsOpen } from "../stores/route";
   import Facts from "../components/Facts.svelte";
   import Split from "../components/Split.svelte";
   import { modelTitle } from "../lib/modelName";
@@ -87,7 +87,7 @@
         <p class="mt-1.5 max-w-[60ch] text-sm text-txtsecondary">
           When a model leaves the card, it forgets what it had read, and the next message makes it read the whole conversation again. Quartermaster can keep conversations on the disk instead.
         </p>
-        <a class="btn mt-4 inline-flex" href="/settings" use:link>Open settings</a>
+        <button class="btn mt-4" onclick={() => settingsOpen.set(true)}>Open settings</button>
       {:else}
         {#if files.length}
           {@render table(files, "Conversation")}

@@ -28,12 +28,12 @@
   import MemoryBar from "./MemoryBar.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import SettingsModal from "./SettingsModal.svelte";
+  import { settingsOpen } from "../stores/route";
   import UpdatePill from "./UpdatePill.svelte";
   import VersionStamp from "./VersionStamp.svelte";
   import WikiModal from "./WikiModal.svelte";
 
   let showWiki = $state(false);
-  let showSettings = $state(false);
   let showSearch = $state(false);
 
   // Narrow windows get the icon strip whatever the user chose; the choice itself
@@ -68,7 +68,7 @@
   const searchPages = $derived([
     ...pages.map((p) => ({ label: p.label, path: p.path, icon: p.icon })),
     { label: "Chat", run: () => openPlayground(), icon: MessageCircle },
-    { label: "Settings", run: () => (showSettings = true), icon: Settings },
+    { label: "Settings", run: () => settingsOpen.set(true), icon: Settings },
     { label: "Help", run: () => (showWiki = true), icon: CircleQuestionMark },
   ]);
   const here = $derived($location);
@@ -278,7 +278,7 @@
     {#if !small}<span class="mx-auto min-w-0 truncate"><VersionStamp /></span>{/if}
     <DownloadsMenu />
     <button class="icon-btn" onclick={() => (showWiki = true)} aria-label="Help" use:tip={"Help"}><CircleQuestionMark size={17} /></button>
-    <button class="icon-btn relative" onclick={() => (showSettings = true)} aria-label="Settings" use:tip={settingsTip}>
+    <button class="icon-btn relative" onclick={() => settingsOpen.set(true)} aria-label="Settings" use:tip={settingsTip}>
       <Settings size={17} />
       {#if $versionInfo.update_available}<span class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"></span>{/if}
     </button>
@@ -287,4 +287,4 @@
 
 <SearchPalette bind:open={showSearch} pages={searchPages} />
 <WikiModal bind:open={showWiki} />
-<SettingsModal bind:open={showSettings} />
+<SettingsModal bind:open={$settingsOpen} />

@@ -28,6 +28,7 @@
     type SystemOneResponse,
   } from "../../lib/decisionApi";
   import ModelSelector from "./ModelSelector.svelte";
+  import LedScene from "../LedScene.svelte";
   import { scrollFade } from "../../lib/scrollFade";
   import {
     Split,
@@ -236,11 +237,11 @@
   const TYPE_ICON: Record<DraftQuestion["type"], typeof Split> = { choice: ListChecks, score: Gauge, noul: ToggleLeft };
   const TYPE_LABEL: Record<string, string> = Object.fromEntries(QUESTION_TYPES.map((t) => [t.id, t.label]));
 
-  const card = "rounded-2xl border border-card-border bg-surface";
+  const card = "rounded-2xl bg-surface";
   // A textarea that IS the card's body: the card draws the border and the focus ring.
   const inner = "w-full bg-transparent text-[0.8125rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary";
   const field =
-    "w-full px-2.5 py-1.5 rounded-lg border border-card-border bg-background text-[0.8125rem] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 transition-colors";
+    "w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-[0.8125rem] focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 transition-colors";
   const addRow =
     "w-full rounded-lg border border-dashed border-card-border py-1.5 text-[0.75rem] text-txtsecondary inline-flex items-center justify-center gap-1 transition-colors hover:text-primary hover:border-primary disabled:opacity-40 disabled:pointer-events-none";
 </script>
@@ -255,7 +256,7 @@
 {/snippet}
 
 {#snippet badge(text: string, tone: string = "bg-secondary text-txtsecondary")}
-  <span class="shrink-0 w-6 h-6 rounded-full grid place-items-center font-mono text-micro font-medium tabular-nums {tone}">{text}</span>
+  <span class="shrink-0 w-6 h-6 rounded-full grid place-items-center text-label font-medium tabular-nums {tone}">{text}</span>
 {/snippet}
 
 {#snippet header(Icon: typeof Split, title: string, aside: string = "")}
@@ -314,12 +315,12 @@
                   {#if a.kind === "image"}
                     <img src={a.url} alt={a.name} class="h-16 w-16 object-cover rounded-md border border-card-border" />
                   {:else}
-                    <div class="h-16 px-3 flex items-center gap-1.5 rounded-md border border-card-border bg-surface text-[0.6875rem] text-txtsecondary">
+                    <div class="h-16 px-3 flex items-center gap-1.5 rounded-md bg-surface text-label text-txtsecondary">
                       <FileAudio class="w-4 h-4 shrink-0" /> <span class="max-w-[8rem] truncate">{a.name}</span>
                     </div>
                   {/if}
                   <button
-                    class="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-surface border border-card-border text-txtsecondary hover:text-error"
+                    class="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-surface text-txtsecondary hover:text-error"
                     onclick={() => (attached = attached.filter((x) => x.id !== a.id))}
                     aria-label="Remove {a.name}"
                     disabled={running}
@@ -350,7 +351,7 @@
             disabled={running}
           ></textarea>
 
-          <div class="border-t border-card-border px-4 pt-3 pb-4 flex flex-col gap-3">
+          <div class="px-4 pt-3 pb-4 flex flex-col gap-3">
             <!-- The 3-way output toggle, as tiles: the hint under each label is
                  the explanation a bare segmented control would hide in a tooltip. -->
             <div class="grid grid-cols-3 gap-2" role="group" aria-label="Answer type">
@@ -388,7 +389,7 @@
                        under the name (ml-8 = badge + gap), instead of a ~60px sliver. -->
                   <div class="flex items-center gap-2 max-sm:flex-wrap max-sm:gap-y-1">
                     {@render badge(String.fromCharCode(65 + (ci % 26)))}
-                    <input class="{field} !w-40 max-sm:!w-auto max-sm:flex-1 max-sm:min-w-0 font-mono" placeholder="option" aria-label="Option name" spellcheck="false" bind:value={c.option} disabled={running} />
+                    <input class="{field} !w-40 max-sm:!w-auto max-sm:flex-1 max-sm:min-w-0" placeholder="option" aria-label="Option name" spellcheck="false" bind:value={c.option} disabled={running} />
                     <input class="{field} flex-1 min-w-0 max-sm:order-last max-sm:basis-[calc(100%-2rem)] max-sm:ml-8" placeholder="description (optional)" aria-label="Option description" bind:value={c.description} disabled={running} />
                     <button class="icon-btn hover:!text-error" onclick={() => removeChoice(q, ci)} disabled={running || q.choices.length <= MIN_CHOICES} aria-label="Remove option">
                       <X class="w-4 h-4" />
@@ -472,7 +473,7 @@
 
     <!-- RIGHT (40%): the answer, in one panel ----------------------------------- -->
     <div class="{card} flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-      <div class="shrink-0 flex items-center gap-2 px-4 h-11 border-b border-card-border">
+      <div class="shrink-0 flex items-center gap-2 px-4 h-11">
         <Split class="w-4 h-4 text-primary" />
         <span class="text-[0.8125rem] font-medium text-txtmain">Answer</span>
         <div class="flex-1"></div>
@@ -496,8 +497,8 @@
       <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll scroll-fade-b" use:scrollFade>
         {#if running}
           <div class="h-full flex flex-col items-center justify-center gap-3 text-txtsecondary">
-            <div class="inline-block w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
-            <p class="reason-shimmer-white text-[0.8125rem]">Deciding…</p>
+            <LedScene />
+            <p class="text-label font-medium text-txtmain">Deciding…</p>
           </div>
         {:else if !result}
           <!-- A ghost of what an answer looks like, so the empty panel says what it is for -->
@@ -523,15 +524,15 @@
             {#if a.type === "choice"}
               <div class="px-5 pt-3 pb-4 flex items-end justify-between gap-3">
                 <span class="text-3xl font-semibold text-txtmain truncate" use:tip={a.choice}>{a.choice}</span>
-                <span class="shrink-0 font-mono text-2xl text-primary tabular-nums">{pct(a.probabilities?.[a.choice])}</span>
+                <span class="shrink-0 text-2xl text-primary tabular-nums">{pct(a.probabilities?.[a.choice])}</span>
               </div>
-              <div class="border-t border-card-border px-5 py-4 flex flex-col gap-2.5">
+              <div class="px-5 py-4 flex flex-col gap-2.5">
                 {#each sortedProbs(a.probabilities) as [opt, p] (opt)}
                   {@const winner = opt === a.choice}
                   <div class="flex items-center gap-3">
                     <span class="w-28 shrink-0 truncate text-[0.8125rem] {winner ? 'text-txtmain font-medium' : 'text-txtsecondary'}" use:tip={opt}>{opt}</span>
                     {@render bar(p, winner)}
-                    <span class="w-14 shrink-0 text-right font-mono text-[0.75rem] tabular-nums {winner ? 'text-txtmain' : 'text-txtsecondary'}">{pct(p, 1)}</span>
+                    <span class="w-14 shrink-0 text-right text-[0.75rem] tabular-nums {winner ? 'text-txtmain' : 'text-txtsecondary'}">{pct(p, 1)}</span>
                   </div>
                 {/each}
               </div>
@@ -542,7 +543,7 @@
               <div class="px-5 pt-3 pb-4 flex flex-col gap-3">
                 <div class="flex items-end justify-between gap-3">
                   <span class="text-3xl font-semibold text-txtmain truncate">{near?.label || `Level ${Math.round(a.score)}`}</span>
-                  <span class="shrink-0 font-mono text-2xl text-primary tabular-nums">
+                  <span class="shrink-0 text-2xl text-primary tabular-nums">
                     {a.score.toFixed(2)}<span class="text-[0.8125rem] text-txtsecondary">&nbsp;/ {Math.max(0, rows.length - 1)}</span>
                   </span>
                 </div>
@@ -562,14 +563,14 @@
                   ></span>
                 </div>
               </div>
-              <div class="border-t border-card-border px-5 py-4 flex flex-col gap-2.5">
+              <div class="px-5 py-4 flex flex-col gap-2.5">
                 {#each rows as r (r.level)}
                   {@const winner = r.p === top && top > 0}
                   <div class="flex items-center gap-3">
                     {@render badge(String(r.level), winner ? "bg-primary text-btn-primary-text" : "bg-secondary text-txtsecondary")}
                     <span class="w-24 shrink-0 truncate text-[0.8125rem] {winner ? 'text-txtmain font-medium' : 'text-txtsecondary'}" use:tip={r.label}>{r.label}</span>
                     {@render bar(r.p, winner)}
-                    <span class="w-14 shrink-0 text-right font-mono text-[0.75rem] tabular-nums {winner ? 'text-txtmain' : 'text-txtsecondary'}">{pct(r.p, 1)}</span>
+                    <span class="w-14 shrink-0 text-right text-[0.75rem] tabular-nums {winner ? 'text-txtmain' : 'text-txtsecondary'}">{pct(r.p, 1)}</span>
                   </div>
                 {/each}
               </div>
@@ -578,7 +579,7 @@
               <div class="px-5 pt-3 pb-5 flex flex-col gap-4">
                 <div class="flex items-end justify-between gap-3">
                   <span class="text-3xl font-semibold {yes ? 'text-success' : 'text-error'}">{yes ? "True" : "False"}</span>
-                  <span class="shrink-0 font-mono text-2xl text-txtmain tabular-nums">{pct(yes ? a.noul : 1 - a.noul)}</span>
+                  <span class="shrink-0 text-2xl text-txtmain tabular-nums">{pct(yes ? a.noul : 1 - a.noul)}</span>
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <div class="h-3 rounded-full bg-error/25 overflow-hidden">
@@ -601,7 +602,7 @@
         <!-- No model name: llama-server echoes the gguf PATH as `model`, and the
              picker in the composer already names it. No output-token count either:
              a decision reads distributions, not generated text, so it is always 0 or 1. -->
-        <div class="shrink-0 flex items-center gap-2 px-4 py-2 border-t border-card-border text-[0.6875rem] text-txtsecondary tabular-nums whitespace-nowrap">
+        <div class="shrink-0 flex items-center gap-2 px-4 py-2 text-label text-txtsecondary tabular-nums whitespace-nowrap">
           <span>{fmtLatency(latency.ms)}{latency.cold ? " incl. model load" : ""}</span>
           {#if result.usage}
             <span>·</span>

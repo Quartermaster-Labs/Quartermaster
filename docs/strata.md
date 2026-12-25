@@ -29,7 +29,7 @@ Each run config then appears as a model named `strata-<model>`. Strata models co
 
 ## The Strata editor
 
-Open the cogwheel on a Strata model. Nearly every setting moves VRAM between the expert cache and something else; the bar shows the split, and the total stays at the target. A blank field is **Auto**, Quartermaster's default (measured on Qwen4-35B-A3B), shown in the field itself.
+Open the **Parameters** tab of a Strata model. Nearly every setting moves VRAM between the expert cache and something else; the bar shows the split, and the total stays at the target. A blank field is **Auto**, Quartermaster's default (measured on Qwen4-35B-A3B), shown in the field itself.
 
 | Setting | What it does |
 |---|---|
@@ -55,7 +55,7 @@ Strata answers the same slot API as llama.cpp, so the KV-cache disk save works w
 
 ## Troubleshooting
 
-- **The load fails with an odd one-line error.** Quartermaster quotes Strata's last error line, which is often a harmless "PCIe probe failed" warning. The real error is in the Strata folder's `install\strata-<model>.log`, or in the upstream log on **Observe**.
+- **The load fails with an odd one-line error.** Quartermaster quotes Strata's last error line, which is often a harmless "PCIe probe failed" warning. The real error is in the Strata folder's `install\strata-<model>.log`, or on the **Log** tab of the model's page.
 - **"no ROCm-capable device is detected"** on a PC with an integrated GPU. Strata's setup counts display adapters, including the iGPU, while ROCm counts only the cards it supports. When ROCm lists exactly one card Quartermaster picks it by itself; otherwise set `strataHipOrdinal` under `settings` in `quartermaster-generate.yaml`.
 - **"this engine has no GPU kernels for" a quant type.** The model's experts use a type (some IQ1/IQ2 quants) this Strata build cannot run. Use llama.cpp for that file, or a quant made of types Strata supports.
 - **Loading takes a while.** A first load fills RAM with experts and can take a minute or more; Quartermaster waits up to 10 minutes.

@@ -2,7 +2,7 @@
 
 # Dashboard settings (System, Memory, Appearance)
 
-The dashboard's **Settings** is the last row of the left rail (the gear). It opens as a window with five sections on the left: **Appearance**, **Memory & Eviction**, **KV Cache**, **Backends** and **System**. KV Cache and Backends have their own articles. Settings in the **playground** (theme, max tokens, memory, system prompt) are a different thing: see **Playground settings**.
+The dashboard's **Settings** is the gear at the foot of the side menu. It opens as a window with five sections on the left: **Appearance**, **Memory & Eviction**, **KV Cache**, **Backends** and **System**. KV Cache and Backends have their own articles. Settings in the **playground** (theme, max tokens, memory, system prompt) are a different thing: see **Playground settings**.
 
 Appearance works always. The other four need the server to be running with config editing (`-generate`), which a packaged install does by itself; without it they show a one-line notice instead.
 

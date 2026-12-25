@@ -837,6 +837,7 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		Arrived:  arrived,
 		Hold:     headerMs(req, "X-QM-Hold-Ms"),
 		Patience: headerMs(req, "X-QM-Patience-Ms"),
+		Conv:     req.Header.Get("X-Conversation-Id"),
 		// Unbuffered: a successful send on Respond proves the waiter is
 		// alive and consuming. grant() relies on this to avoid handing a
 		// handleFunc to a cancelled waiter and leaking the inFlight count.

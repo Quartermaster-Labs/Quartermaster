@@ -9,4 +9,4 @@ The playground runs on its own port (`-playground-port`) and is gated behind a p
 - **Your session lasts 30 days.** Login is kept in an HttpOnly, HMAC-signed cookie, so closing the browser doesn't sign you out - and nobody can become another user just by editing a cookie.
 - **Passwords are hashed** (bcrypt) in `playground-data/users.json`; accounts created by older builds that stored plaintext are upgraded automatically the next time that user signs in.
 - **Still not real authentication.** It exists to keep separate people's chats apart on a trusted machine or LAN - there is no password reset, no roles, and no rate limiting on the login. Don't expose the playground port to the internet, and don't reuse a password that matters.
-- **Log out** from the side rail, next to your username (it asks for confirmation).
+- **Log out** at the foot of the side menu, next to your username (it asks for confirmation).
