@@ -89,25 +89,25 @@
 }
 
 @font-face {
-  font-family: "Inter";
+  font-family: "Figtree";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/inter-400.woff2") format("woff2");
+  src: url("fonts/figtree-400.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Figtree";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/inter-600.woff2") format("woff2");
+  src: url("fonts/figtree-600.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Figtree";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/inter-700.woff2") format("woff2");
+  src: url("fonts/figtree-700.woff2") format("woff2");
 }
 @font-face {
   font-family: "JetBrains Mono";
@@ -131,13 +131,13 @@
   src: url("fonts/jetbrains-mono-700.woff2") format("woff2");
 }
 
-/* Inter carries the display type and everything you read; mono is the
+/* Figtree carries the display type and everything you read; mono is the
  * instrument voice, kept for what the app itself sets in mono: labels, numbers,
  * commands and chrome. Headings used to be mono too, and a 3.4rem monospace
  * headline at 700 is what made the page read heavy and wide. */
 :root {
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
-  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius: 0.75rem;
   /* Compute buffer's segment colour: the one hue in the load plan that is not
      on the ember ramp, same as in the app's gauge. */

@@ -1163,9 +1163,9 @@ function renderDocsIndex(articles, categories) {
 const FAVICON = await readFile(path.join(HERE, "mark.svg"), "utf8");
 
 const FONT_FILES = [
-  ["inter/files/inter-latin-400-normal.woff2", "inter-400.woff2"],
-  ["inter/files/inter-latin-600-normal.woff2", "inter-600.woff2"],
-  ["inter/files/inter-latin-700-normal.woff2", "inter-700.woff2"],
+  ["figtree/files/figtree-latin-400-normal.woff2", "figtree-400.woff2"],
+  ["figtree/files/figtree-latin-600-normal.woff2", "figtree-600.woff2"],
+  ["figtree/files/figtree-latin-700-normal.woff2", "figtree-700.woff2"],
   ["jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2", "jetbrains-mono-400.woff2"],
   ["jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2", "jetbrains-mono-500.woff2"],
   ["jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2", "jetbrains-mono-700.woff2"],

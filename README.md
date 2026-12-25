@@ -1,4 +1,14 @@
-![Quartermaster](docs/assets/social-preview.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/header-light.svg">
+    <img alt="Quartermaster" src="docs/assets/header.svg" width="720">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Run any model without tuning a single flag.</b><br>
+  Chat, images, video, voice and music, all on one machine.
+</p>
 
 <!-- The ?cacheSeconds= suffix is not decoration. GitHub serves every external
 image through camo.githubusercontent.com, which caches by SOURCE URL: while this
@@ -6,19 +16,37 @@ repo was private, shields.io got a 404 from the GitHub API and rendered "-", and
 camo kept serving those. Changing the URL is the only way to evict them, so if
 a badge is ever stuck on stale data, bump this number rather than waiting. -->
 
-![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Quartermaster-Labs/Quartermaster/total?cacheSeconds=3600)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/Quartermaster-Labs/Quartermaster/go-ci.yml?branch=main&cacheSeconds=3600)
-![GitHub Repo stars](https://img.shields.io/github/stars/Quartermaster-Labs/Quartermaster?cacheSeconds=3600)
-![License](https://img.shields.io/github/license/Quartermaster-Labs/Quartermaster?cacheSeconds=3600)
+<p align="center">
+  <a href="https://github.com/Quartermaster-Labs/Quartermaster/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Quartermaster-Labs/Quartermaster?style=for-the-badge&amp;labelColor=242425&amp;color=ff6a2b&amp;label=Release&amp;cacheSeconds=3600&amp;logo=github&amp;logoColor=ff6a2b"></a>
+  <a href="#installation"><img alt="Runs on Windows, Linux and macOS" src="https://img.shields.io/badge/Runs%20on-Windows%20%7C%20Linux%20%7C%20macOS-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="#load-planning"><img alt="GPU: NVIDIA, AMD or Intel" src="https://img.shields.io/badge/GPU-NVIDIA%20%7C%20AMD%20%7C%20Intel-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+</p>
 
-# Quartermaster
+<p align="center">
+  <a href="#api-surface"><img alt="OpenAI and Anthropic API" src="https://img.shields.io/badge/API-OpenAI%20%2B%20Anthropic-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="#automatic-configuration"><img alt="Launch flags are computed" src="https://img.shields.io/badge/Flags-Computed-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="#faq"><img alt="No telemetry" src="https://img.shields.io/badge/Telemetry-None-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="LICENSE.md"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+</p>
 
-**Run any model without tuning a single flag.**
-*Chat, images and voice, all on one machine.*
+<p align="center">
+  <a href="https://quartermaster-labs.github.io/Quartermaster/">Website</a> &nbsp;·&nbsp;
+  <a href="docs/">User guide</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Quartermaster-Labs/Quartermaster/releases">Releases</a> &nbsp;·&nbsp;
+  <a href="#installation">Installation</a> &nbsp;·&nbsp;
+  <a href="#faq">FAQ</a>
+</p>
 
-Quartermaster is an all-in-one local inference platform. Point it at your models folder: it works
-out what fits in your VRAM, launches each model with computed flags, and hot-swaps between them on
-demand behind one OpenAI- and Anthropic-compatible API.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-light.webp">
+  <img alt="The Quartermaster dashboard: a 27B model generating, its share of the graphics card, and the last requests" src="docs/assets/dashboard.webp">
+</picture>
+</p>
+
+Quartermaster runs AI models on your own computer. Point it at your models folder: it works out what
+fits in your VRAM, launches each model with computed flags, and swaps between them on demand behind
+one OpenAI- and Anthropic-compatible API.
 
 It also ships with a chat app of its own, which makes it a private ChatGPT for the household: web
 search, image generation and voice, with a login per person, reachable from any phone or laptop on
@@ -26,15 +54,7 @@ your network.
 
 It is a single Go binary and one YAML file. It does not run models itself: it orchestrates the
 inference servers you already trust (llama-server, Strata, stable-diffusion.cpp, whisper.cpp,
-audio.cpp, vLLM, TabbyAPI and anything else that speaks HTTP), and tears them down when they are idle.
-
-![Quartermaster dashboard](docs/assets/dashboard.webp)
-
-- Runs on your hardware
-- Bring your own models
-- Chat app with logins
-- OpenAI + Anthropic API
-- No telemetry
+audio.cpp, vLLM, TabbyAPI and anything else that speaks HTTP), and stops them when they are idle.
 
 ## Quick start
 
@@ -50,9 +70,7 @@ which ones fit your GPU.
 Docker, the bare server binary and building from source are under
 [Installation](#installation).
 
-**Website: [quartermaster-labs.github.io/Quartermaster](https://quartermaster-labs.github.io/Quartermaster/)**
-for downloads, screenshots and the full user guide.
-**[User guide](docs/):** the same help wiki the app ships with, readable before you install anything.
+The [user guide](docs/) is the same help the app ships with, readable before you install anything.
 
 ## Why this exists
 
@@ -74,7 +92,12 @@ It is its own thing now. It does not track upstream and there is no plan to merg
 
 *Config that writes itself, then hands you the pen.*
 
-![Per-model parameters](docs/assets/model-config.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/model-config-light.webp">
+  <img alt="The Parameters tab of a model: its variants, what it takes of VRAM and RAM, and every launch setting" src="docs/assets/model-config.webp">
+</picture>
+</p>
 
 Point it at a folder. Every GGUF is identified from its own header, and context length, GPU offload,
 CPU-MoE split and KV-cache sizing are computed per model and per architecture. There is no
@@ -101,7 +124,12 @@ What that means in practice:
   flooding it.
 - **Reset anything.** One field, or the whole model, back to what the generator computed.
 
-![The full command line, editable](docs/assets/model-config-args.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/model-config-args-light.webp">
+  <img alt="Custom launch arguments and the final command line" src="docs/assets/model-config-args.webp">
+</picture>
+</p>
 
 Regenerate at any time with `-generate`, or leave `-watch-models` on and have the folder watched:
 models added or removed are picked up and configured without a restart.
@@ -110,11 +138,17 @@ models added or removed are picked up and configured without a restart.
 
 *It knows what will fit before it loads it.*
 
-![VRAM breakdown](docs/assets/vram-gauge.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/vram-gauge-light.webp">
+  <img alt="What a load takes: weights, KV cache, compute buffer and other programs, in VRAM and RAM" src="docs/assets/vram-gauge.webp">
+</picture>
+</p>
 
 Free VRAM is sampled at startup and every model is sized against what is actually left, not against
-the number on the box. The gauge breaks a load down the way the card sees it, so an estimate that is
-about to go wrong is visible before you press load rather than after the driver kills the process.
+the number on the box. Two bars break a load down the way the machine sees it, one for VRAM and one
+for RAM, so a load that is about to go wrong shows before you press the button rather than after the
+driver kills the process.
 
 - Weights, KV cache and compute buffer are accounted separately, per architecture.
 - The compute buffer is the one large-vocab models silently spill on. It is priced in, including the
@@ -129,13 +163,16 @@ about to go wrong is visible before you press load rather than after the driver 
 
 *A playground, not just a proxy.*
 
-![Chat](docs/assets/pg-chat.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-chat-light.webp">
+  <img alt="A conversation in the chat app" src="docs/assets/pg-chat.webp">
+</picture>
+</p>
 
-Quartermaster orchestrates llama-server, stable-diffusion.cpp, TTS and transcription servers
-(audio.cpp among them), rerank and embedding models, upscaling, segmentation and image-to-3D, all
-behind one OpenAI-compatible surface. Then it gives you a front end for them, optionally on its own port with per-user login and server-side
-history, so a model is not just reachable the moment it is discovered, it is useful, with nothing
-else installed in front of it.
+A model is not just reachable the moment it is discovered, it is useful, with nothing else installed
+in front of it. The playground is a chat app with a room for each kind of model, on its own port,
+with a login and a history per person.
 
 - **An everyday helper.** A shopping mode that browses, compares prices and lists the options with
   sources attached. Ask what the weather does tomorrow. Rewrite a piece of text to an instruction and
@@ -150,55 +187,68 @@ else installed in front of it.
 - **It can explain Quartermaster itself.** The help articles are one of the assistant's tools, so
   "why did my model get evicted?" is a question you can ask in the chat and have answered with your
   setup in front of it.
-- **Images in the same catalog.** Generate and edit against the same models list, LoRAs and reference
-  images included.
+- **Pictures.** Generate and edit in one thread, LoRAs and reference images included.
 - **Video, rendered as a job.** Short clips from a prompt or from a starting image, on the same
   diffusion backend. The render outlives the request that started it, so the model stays pinned
   until the clip lands and closing the tab does not kill it; chain a clip's last frame into the
   next to get past what one render can fit in VRAM.
 - **3D, from one picture.** Drop in an image and get an orbitable textured mesh back (TRELLIS.2),
-  viewed in the tab and downloadable as a GLB. Same studio layout and server-side history as the
-  Images and Video tabs.
-- **Speech without leaving the tab.** Text to speech against your local voices (qwentts, TTS.cpp or
+  which you can turn around in the app and download as a GLB.
+- **Speech.** Text to speech against your local voices (qwentts, TTS.cpp or
   audio.cpp), and transcription back the other way, with word timestamps when you ask for them.
 - **Music.** Songs from a description and lyrics (ACE-Step, MiniMax Music 3, YuE2), edits that
   repaint one stretch of a take or cover it in another style, and HTDemucs to split any take into
   vocals, drums, bass and the rest. Every take records the seed it was made with, so it can be made
   again.
-- **Decision models.** A tab for models that answer with probabilities instead of prose: give one a
+- **Decision models.** A room for models that answer with probabilities instead of prose: give one a
   state and a question (pick an option, rate on a scale, true or false) and see how sure it is of
   each answer, before wiring the same request into your own code via `/v1/systemone`.
-- **History is server-side per user**, not localStorage, so it survives a browser and follows the
-  login rather than the machine.
+- **History lives on the server, per user**, so it follows the login rather than the browser.
 
 | | |
 |---|---|
-| ![Tools and web search](docs/assets/pg-tools.webp) | ![Image generation](docs/assets/pg-image.webp) |
-| Tool calls and web search, mid-conversation | Diffusion models, driven from the same UI |
-| ![Music](docs/assets/pg-music.webp) | ![Decision models](docs/assets/pg-decision.webp) |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-tools-light.webp"><img alt="A shopping answer with product cards and its sources" src="docs/assets/pg-tools.webp"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-image-light.webp"><img alt="An edited picture in the image room" src="docs/assets/pg-image.webp"></picture> |
+| Web search, with the sources it read | A picture, then an edit of it |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-music-light.webp"><img alt="A song with its four stems" src="docs/assets/pg-music.webp"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-decision-light.webp"><img alt="The answer of a decision model" src="docs/assets/pg-decision.webp"></picture> |
 | A song, a repainted chorus and its four stems | A decision model's answer, as probabilities |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-speech-light.webp"><img alt="Two spoken takes and the list of voices" src="docs/assets/pg-speech.webp"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/images-light.webp"><img alt="The image models in the model list" src="docs/assets/images.webp"></picture> |
+| Text to speech, take by take | Image models in the same list as the rest |
 
 ## Finding and keeping models
 
 *Find a model, download it, run it.*
 
-![Model hub](docs/assets/browse.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/browse-light.webp">
+  <img alt="Discover: a model with each of its files marked as fitting this graphics card or not" src="docs/assets/browse.webp">
+</picture>
+</p>
 
 Search Hugging Face from inside the app, compare quants against the VRAM you actually have, and
 download into your models folder with the transfer resumable if it breaks. What lands is picked up
 and configured without a restart.
 
 - Quants are listed with the fit already worked out, so the pick is not a guess.
-- Variants of one GGUF group together instead of flooding the list.
-- Text and image models share the catalog and the same management surface.
+- Text, image and audio models share one list, each with a bar for what it takes of your card.
 
-![Manage models](docs/assets/models.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/models-light.webp">
+  <img alt="The model list, with what each one takes of the card" src="docs/assets/models.webp">
+</picture>
+</p>
 
 ## Bring your own backend
 
 *Any inference server you have, and any repo you follow.*
 
-![Settings, Backends](docs/assets/backends.webp)
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/backends-light.webp">
+  <img alt="Settings, Backends: installed engines and their versions" src="docs/assets/backends.webp">
+</picture>
+</p>
 
 The backends Quartermaster ships with install themselves from their upstream GitHub releases, but
 nothing is hard-wired to them. Point a row at a binary you built yourself and it joins the same
@@ -223,7 +273,7 @@ managed install.
 It keeps the rest of the model on the GPU, fills the free VRAM with a cache of the experts in use,
 and reads the others from RAM or disk. Quartermaster runs it as a built-in backend: every model
 Strata's setup prepares appears in the catalog, swaps with your other models under the one
-scheduler, and gets the same cogwheel editor, where each setting is shown as VRAM moved between
+scheduler, and gets the same Parameters tab, where each setting is shown as VRAM moved between
 the expert cache and the context.
 
 - **Strata's own scheduling is switched off**, so it never fights Quartermaster for the card, and its
@@ -246,7 +296,7 @@ Setup and every setting are in the [Strata guide](docs/strata.md).
 | **Observe what it is doing** | Activity, streaming logs, per-model performance and context use on one page, so a slow request is something you can look at rather than guess about. |
 | **Safe to put on your LAN** | API keys can be scoped to individual models. Bind the API to your tailnet and the dashboard and config endpoints answer to localhost only unless you widen them yourself. |
 | **Drivable from the outside** | Prometheus metrics, a log stream you can pipe, ops endpoints to load and unload on demand, and a config file that hot-reloads when you edit it. No plugin system to learn: the surface is HTTP and YAML. |
-| **Native app window** | On Windows and Linux the app is its own chrome-less window rather than a browser tab, with browser-style tabs for the playground. Windows adds a tray icon and a start-with-Windows toggle. |
+| **Native app window** | On Windows and Linux the app is a window of its own rather than a browser tab, with tabs for your chats and an icon in the tray. Closing it leaves the server running. |
 | **Peers** | Declare other OpenAI-compatible servers under `peers:` and their models are merged into your catalog and proxied through the same endpoint, with per-peer API key, model list and filters. |
 | **Multi-GPU placement** | On a box with more than one eligible GPU, the generator pools them into one budget and splits a model across the cards (`-sm layer`, `--main-gpu`, `--tensor-split`). On by default, and `multiGpu: false` pins everything to one card. |
 | **Files from chat** | The assistant can write a file for you with its `create_file` tool: Markdown, HTML, PDF, CSV or JSON, saved in your data folder and offered as a download. |
@@ -286,7 +336,8 @@ yourself if no browser appeared. On macOS the setup program is quarantined like 
 download, so `xattr -d com.apple.quarantine ./quartermaster-setup-darwin-arm64-vX.Y.Z` first, or
 right-click and Open.
 
-### Docker
+<details>
+<summary><b>Docker</b></summary>
 
 One image, and it serves the moment it starts: the server, the dashboard, and
 working backends. `llama-server` and `sd-server` are baked in, downloaded at
@@ -330,7 +381,10 @@ stable-diffusion.cpp publishes no Linux arm64 build.
 `:latest` is the newest release, `:vX.Y.Z` pins one, and `:edge` is the current
 build of `main`. See [`docker/app/README.md`](docker/app/README.md) for the rest.
 
-### Linux and macOS binaries
+</details>
+
+<details>
+<summary><b>Linux and macOS binaries</b></summary>
 
 The setup program above is the easy path. If you would rather skip it, the server is one static
 binary with nothing to install: amd64 and arm64 for Linux, Apple silicon for macOS. Download
@@ -367,7 +421,12 @@ These builds are not code-signed, so macOS quarantines them on first run: clear 
 `xattr -d com.apple.quarantine ./quartermaster-darwin-arm64`, or right-click and Open. A binary you
 compiled yourself is not quarantined.
 
-### Building from source
+</details>
+
+<details>
+<summary><b>Building from source</b></summary>
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/Quartermaster-Labs/Quartermaster/go-ci.yml?branch=main&label=tests&cacheSeconds=3600)](https://github.com/Quartermaster-Labs/Quartermaster/actions/workflows/go-ci.yml)
 
 Requires Go 1.26+ (see `go.mod`) and Node.js 24 for the UI.
 
@@ -382,6 +441,8 @@ example configs, launcher and service files), use `make package-windows`, `make 
 `make package-mac`. The Linux and Mac targets also write a `.tar.gz`; on Windows the archive is
 opt-in with `make package-windows ZIP=1`, because the bundle directory doubles as a live install and
 accumulates gigabytes of downloaded backends that the archive has to exclude.
+
+</details>
 
 ## Configuration
 
@@ -467,7 +528,8 @@ to a build.
 
 ## Operations
 
-### Streaming logs from the CLI
+<details>
+<summary><b>Streaming logs from the CLI</b></summary>
 
 ```sh
 curl http://host/logs                          # up to the last 10KB
@@ -479,7 +541,10 @@ curl -Ns http://host/logs/stream | grep 'eval time'
 curl -Ns 'http://host/logs/stream?no-history'  # skip the buffered history
 ```
 
-### Behind nginx
+</details>
+
+<details>
+<summary><b>Behind nginx</b></summary>
 
 nginx buffers responses by default, which breaks server-sent events and streaming completions. Turn
 buffering off for the streaming routes:
@@ -501,12 +566,17 @@ location /v1/chat/completions {
 Quartermaster also sets `X-Accel-Buffering: no` on SSE responses as a safeguard, but setting
 `proxy_buffering off` explicitly is still the reliable fix.
 
-### Exposing it on a LAN or tailnet
+</details>
+
+<details>
+<summary><b>Exposing it on a LAN or tailnet</b></summary>
 
 Bind the API to `0.0.0.0` or a tailnet address and the dashboard, ops and config-editor endpoints
 answer to the local host only. Those endpoints are deliberately key-free, so a bad API key can never
 lock you out of your own UI, which is exactly why they are host-gated instead. Widen the gate with
 `-admin-allow 100.64.0.0/10`, or drop it entirely with `-admin-open`.
+
+</details>
 
 ## FAQ
 
@@ -538,4 +608,9 @@ back.
 > [!NOTE]
 > Thank you to everyone who has given this project a star.
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Quartermaster-Labs/Quartermaster&type=Date)](https://www.star-history.com/#Quartermaster-Labs/Quartermaster&Date)
+<a href="https://www.star-history.com/#Quartermaster-Labs/Quartermaster&amp;Date">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Quartermaster-Labs/Quartermaster&amp;type=Date&amp;theme=dark">
+  <img alt="Star history chart" src="https://api.star-history.com/svg?repos=Quartermaster-Labs/Quartermaster&amp;type=Date">
+</picture>
+</a>

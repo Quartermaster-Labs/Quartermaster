@@ -13,6 +13,7 @@
     "shots": "node scripts/shots.mjs",
     "build:setup": "vite build --config vite.setup.config.ts",
     "docs": "node scripts/wiki-docs.mjs",
+    "readme-header": "node scripts/readme-header.mjs",
     "site": "node site/build.mjs"
   },
   "devDependencies": {

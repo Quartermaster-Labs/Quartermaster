@@ -27,8 +27,8 @@
 // fixtures — see scripts/shot-playground.mjs, which also explains why that
 // context refuses every write.
 import { chromium } from "playwright";
-import { buildDemo, installDemo, pickImageModel, pickModel, recordCatalog } from "./shot-demo.mjs";
-import { buildPlayground, installPlayground, pgStorage, CHAT_ID, SHOP_ID, IMAGE_ID, SPEECH_ID, MUSIC_ID } from "./shot-playground.mjs";
+import { buildDemo, installDemo, pickImageModel, pickModel, recordCatalog, installIdentity } from "./shot-demo.mjs";
+import { buildPlayground, installPlayground, pgStorage, CHAT_ID, SHOP_ID, IMAGE_ID, SPEECH_ID, MUSIC_ID, withDecisionModel } from "./shot-playground.mjs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,7 +224,7 @@ const SHOTS = [
       await maskPaths(p, "[role=dialog]");
       await p.waitForTimeout(300);
     },
-    clip: { selector: "[role=dialog]", pad: 12 },
+    clip: { selector: "[role=dialog]", pad: 0 },
   },
   {
     name: "help-modal",
@@ -570,6 +570,7 @@ async function main() {
   // --demo.
   if (opts.demo || opts.playground) {
     const { models, logs } = await recordCatalog(opts.url);
+    if (opts.playground) withDecisionModel(models);
     if (opts.demo) {
       const perf = await fetch(`${opts.url}/api/performance`).then((r) => r.json()).catch(() => null);
       demo = buildDemo(models, perf, { model: opts.demoModel, tps: opts.tps, pps: opts.pps, slots: opts.slots, logs });
@@ -592,6 +593,13 @@ async function main() {
       console.log(`  playground: ${opts.playgroundUrl} as "${playground.user}" (canned threads, writes refused)`);
     }
   }
+
+  // The published version, not the local build's. Offline, the build's own.
+  // Read off the page's redirect: the API refuses after 60 calls an hour.
+  const release = await fetch("https://github.com/Quartermaster-Labs/Quartermaster/releases/latest", { redirect: "manual" })
+    .then((r) => /\/tag\/(v[\d.]+)$/.exec(r.headers.get("location") ?? "")?.[1] ?? null)
+    .catch(() => null);
+  if (!release) warnings.push("no published version found: the pictures show the local build's");
 
   const browser = await chromium.launch();
   const manifest = [];
@@ -623,6 +631,8 @@ async function main() {
             localStorage.setItem("theme-mode", JSON.stringify(t));
           } catch {}
         }, theme);
+
+        await installIdentity(ctx, release);
 
         // --native: shoot the app window's chrome, not the browser's view of the
         // same page. `isNative` is a module-load feature test on the `qm*`
