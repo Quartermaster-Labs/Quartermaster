@@ -109,7 +109,7 @@ export const API = {
 // The chat app, for someone who has never heard of a GGUF. Rooms are named as in
 // the app's side menu (PlaygroundSidebar.svelte PLACES), with its icons.
 export const HOME = {
-  title: "Your own private ChatGPT",
+  title: "Your own private AI chat",
   body:
     "A chat app for everyone at home, each with their own login. It runs on your computer, so the " +
     "conversations stay there and nobody charges for them by the month.",

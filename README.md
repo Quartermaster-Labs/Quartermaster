@@ -125,7 +125,7 @@ free, and computes the context size, the GPU layers, the KV cache and what goes 
 - **Safe on your network.** API keys can be limited to certain models, and the dashboard answers only on
   the machine itself until you open it up.
 
-## Your own private ChatGPT
+## Your own private AI chat
 
 <p>
 <picture>
