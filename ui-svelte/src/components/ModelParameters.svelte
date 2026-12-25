@@ -3082,7 +3082,7 @@
     flex-shrink: 0;
     overflow-y: auto;
     padding: 0.75rem 0.75rem 1.5rem;
-    border-right: 1px solid var(--color-border);
+    background: var(--color-side-page);
   }
   .variant {
     display: block;
@@ -3095,7 +3095,7 @@
     transition: background-color 150ms;
   }
   .variant:hover {
-    background: var(--color-surface);
+    background: var(--color-secondary);
   }
   .variant[aria-pressed="true"] {
     background: var(--color-sel);
@@ -3106,8 +3106,6 @@
     width: auto;
     overflow: auto hidden;
     padding: 0.625rem 1.25rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
   }
   :global([data-room~="narrow"]) .variant {
     flex: none;

@@ -53,6 +53,11 @@
   --color-surface-2: #ffffff;
   /* Resting fill of a plain button, a chosen row, an empty track. */
   --color-sel: #e9e7e4;
+  /* The column down the side of a dialog, and the chosen row in it. */
+  --color-side: #eae7e3;
+  --color-side-sel: #ffffff;
+  /* A column beside the settings on a page. */
+  --color-side-page: #f6f5f3;
   /* The app frame (title bar, side menu) is the page's own tone: one plane. */
   --color-chrome: #ffffff;
   --color-rail: #ffffff;
@@ -131,6 +136,9 @@
     --color-surface: #242425;
     --color-surface-2: #2e2e30;
     --color-sel: #38383b;
+    --color-side: #1b1b1c;
+    --color-side-sel: #353538;
+    --color-side-page: #212123;
     --color-chrome: #1a1a1b;
     --color-rail: #1a1a1b;
     /* text colors */

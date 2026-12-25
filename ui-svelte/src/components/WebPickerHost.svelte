@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowUp, File, Folder, X } from "lucide-svelte";
   import { humanBytes } from "../lib/hubApi";
+  import { room } from "../lib/room";
   import { pendingPick, listPickFolder, type PickListing } from "../lib/webPicker";
 
   // Renders whatever openWebPicker() put in the store (see lib/webPicker.ts).
@@ -102,7 +103,8 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <dialog
     bind:this={dialogEl}
-    class="qm-dlg m-auto !block h-[calc(80vh/var(--qm-scale))] max-h-[42rem] w-full max-w-[52rem] p-0 backdrop:bg-black/50"
+    use:room
+    class="qm-dlg m-auto h-[calc(80vh/var(--qm-scale))] max-h-[42rem] w-full max-w-[52rem] p-0 backdrop:bg-black/50"
     aria-label={req.title}
     oncancel={(e) => {
       e.preventDefault();
@@ -110,30 +112,20 @@
     }}
     onclick={(e) => e.target === dialogEl && settle(null)}
   >
-    <div class="flex flex-col h-full">
-      <div class="qm-dlg-top">
-        <h2 class="qm-dlg-title">{req.title}</h2>
-        <button class="icon-btn ml-auto shrink-0" onclick={() => settle(null)} aria-label="Close"><X size={17} /></button>
-      </div>
-
-      <div class="flex flex-1 min-h-0">
-        <!-- Roots: the only places this picker can go. -->
-        <div class="w-44 shrink-0 px-2.5 pb-2 flex flex-col gap-0.5 overflow-y-auto pretty-scroll">
+    <!-- Roots: the only places this picker can go. -->
+    <nav class="qm-side is-strip" aria-label="Places">
+      <div class="qm-side-name">{req.title}</div>
+      <div class="qm-side-list pretty-scroll">
+        <div>
           {#each listing?.roots ?? [] as r (r.id)}
-            <button
-              class="rounded-xl px-3 py-1.5 text-left text-sm truncate transition-colors {r.id === listing?.root
-                ? 'bg-sel text-txtmain'
-                : 'text-txtsecondary hover:text-txtmain hover:bg-secondary'}"
-              title={r.path}
-              onclick={() => go(r.id, "")}
-            >
-              {r.label}
-            </button>
+            <button type="button" class="qm-side-row" aria-current={r.id === listing?.root ? "true" : undefined} title={r.path} onclick={() => go(r.id, "")}><span class="truncate">{r.label}</span></button>
           {/each}
         </div>
-
-        <div class="flex-1 min-w-0 flex flex-col">
-          <div class="flex items-center gap-1 px-2 pb-1.5 text-label min-w-0">
+      </div>
+    </nav>
+    <button type="button" class="icon-btn qm-dlg-cross" onclick={() => settle(null)} aria-label="Close"><X size={17} /></button>
+    <div class="qm-dlg-main">
+          <div class="flex min-w-0 items-center gap-1 pb-1.5 pl-4 pr-14 pt-3.5 text-label snug:pr-4">
             <button
               class="px-1.5 py-0.5 rounded-lg transition-colors {crumbs.length
                 ? 'text-txtsecondary hover:text-txtmain hover:bg-secondary'
@@ -208,9 +200,6 @@
               Showing the first 4000 entries.
             </div>
           {/if}
-        </div>
-      </div>
-
       <div class="qm-dlg-foot">
         <input
           type="text"

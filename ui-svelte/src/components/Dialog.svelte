@@ -10,7 +10,7 @@
 </script>
 
 <script lang="ts">
-  // The one dialog frame: a title and a cross, or a list of tabs down the left side.
+  // The one dialog frame: a title and a cross, or a column of tabs (or of anything) down the left side.
   import type { Snippet } from "svelte";
   import { X as Close } from "lucide-svelte";
   import { room } from "../lib/room";
@@ -23,6 +23,10 @@
     height?: number;
     tabs?: readonly DialogTab[];
     tab?: string;
+    /** A column down the side in place of tabs, under the title: a `.qm-side-list` of `.qm-side-row`s. */
+    side?: Snippet;
+    /** Of that column, rem. */
+    sideWidth?: number;
     /** Beside the title. */
     head?: Snippet;
     foot?: Snippet;
@@ -32,7 +36,7 @@
     /** Only its own buttons close it: something in it would be lost. */
     keep?: boolean;
   }
-  let { title, onclose, width = 32, height, tabs, tab = $bindable(""), head, foot, children, bare = false, keep = false }: Props = $props();
+  let { title, onclose, width = 32, height, tabs, tab = $bindable(""), side, sideWidth = 12.5, head, foot, children, bare = false, keep = false }: Props = $props();
 
   const me = {};
   function hold(node: HTMLElement) {
@@ -81,7 +85,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="qm-dlg w-full"
-    class:has-tabs={!!tabs}
+    class:has-side={!!(tabs || side)}
     style="max-width:{width}rem;{height ? `height:${height}rem;` : ''}"
     role="dialog"
     aria-modal="true"
@@ -91,17 +95,23 @@
     use:room
     onkeydown={keepFocus}
   >
-    {#if tabs}
-      <nav aria-label={title}>
-        <div class="name">{title}</div>
-        {#each tabs as t (t.id)}
-          <button type="button" aria-current={t.id === tab ? "page" : undefined} onclick={() => (tab = t.id)}><t.icon size={16} class="shrink-0" />{t.label}</button>
-        {/each}
+    {#if tabs || side}
+      <nav class="qm-side" class:is-strip={!side} style="--side-w:{sideWidth}rem" aria-label={title}>
+        <div class="qm-side-name">{title}{@render head?.()}</div>
+        {#if side}{@render side()}{:else}
+          <div class="qm-side-list pretty-scroll">
+            <div>
+              {#each tabs ?? [] as t (t.id)}
+                <button type="button" class="qm-side-row" aria-current={t.id === tab ? "page" : undefined} onclick={() => (tab = t.id)}><t.icon size={16} class="shrink-0" />{t.label}</button>
+              {/each}
+            </div>
+          </div>
+        {/if}
       </nav>
-      <button type="button" class="icon-btn cross" aria-label="Close" onclick={onclose}><Close size={17} /></button>
+      <button type="button" class="icon-btn qm-dlg-cross" aria-label="Close" onclick={onclose}><Close size={17} /></button>
     {/if}
     <div class="qm-dlg-main">
-      {#if !tabs}
+      {#if !tabs && !side}
         <div class="qm-dlg-top">
           <h2 class="qm-dlg-title">{title}</h2>
           {@render head?.()}
@@ -122,64 +132,10 @@
   .qm-dlg {
     max-height: calc(100vh / var(--qm-scale) - 2rem - var(--qm-row));
   }
-  nav {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    gap: 0.125rem;
-    width: 12.5rem;
-    padding: 0.875rem 0.75rem;
+  .has-side .qm-dlg-body {
+    padding: 0.875rem 3.25rem 1.5rem 1.5rem;
   }
-  .name {
-    padding: 0.1875rem 0.75rem 0.625rem;
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
-  nav button {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 0.625rem;
-    min-height: 2.25rem;
-    padding: 0 0.75rem;
-    border-radius: 0.75rem;
-    color: var(--color-txtsecondary);
-    white-space: nowrap;
-    text-align: left;
-    transition: background-color 150ms;
-  }
-  nav button:hover {
-    background: var(--color-secondary);
-    color: var(--color-txtmain);
-  }
-  nav button[aria-current] {
-    background: var(--color-sel);
-    color: var(--color-txtmain);
-    font-weight: 500;
-  }
-  .cross {
-    position: absolute;
-    top: 0.75rem;
-    right: 0.75rem;
-    z-index: 1;
-  }
-  .has-tabs .qm-dlg-body {
-    padding: 0.875rem 3.25rem 1.5rem 1.25rem;
-  }
-  /* Too narrow for a column of tabs: a strip on top. */
-  .has-tabs:global([data-room~="snug"]) {
-    flex-direction: column;
-  }
-  .has-tabs:global([data-room~="snug"]) nav {
-    flex-direction: row;
-    width: auto;
-    overflow-x: auto;
-    padding: 0.75rem 3rem 0.375rem 0.75rem;
-  }
-  .has-tabs:global([data-room~="snug"]) .name {
-    display: none;
-  }
-  .has-tabs:global([data-room~="snug"]) .qm-dlg-body {
-    padding: 0.5rem 1.25rem 1.25rem;
+  .has-side:global([data-room~="snug"]) .qm-dlg-body {
+    padding: 0.75rem 1.25rem 1.25rem;
   }
 </style>

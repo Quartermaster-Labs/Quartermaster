@@ -63,6 +63,7 @@ re-tuned per theme, the palette is not.
 | `surface` | a block standing on the page: composer, message, menu, card |
 | `surface-2` | a block inside a block, and popups |
 | `sel` | resting fill of a plain button, a chosen segment, an empty track |
+| `side`, `side-page` | the column down the side of a dialog; the variants beside a model's parameters. A list you pick from never shares the tone of what it opens |
 | `field` | a text field or dropdown. See-through, so it works on the page and on a block |
 | `secondary` | hover and chosen rows, see-through like `field` |
 | `txtmain` / `txtsecondary` | content / labels, units, second lines |

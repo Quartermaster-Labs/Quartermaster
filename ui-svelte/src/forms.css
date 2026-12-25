@@ -198,3 +198,94 @@ details[open] > .cfg-fold::before {
   gap: 0.5rem;
   padding: 0.75rem 1.125rem 1.125rem;
 }
+
+/* The column down a dialog's side: its own tone from edge to edge, the title at its top.
+   Set --side-w (rem) on it. */
+.qm-side {
+  --color-sel: var(--color-side-sel);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--side-w, 12.5rem);
+  min-height: 0;
+  padding-top: 0.875rem;
+  background: var(--color-side);
+}
+.qm-side-name {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.1875rem 1.5rem 0.625rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.qm-side-list {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+/* A width of its own: the scrollbar, whether it takes space or floats, gets the strip
+   beside the rows and never covers or squeezes them. */
+.qm-side-list > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  width: calc(var(--side-w, 12.5rem) - 1.5rem);
+  margin-left: 0.75rem;
+  padding-bottom: 0.875rem;
+}
+.qm-side-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.25rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: 0.75rem;
+  color: var(--color-txtsecondary);
+  text-align: left;
+  transition: background-color 150ms;
+}
+.qm-side-row:hover {
+  background: var(--color-secondary);
+  color: var(--color-txtmain);
+}
+.qm-side-row[aria-current] {
+  background: var(--color-sel);
+  color: var(--color-txtmain);
+  font-weight: 500;
+}
+.qm-dlg-cross {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+}
+/* Too narrow for a column: it goes on top, a few tabs as a strip. */
+.qm-dlg[data-room~="snug"]:has(> .qm-side) {
+  flex-direction: column;
+}
+.qm-dlg[data-room~="snug"] > .qm-side {
+  --side-w: 100% !important; /* over the one set on it */
+  max-height: 40%;
+}
+.qm-dlg[data-room~="snug"] > .qm-side.is-strip {
+  padding: 0.625rem 3.25rem 0.625rem 0.75rem;
+}
+.qm-dlg[data-room~="snug"] > .is-strip .qm-side-row {
+  white-space: nowrap;
+}
+.qm-dlg[data-room~="snug"] > .is-strip > .qm-side-name {
+  display: none;
+}
+.qm-dlg[data-room~="snug"] > .is-strip > .qm-side-list {
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.qm-dlg[data-room~="snug"] > .is-strip > .qm-side-list > div {
+  flex-direction: row;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+}

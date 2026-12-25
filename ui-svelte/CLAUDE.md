@@ -513,7 +513,9 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   scrolling panel around it, sideways too: `overflow-y: auto` clips both ways.
   A panel wider than its button (the model list) uses `placePanel` from the same file.
 - **One dialog frame: `components/Dialog.svelte`.** It owns Escape (front one only), focus, the backdrop
-  and the tab column that turns into a strip. `keep` is for one holding typed text: only its own buttons
+  and the column down the side: `tabs`, or a `side` snippet (Help). Its look is `.qm-side*` in
+  `forms.css`: a tone of its own, and rows of fixed width so a scrollbar never covers them (WebKitGTK
+  floats it over the content, Windows gives it space). Too narrow, it goes on top. `keep` is for one holding typed text: only its own buttons
   close it. Confirm, WebPicker, WhatsNew and Capture stay native `showModal()` because they must paint
   over every other layer; they borrow the look from the `.qm-dlg*` classes.
 - **Settings are `SettingRow`s in a `SettingGroup`**, styled by `forms.css`. That file is outside any
