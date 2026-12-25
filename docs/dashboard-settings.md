@@ -47,6 +47,8 @@ Three groups, then a collapsed **Advanced** block. Everything except Advanced **
 
 **Startup** (Windows only): **Start with system** launches Quartermaster minimised to the tray at sign-in. Installs share one startup entry; if another owns it the page offers **Take over**. See **The app window, tray and startup**.
 
+**Quit** (app window only): **Quit Quartermaster** stops the server and unloads every model. Closing the window does not.
+
 **Network**: where Quartermaster listens.
 - **API & dashboard address** and **Playground address**: `host:port`. An empty host or `0.0.0.0` means every network interface, `127.0.0.1` means this machine only. A blank field uses the built-in default.
 - **Extra hosts allowed on the dashboard**: when the API listens beyond this machine, the dashboard and admin pages still answer only to this machine. Add comma-separated IPs or CIDR ranges to let others in (a tailnet is `100.64.0.0/10`). The inference API is not affected.

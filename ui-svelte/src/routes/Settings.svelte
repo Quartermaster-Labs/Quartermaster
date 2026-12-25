@@ -8,6 +8,7 @@
   import { BACKEND_CLASSES, backendClass, backendClasses, backendServesClass, isStrataBackend, type BackendClassDef } from "../lib/backends";
   import ManagedBackends from "../components/ManagedBackends.svelte";
   import SoftwareUpdate from "../components/SoftwareUpdate.svelte";
+  import QuitApp from "../components/QuitApp.svelte";
   import Select from "../components/Select.svelte";
   import Combobox, { type ComboOption } from "../components/Combobox.svelte";
   import Toggle from "../components/Toggle.svelte";
@@ -1363,6 +1364,7 @@
     {:else}
       <p class="text-label text-txtsecondary">Starting with the system is a Windows-only option.</p>
     {/if}
+    <QuitApp />
 
     <!-- Network & updates: the flags a packaged install has no command line to
          pass. Saved to the sidecar, applied at the next start. -->
