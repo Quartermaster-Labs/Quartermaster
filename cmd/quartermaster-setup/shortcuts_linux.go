@@ -79,9 +79,8 @@ func applyShortcuts(c setup.Choices, log func(string)) {
 	}
 
 	// The menu and desktop entries open the dashboard; the autostart one must
-	// not. -tray off Windows means "run, show nothing" (cmd/quartermaster/
-	// tray_other.go), whereas the packaged default is -app, which opens the
-	// window or the browser. Logging in should not throw either in your face.
+	// not. -tray means "only the tray icon", whereas the packaged default is -app,
+	// which opens the window or the browser. Logging in should not throw either in your face.
 	open := entry(exe, c.Dir, icon, "")
 	quiet := entry(exe, c.Dir, icon, "-tray")
 

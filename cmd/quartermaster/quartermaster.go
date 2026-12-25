@@ -108,7 +108,7 @@ func main() {
 	flagWatchModelsInterval := flag.Duration("watch-models-interval", 5*time.Second, "poll interval for -watch-models")
 	flagPlaygroundPort := flag.String("playground-port", "", "serve the standalone playground app (per-user login + chat history) on this extra address, e.g. :8081")
 	flagNoUpdateCheck := flag.Bool("no-update-check", false, "disable checking GitHub for new releases (release builds only)")
-	flagTray := flag.Bool("tray", false, "start minimised to the system tray: no window until one is asked for, via the tray icon or a second launch (Windows only; no-op elsewhere)")
+	flagTray := flag.Bool("tray", false, "start minimised to the system tray: no window until one is asked for, via the tray icon or a second launch (Windows and Linux; no-op elsewhere)")
 	flagQuit := flag.Bool("quit", false, "ask a Quartermaster already running on this port to shut down, wait for it, and exit (what the installer and uninstaller run before touching the files)")
 	flagApp := flag.Bool("app", false, "open the dashboard in a native desktop window instead of a browser tab (implies -tray; Windows and Linux, falls back to the browser elsewhere or when WebView2 or WebKitGTK is missing)")
 	flagLogFile := flag.String("log-file", filepath.Join(apppaths.DataDir(), "logs", "quartermaster.log"), "persistent log file: the app log, the proxy/upstream logs and, on Windows, the runtime fatal-error dump all land here (pass an empty string to disable)")

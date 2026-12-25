@@ -47,6 +47,9 @@ const (
 
 	// A web process that keeps dying is not going to be fixed by reloading.
 	maxCrashReloads = 3
+
+	// How long the server may take to say whether to hide or to close.
+	closeAnswerWait = 2 * time.Second
 )
 
 func init() {
@@ -60,9 +63,10 @@ func main() {
 	title := flag.String("title", "Quartermaster", "window title")
 	size := flag.String("size", "", "WxH to open at and never go below; default: the size it had last time")
 	askFor := flag.String("ask", "", "instead of a page, show the dialog that offers to install this WebKitGTK package")
+	askClose := flag.Bool("ask-close", false, "when the user closes the window, print \"closing\" and wait to be told \"hide\" or \"close\"")
 	flag.Parse()
 
-	w := &window{dir: *dir, title: *title, minWidth: minWidth, minHeight: minHeight}
+	w := &window{dir: *dir, title: *title, minWidth: minWidth, minHeight: minHeight, askClose: *askClose}
 	if *askFor == "" {
 		var err error
 		if w.app, err = url.Parse(*appURL); err != nil || w.app.Host == "" || *dir == "" {
@@ -111,6 +115,8 @@ type window struct {
 	dir       string
 	title     string
 	fixedSize bool // -size: opens the same way every time, remembers nothing
+	askClose  bool
+	closing   bool // asked, not answered yet
 
 	minWidth, minHeight int32
 
@@ -213,7 +219,7 @@ func (w *window) open() {
 	w.corners.init(w.win)
 	w.paintBackground()
 	connect(w.win, "window-state-event", func(_, _, _ ptr) ptr { onMain(w.updateCorners); return 0 })
-	connect(w.win, "delete-event", func(_, _, _ ptr) ptr { w.saveState(); return 0 })
+	connect(w.win, "delete-event", func(_, _, _ ptr) ptr { return w.onClose() })
 	connect(w.win, "destroy", func(_, _ ptr) ptr { gtkMainQuit(); return 0 })
 
 	if w.state.Maximized {
@@ -256,14 +262,58 @@ func (w *window) paintBackground() {
 func (w *window) readCommands() {
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
-		if in.Text() == "show" {
-			onMain(func() { gtkWindowPresent(w.win) })
+		command, arg, _ := strings.Cut(in.Text(), " ")
+		switch command {
+		case "show":
+			onMain(func() { w.show(arg) })
+		case "hide":
+			onMain(func() { w.closing = false; gtkHide(w.win) })
+		case "close":
+			onMain(w.quit)
 		}
 	}
-	onMain(func() { gtkWindowClose(w.win) })
+	onMain(w.quit)
 	// In case the window is stuck: nobody is left to ask twice.
 	time.Sleep(3 * time.Second)
 	os.Exit(0)
+}
+
+// onClose is the X, Alt+F4 or the taskbar's Close. Only the server knows whether
+// there is a tray icon to bring a hidden window back with, so it is asked. No
+// answer closes, and so does a second try: a window must never refuse to go.
+func (w *window) onClose() ptr {
+	w.saveState()
+	if !w.askClose || w.closing {
+		return 0
+	}
+	w.closing = true
+	fmt.Println("closing")
+	time.AfterFunc(closeAnswerWait, func() {
+		onMain(func() {
+			if w.closing {
+				w.quit()
+			}
+		})
+	})
+	return 1
+}
+
+func (w *window) show(token string) {
+	useActivationToken(token)
+	if !gtkIsVisible(w.win) {
+		gtkWindowDefault(w.win, w.state.Width, w.state.Height)
+		if w.state.Maximized {
+			gtkWindowMaximize(w.win)
+		}
+	}
+	gtkWindowPresent(w.win)
+}
+
+func (w *window) quit() {
+	if gtkIsVisible(w.win) {
+		w.saveState()
+	}
+	gtkDestroy(w.win)
 }
 
 func (w *window) onMessage(result ptr) {
