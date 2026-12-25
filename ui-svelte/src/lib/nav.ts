@@ -24,6 +24,12 @@ export function playgroundURL(port: string, m?: Model): string {
   return `${window.location.protocol}//${window.location.hostname}:${port}/ui/${q}`;
 }
 
+/** Opens the app window's tab for a chat that has not started yet. */
+export function newChatTab(): void {
+  const url = playgroundURL(get(playgroundPort));
+  if (url) openTab(`${url}?new=1`, "New chat");
+}
+
 /** Opens the playground: a tab in the app window, a browser tab in a browser. */
 export function openPlayground(m?: Model): void {
   const url = playgroundURL(get(playgroundPort), m);

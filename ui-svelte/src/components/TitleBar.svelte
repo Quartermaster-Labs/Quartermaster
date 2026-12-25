@@ -14,8 +14,6 @@
   import { activeTabId, appTabs } from "../stores/appTabs";
   import WindowControls from "./WindowControls.svelte";
   import TabStrip from "./TabStrip.svelte";
-  import { playgroundPort } from "../stores/playgroundAuth";
-  import { playgroundURL } from "../lib/nav";
 
   // Only the dashboard has tabs.
   let { home = false }: { home?: boolean } = $props();
@@ -52,7 +50,7 @@
   >
     <span bind:this={swatch} class="hidden bg-chrome"></span>
     <div class="pointer-events-auto flex min-w-0 flex-1 items-center px-3" use:windowDrag>
-      {#if home}<TabStrip playgroundURL={playgroundURL($playgroundPort)} />{/if}
+      {#if home}<TabStrip />{/if}
     </div>
     <div class="pointer-events-auto"><WindowControls /></div>
   </header>

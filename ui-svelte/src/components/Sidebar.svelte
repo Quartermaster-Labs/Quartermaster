@@ -12,6 +12,7 @@
   import { buildRows, pickQuant } from "../lib/modelTable";
   import { modelCategory } from "../lib/modelUtils";
   import { CATEGORY_ICON } from "../lib/categoryIcon";
+  import { isNative } from "../lib/native";
   import { menuEdge, ownsWindowRow, windowDrag } from "../lib/windowRow";
   import { inFlightRequests, loadCounts, models, unloadAllModels, versionInfo } from "../stores/api";
   import { activity, running } from "../stores/activity";
@@ -238,24 +239,27 @@
   {/if}
 
   <div class="flex shrink-0 items-center {small ? 'flex-col gap-1' : 'gap-0.5 px-0.5'}">
-    <!-- data-qm-inapp keeps the external-link handler off it: that one listens in the
-         capture phase and would send this to the system browser first. -->
-    <a
-      href={playgroundURL($playgroundPort) || "#/test"}
-      target={$playgroundPort ? "_blank" : undefined}
-      rel="noopener"
-      data-qm-inapp
-      class="icon-btn relative"
-      aria-label="Chat"
-      use:tip={"Chat, pictures, voice and music"}
-      onclick={(e) => {
-        e.preventDefault();
-        openPlayground();
-      }}
-    >
-      <MessageCircle size={17} />
-      {#if $playgroundActivity}<span class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"></span>{/if}
-    </a>
+    <!-- The app window has this in its top row (TabStrip). -->
+    {#if !isNative}
+      <!-- data-qm-inapp keeps the external-link handler off it: that one listens in the
+           capture phase and would send this to the system browser first. -->
+      <a
+        href={playgroundURL($playgroundPort) || "#/test"}
+        target={$playgroundPort ? "_blank" : undefined}
+        rel="noopener"
+        data-qm-inapp
+        class="icon-btn relative"
+        aria-label="Chat"
+        use:tip={"Chat, pictures, voice and music"}
+        onclick={(e) => {
+          e.preventDefault();
+          openPlayground();
+        }}
+      >
+        <MessageCircle size={17} />
+        {#if $playgroundActivity}<span class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"></span>{/if}
+      </a>
+    {/if}
     {#if !small}<span class="mx-auto min-w-0 truncate"><VersionStamp /></span>{/if}
     <DownloadsMenu />
     <button class="icon-btn" onclick={() => (showWiki = true)} aria-label="Help" use:tip={"Help"}><CircleQuestionMark size={17} /></button>

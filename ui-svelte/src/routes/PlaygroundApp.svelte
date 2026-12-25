@@ -59,10 +59,16 @@
         startChat(model);
       }
     }
+    // The window's "New chat" button: a tab of its own, on a chat of its own.
+    const fresh = p.has("new");
+    if (fresh) {
+      selectedTabStore.set("chat");
+      startChat(undefined, true);
+    }
     // The embed params survive the strip: they are what makes this document a
     // tab, and a frame that reloads without them comes back as a stray copy of
     // the playground with a title bar of its own.
-    if (model || tab) {
+    if (model || tab || fresh) {
       const keep = new URLSearchParams();
       for (const k of ["qmtab", "qmshell"]) {
         const v = p.get(k);

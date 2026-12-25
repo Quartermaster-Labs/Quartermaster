@@ -236,10 +236,11 @@ export function newChatId(): string {
 
 // Open a fresh conversation, optionally pinned to a model (the dashboard's "Chat"
 // button). An already-empty chat is reused instead of stacking blank sessions when
-// the button is clicked repeatedly. Returns the active chat id.
-export function startChat(model?: string): string {
+// the button is clicked repeatedly, unless `fresh`: another tab may have that one
+// open. Returns the active chat id.
+export function startChat(model?: string, fresh = false): string {
   const sessions = get(chatSessions);
-  const empty = sessions.find((s) => s.messages.length === 0);
+  const empty = fresh ? undefined : sessions.find((s) => s.messages.length === 0);
   if (empty) {
     chatSessions.set(
       sessions.map((s) =>

@@ -359,8 +359,9 @@ playground, which lives on its own port.
 
 The window has no caption. Its first `2.75rem` (`ROW_REM`, `h-11` / `pt-11`) hold the side menu's name,
 the tabs, and the three window buttons. **It is the tabs' row on every page**, with or without a chat
-open, so page content never starts in it and nothing moves when a tab opens; with none open it offers
-"Open chat".
+open, so page content never starts in it and nothing moves when a tab opens. After the tabs comes the
+one button for a new chat (a bubble that opens out to "New chat" on hover; `?new=1` gives the tab an
+empty chat of its own). The side menu's own chat button is therefore for a browser only.
 
 - **`TitleBar` is a `fixed` overlay, not a bar above the page.** A tab is a frame that fills the window,
   so its side menu can run to the top edge only if nothing sits above it. The dashboard's `<main>` pads

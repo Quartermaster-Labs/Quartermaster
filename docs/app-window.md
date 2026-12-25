@@ -8,7 +8,7 @@ On Windows and Linux, Quartermaster can run as a desktop app in its own window i
 
 The app window is the dashboard in a frameless window. It uses the WebView2 runtime that ships with current Windows, or WebKitGTK on Linux. Its top row holds the open chats and the usual minimise, maximise and close buttons, and you drag the window by any empty part of it. It shows exactly what the browser would, served by the same running server, so the window holds no state of its own: closing it stops nothing.
 
-The dashboard is the window itself. The playground lives on its own port and opens as a **tab** in the top row instead of leaving the dashboard: **Open chat** there starts the first one and the plus opens more. Inside a tab, click the logo or the name at the top of the side menu to go back to the dashboard. Tabs keep running when you are not looking at them, so a chat that is still streaming carries on while you glance at the dashboard. Right-click a tab and choose **Open in browser** (or **Move to browser**) to take it out of the window.
+The dashboard is the window itself. The playground lives on its own port and opens as a **tab** in the top row instead of leaving the dashboard: the chat bubble there starts a new chat, each in a tab of its own. Inside a tab, click the logo or the name at the top of the side menu to go back to the dashboard. Tabs keep running when you are not looking at them, so a chat that is still streaming carries on while you glance at the dashboard. Right-click a tab and choose **Open in browser** (or **Move to browser**) to take it out of the window.
 
 If WebView2 or WebKitGTK is missing or the window cannot start, Quartermaster says so and opens the dashboard in your default browser instead. Nothing else changes.
 

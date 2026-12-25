@@ -1,12 +1,12 @@
 <script lang="ts">
   // The app window's tabs, in its top row (TitleBar draws them there). The way back
   // to the dashboard is not here: it is the name at the top of a tab's side menu.
-  import { Zap, X, Plus, ExternalLink } from "lucide-svelte";
-  import { appTabs, activeTabId, focusTab, closeTab, openTab } from "../stores/appTabs";
+  import { Zap, X, Plus, ExternalLink, MessageCircle } from "lucide-svelte";
+  import { appTabs, activeTabId, focusTab, closeTab } from "../stores/appTabs";
   import * as native from "../lib/native";
+  import { newChatTab } from "../lib/nav";
   import { tip } from "../lib/tooltip";
-
-  let { playgroundURL = "" }: { playgroundURL?: string } = $props();
+  import { playgroundPort } from "../stores/playgroundAuth";
 
   // The whole bar is a drag handle, and a drag is a mousedown the window manager
   // steals -- the click never arrives. Every control up here has to opt out of
@@ -106,18 +106,24 @@
     </div>
   {/each}
 
-  {#if playgroundURL}
+  {#if $playgroundPort}
+    <!-- One button: a chat bubble at rest, "New chat" under the pointer. The words
+         open out of zero width, so an idle row stays quiet. -->
     <button
       type="button"
-      class="flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md text-label text-txtsecondary transition-colors hover:bg-surface hover:text-txtmain {$appTabs.length ? '' : 'pl-2 pr-3'}"
-      use:tip={$appTabs.length ? "Open another chat" : ""}
-      aria-label="Open chat"
+      class="group/new flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-md px-2 text-label text-txtsecondary transition-colors hover:bg-surface hover:text-txtmain focus-visible:bg-surface focus-visible:text-txtmain"
+      aria-label="New chat"
       onmousedown={keepClickable}
       ondblclick={keepClickable}
-      onclick={() => openTab(playgroundURL)}
+      onclick={newChatTab}
     >
-      <Plus size={16} />
-      {#if !$appTabs.length}Open chat{/if}
+      <span class="relative grid h-4 w-4 shrink-0 place-items-center">
+        <MessageCircle size={16} class="absolute transition-opacity group-hover/new:opacity-0 group-focus-visible/new:opacity-0" />
+        <Plus size={16} class="absolute opacity-0 transition-opacity group-hover/new:opacity-100 group-focus-visible/new:opacity-100" />
+      </span>
+      <span class="grid grid-cols-[0fr] transition-[grid-template-columns] duration-150 ease-out group-hover/new:grid-cols-[1fr] group-focus-visible/new:grid-cols-[1fr] motion-reduce:transition-none">
+        <span class="overflow-hidden whitespace-nowrap"><span class="pl-1.5 pr-1">New chat</span></span>
+      </span>
     </button>
   {/if}
 </div>
