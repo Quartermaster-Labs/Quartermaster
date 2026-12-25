@@ -171,7 +171,8 @@ install's own settings.
   other GLib file managers honour; Dolphin and Thunar ignore it, and the attribute lives in the
   user's metadata database rather than in the file, so it does not travel with a copy. The desktop
   entry's `Icon=` is the mechanism that actually matters, and it takes a theme NAME, which is why
-  `writeIcon` returns both a name and a path. macOS gets nothing yet (a `.app` bundle plus a LaunchAgent is a different
+  `writeIcon` returns both a name and a path. That icon lives in `internal/appicon`: an update replaces
+  only the server binary, so the server rewrites an outdated copy at start (`refreshMenuIcon`). macOS gets nothing yet (a `.app` bundle plus a LaunchAgent is a different
   shape of work) and the UI hides the block there.
 - **A dev build embeds placeholders**, zero-byte files committed at `inno/setup.exe` and
   `payload/server`, so `place` size-checks both payloads (`minInstallerBytes`, `minServerBytes`)

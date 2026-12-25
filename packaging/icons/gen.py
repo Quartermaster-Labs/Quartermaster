@@ -188,8 +188,8 @@ def main():
         os.path.join(ROOT, "cmd", "quartermaster", "favicon.ico"): ico_bytes(plated),
         os.path.join(ROOT, "cmd", "quartermaster", "tray.ico"): ico_bytes(naked),
         os.path.join(ROOT, "cmd", "quartermaster", "tray-symbolic.svg"): mark.svg_symbolic().encode(),
-        # The setup program's own copy: it installs this one for the Linux menu.
-        os.path.join(ROOT, "cmd", "quartermaster-setup", "icon", "quartermaster.png"): png_bytes(inset(plated(460), 512)),
+        # The Linux menu and taskbar: installed by setup, kept current by the server.
+        os.path.join(ROOT, "internal", "appicon", "quartermaster.png"): png_bytes(inset(plated(460), 512)),
         os.path.join(ROOT, "icon.png"): png_bytes(plated(512)),
         # The browser tab: naked, and served three ways because index.html links
         # all three and browsers disagree about which they prefer.

@@ -13,7 +13,6 @@ package main
 // window would.
 
 import (
-	_ "embed"
 	"fmt"
 	"net/url"
 	"os"
@@ -21,17 +20,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/quartermaster-labs/quartermaster/internal/appicon"
 	"github.com/quartermaster-labs/quartermaster/internal/setup"
 )
-
-// appIcon is the same mark the Windows build compiles into its resources.
-//
-// It is a COPY of icon.png rather than a reference to it: //go:embed cannot reach
-// above its own package directory, which is the same constraint that puts
-// favicon.ico in cmd/quartermaster. packaging/icons/gen.py writes both.
-//
-//go:embed icon/quartermaster.png
-var appIcon []byte
 
 // desktopFile is the basename used in all three locations. Reverse-DNS is the
 // modern convention, but the file is also what a user sees in ~/Desktop, and
@@ -89,7 +80,7 @@ func applyShortcuts(c setup.Choices, log func(string)) {
 		body string
 		what string
 	}{
-		{filepath.Join(dataHome(), "applications", desktopFile), c.StartMenu, open, "application menu entry"},
+		{filepath.Join(appicon.DataHome(), "applications", desktopFile), c.StartMenu, open, "application menu entry"},
 		{filepath.Join(desktopDir(), desktopFile), c.DesktopIcon, open, "desktop shortcut"},
 		{filepath.Join(configHome(), "autostart", desktopFile), c.Autostart, quiet, "login startup entry"},
 	} {
@@ -197,26 +188,14 @@ func trust(path string) {
 }
 
 // writeIcon puts the mark where the icon theme will find it, returning the
-// theme NAME for Icon= and the absolute path for anything that needs a URI.
-// Both are "" if it could not be written.
-//
-// hicolor/512x512/apps is the fallback theme every other theme inherits from,
-// so an icon there is found whatever the user's theme is. The Icon= key then
-// carries a name, not a path: that is what lets the theme scale it, and what
-// makes the entry survive the icon being replaced by a different size later.
-// The per-file icon below cannot use a theme name, hence the second return.
+// theme NAME for Icon= and the absolute path for anything that needs a URI (the
+// per-file icon below cannot use a name). Both are "" if it could not be written.
 func writeIcon(log func(string)) (name, path string) {
-	dir := filepath.Join(dataHome(), "icons", "hicolor", "512x512", "apps")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := appicon.Install(); err != nil {
 		log(fmt.Sprintf("could not write the icon: %v", err))
 		return "", ""
 	}
-	path = filepath.Join(dir, "quartermaster.png")
-	if err := os.WriteFile(path, appIcon, 0o644); err != nil {
-		log(fmt.Sprintf("could not write the icon: %v", err))
-		return "", ""
-	}
-	return "quartermaster", path
+	return appicon.Name, appicon.Path()
 }
 
 // setFileIcon asks the file manager to draw one specific file with the mark.
@@ -258,18 +237,16 @@ func iconURI(path string) string {
 // looks exactly like the shortcut having failed.
 func refreshMenu() {
 	if bin, err := exec.LookPath("update-desktop-database"); err == nil {
-		_ = exec.Command(bin, filepath.Join(dataHome(), "applications")).Run()
+		_ = exec.Command(bin, filepath.Join(appicon.DataHome(), "applications")).Run()
 	}
-	if bin, err := exec.LookPath("gtk-update-icon-cache"); err == nil {
-		_ = exec.Command(bin, "-q", "-t", "-f", filepath.Join(dataHome(), "icons", "hicolor")).Run()
-	}
+	appicon.UpdateCache()
 }
 
 // anyEntryExists reports whether a previous run left something to clean up, so
 // an all-unticked re-run can skip the work without skipping the removals.
 func anyEntryExists() bool {
 	for _, p := range []string{
-		filepath.Join(dataHome(), "applications", desktopFile),
+		filepath.Join(appicon.DataHome(), "applications", desktopFile),
 		filepath.Join(desktopDir(), desktopFile),
 		filepath.Join(configHome(), "autostart", desktopFile),
 	} {
@@ -280,16 +257,8 @@ func anyEntryExists() bool {
 	return false
 }
 
-// dataHome and configHome resolve the XDG base directories, honouring the
-// environment first: a user who moved them expects everything to follow, and
-// the defaults are only defaults.
-func dataHome() string {
-	if d := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); d != "" {
-		return d
-	}
-	return filepath.Join(homeDir(), ".local", "share")
-}
-
+// configHome resolves the XDG base directory, honouring the environment first: a
+// user who moved it expects everything to follow.
 func configHome() string {
 	if d := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); d != "" {
 		return d
