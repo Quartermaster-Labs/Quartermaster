@@ -27,8 +27,8 @@
 // fixtures — see scripts/shot-playground.mjs, which also explains why that
 // context refuses every write.
 import { chromium } from "playwright";
-import { buildDemo, installDemo, pickImageModel, pickModel, recordCatalog } from "./shot-demo.mjs";
-import { buildPlayground, installPlayground, pgStorage, CHAT_ID, SHOP_ID, IMAGE_ID, SPEECH_ID, MUSIC_ID } from "./shot-playground.mjs";
+import { buildDemo, installDemo, pickImageModel, pickModel, recordCatalog, installIdentity } from "./shot-demo.mjs";
+import { buildPlayground, installPlayground, pgStorage, CHAT_ID, SHOP_ID, IMAGE_ID, SPEECH_ID, MUSIC_ID, withDecisionModel } from "./shot-playground.mjs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,14 +123,23 @@ const BROWSE_QUERY = `${BROWSE_AUTHOR} ${BROWSE_NAME}`;
 
 const SHOTS = [
   { name: "dashboard", at: "#/", wait: "main" },
-  { name: "dashboard-rail-open", at: "#/", wait: "main", prepare: async (p) => { await p.hover("aside"); await p.waitForTimeout(400); } },
-  { name: "models", at: "#/models", wait: "table" },
-  { name: "models-image", at: "#/models/image", wait: "table" },
-  // Browse is a two-pane route, and the right pane is the half worth showing --
-  // the quant table with the fit verdict against this box's VRAM. Left alone it
-  // photographs as "Pick a repo to see its files and model card.", so the shot
-  // searches for a repo and opens it. A deliberate query also keeps the picture
-  // off whatever the hub happens to be trending that morning.
+  {
+    name: "model-page",
+    at: "#/",
+    wait: "main",
+    // The running model's own page. Only --demo has one that is running.
+    prepare: async (p) => {
+      const m = p.locator('aside a[href*="/model/"]').first();
+      if (!(await m.count())) return "skipped: nothing is running (pass --demo)";
+      await m.click();
+      await p.waitForTimeout(1500);
+    },
+  },
+  { name: "models", at: "#/models", wait: "[data-row]" },
+  { name: "models-image", at: "#/models/image", wait: "[data-row]" },
+  // The half of Discover worth showing is an opened model: the best file for this
+  // machine and what fits. So the shot searches for a repo and opens it; a
+  // deliberate query also keeps the picture off whatever is trending that day.
   {
     name: "browse",
     at: "#/browse",
@@ -140,30 +149,25 @@ const SHOTS = [
       await box.fill(BROWSE_QUERY);
       await box.press("Enter");
       await p.waitForTimeout(2500);
-      // Browse opens filtered to the last 14 days, and the repo we want is a
-      // year old -- that empty state offers its own "search the whole hub"
-      // escape hatch, so take it rather than reaching into the filter panel.
-      const whole = p.getByRole("button", { name: /whole hub/i }).first();
-      if (await whole.count()) {
-        await whole.click();
-        await p.waitForTimeout(2500);
-      }
       // The hub is live, so neither the result set nor its ordering is
       // guaranteed. Prefer the row that is actually the repo we asked for;
       // settle for the top row; say so if the search came back empty rather
       // than quietly shooting the placeholder pane.
-      // Pinned to the result row's own class set. A looser "button with mono
-      // text" matched the header's loaded-model chip, and clicking that
-      // navigated to the models page -- a shot of the wrong route that still
-      // reported success.
-      const rows = p.locator("button.border-card-border-inner");
-      const named = rows.filter({ hasText: BROWSE_NAME }).filter({ hasText: BROWSE_AUTHOR }).first();
+      // Cards are titled in words ("Gemma 3 27B IT"), so match loosely on the
+      // separators. Scoped to the list's grid: a looser match can hit the side
+      // menu's running model and photograph the wrong page.
+      const rows = p.locator("main .grid button");
+      const title = new RegExp(BROWSE_NAME.replace(/-GGUF$/i, "").split("-").join("[ -]"), "i");
+      const named = rows.filter({ hasText: title }).filter({ hasText: BROWSE_AUTHOR }).first();
+      // The hub answers in its own time, and until then the list still shows the
+      // previous results.
+      await named.waitFor({ timeout: 10000 }).catch(() => {});
       const hit = await named.count();
-      if (!hit && !(await rows.count())) return `no hub results for "${BROWSE_QUERY}" — right pane left empty`;
+      if (!hit && !(await rows.count())) return `no hub results for "${BROWSE_QUERY}" (nothing opened)`;
       await (hit ? named : rows.first()).click();
-      await p.waitForSelector("table.data-table tbody tr", { timeout: 15000 });
+      await p.waitForSelector('[aria-label="What to show"]', { timeout: 15000 });
       await p.waitForTimeout(600);
-      if (!hit) return `hub did not return ${BROWSE_AUTHOR}/${BROWSE_NAME} — shot opened the top result instead`;
+      if (!hit) return `hub did not return ${BROWSE_AUTHOR}/${BROWSE_NAME} (opened the top result instead)`;
     },
   },
   // Observe is one route with four tabs, so each tab is its own shot. We click
@@ -171,12 +175,12 @@ const SHOTS = [
   // remembered in localStorage, so the hash alone cannot be trusted to win, and
   // a click is what a user does anyway. These are the shots --demo exists for --
   // on an idle instance they photograph as four empty panes.
-  ...["Activity", "Logs", "Performance", "Context"].map((tab) => ({
-    name: `observe-${tab.toLowerCase()}`,
-    at: "#/observe",
+  ...Object.entries({ activity: "Requests", logs: "Log", performance: "Machine load", context: "Slot cache" }).map(([name, tab]) => ({
+    name: `observe-${name}`,
+    at: "#/activity",
     wait: "main",
     prepare: async (p) => {
-      await p.getByRole("button", { name: tab, exact: true }).first().click();
+      await p.getByRole("tab", { name: tab, exact: true }).first().click();
       await p.waitForTimeout(900);
     },
   })),
@@ -220,7 +224,7 @@ const SHOTS = [
       await maskPaths(p, "[role=dialog]");
       await p.waitForTimeout(300);
     },
-    clip: { selector: "[role=dialog]", pad: 12 },
+    clip: { selector: "[role=dialog]", pad: 0 },
   },
   {
     name: "help-modal",
@@ -234,34 +238,27 @@ const SHOTS = [
   {
     name: "model-config-modal",
     at: "#/models",
-    wait: "table",
+    wait: "[data-row]",
     prepare: openModelConfig,
-    // Cropped to the panel. The modal is about 60% of the viewport's width, so
-    // a full-frame shot scaled into a showcase card left its field labels too
-    // small to read -- and the rest of the frame is the models table, which is
-    // already its own screenshot. The pad keeps a sliver of dimmed page so it
-    // still reads as a dialog rather than a floating form.
-    clip: { selector: "dialog[open]", pad: 12 },
   },
   // The escape hatch: the whole llama-server command line, editable, with the
   // form's own fields folded into it. The point of the picture is that the UI
   // is a layer over the flags rather than a replacement for them, so it is the
-  // command that has to be legible -- hence the same dialog crop, scrolled to
+  // command that has to be legible -- hence the page scrolled to
   // the fold instead of the top of the form.
   {
     name: "model-config-args",
     at: "#/models",
-    wait: "table",
-    clip: { selector: "dialog[open]", pad: 12 },
+    wait: "[data-row]",
     prepare: async (p) => {
       const note = await openModelConfig(p);
       if (note) return note;
       // Two panes since the launch-args rework (ui-svelte/launch-args.md): the
       // user's own text, and the composed command it produces. The second is
       // the picture; the first is opened so the shot shows where edits go.
-      const custom = p.locator('dialog[open] details:has(> summary:has-text("Custom launch arguments"))').first();
-      const final = p.locator('dialog[open] details:has(> summary:has-text("Final launch arguments"))').first();
-      if (!(await final.count())) return "no Final launch arguments pane — the modal opened on a non-llama backend";
+      const custom = p.locator('main details:has(> summary:has-text("Custom launch arguments"))').first();
+      const final = p.locator('main details:has(> summary:has-text("Final launch arguments"))').first();
+      if (!(await final.count())) return "no Final launch arguments pane — the page opened on a non-llama backend";
       if (await custom.count()) await custom.evaluate((d) => (d.open = true));
       await final.evaluate((d) => (d.open = true));
       await p.waitForTimeout(400);
@@ -281,16 +278,16 @@ const SHOTS = [
       await p.waitForTimeout(600);
     },
   },
-  // The load-plan strip on its own. It is a thin band inside a tall modal, so a
+  // What it will take, on its own. It is one column of a wide page, so a
   // full-viewport shot of the same screen buries the one thing this is meant to
-  // show. `pad` keeps the modal's own edges in frame — a bar cropped to its
+  // show. `pad` keeps the page around it in frame: a bar cropped to its
   // bounding box reads as a stray graphic with no idea what it belongs to.
   {
     name: "model-config-vram",
     at: "#/models",
-    wait: "table",
+    wait: "[data-row]",
     prepare: openModelConfig,
-    clip: { selector: '[data-shot="load-plan"]', pad: { x: 0, y: 14 } },
+    clip: { selector: '[data-shot="load-plan"]', pad: 14 },
   },
 
   // --- playground (opt-in: --playground) ----------------------------------
@@ -465,23 +462,23 @@ async function clipOf(page, spec) {
   };
 }
 
-// Shared by the model-config shots: open the first model's parameter modal.
+// Shared by the model-config shots: open the first model's Parameters tab.
 async function openModelConfig(p) {
-  const cog = p.getByRole("button", { name: "Edit parameters" }).first();
-  if (!(await cog.count())) return "skipped: no models in the catalog";
-  await cog.click();
+  const adjust = p.getByRole("button", { name: "Adjust", exact: true }).first();
+  if (!(await adjust.count())) return "skipped: no models in the catalog";
+  await adjust.click();
   await p.waitForTimeout(1200);
   await maskPaths(p);
 }
 
-// The modal shows the operator's real config, so it carries their install and
+// The page shows the operator's real config, so it carries their install and
 // models paths (the projector file, the LoRA folder, the composed command),
 // which have no business on a public page. Each absolute path shrinks to its
 // last component, in the DOM of the shot only: `-m Qwen3.8-27B-UD3-IQ4_XS.gguf`
 // still says everything the picture is for. Text nodes AND form values, since a
 // path field is an <input>. Call again after revealing anything that renders
 // lazily.
-async function maskPaths(p, selector = "dialog[open]") {
+async function maskPaths(p, selector = "main") {
   await p.evaluate((selector) => {
     const root = document.querySelector(selector);
     if (!root) return;
@@ -573,6 +570,7 @@ async function main() {
   // --demo.
   if (opts.demo || opts.playground) {
     const { models, logs } = await recordCatalog(opts.url);
+    if (opts.playground) withDecisionModel(models);
     if (opts.demo) {
       const perf = await fetch(`${opts.url}/api/performance`).then((r) => r.json()).catch(() => null);
       demo = buildDemo(models, perf, { model: opts.demoModel, tps: opts.tps, pps: opts.pps, slots: opts.slots, logs });
@@ -595,6 +593,13 @@ async function main() {
       console.log(`  playground: ${opts.playgroundUrl} as "${playground.user}" (canned threads, writes refused)`);
     }
   }
+
+  // The published version, not the local build's. Offline, the build's own.
+  // Read off the page's redirect: the API refuses after 60 calls an hour.
+  const release = await fetch("https://github.com/Quartermaster-Labs/Quartermaster/releases/latest", { redirect: "manual" })
+    .then((r) => /\/tag\/(v[\d.]+)$/.exec(r.headers.get("location") ?? "")?.[1] ?? null)
+    .catch(() => null);
+  if (!release) warnings.push("no published version found: the pictures show the local build's");
 
   const browser = await chromium.launch();
   const manifest = [];
@@ -626,6 +631,8 @@ async function main() {
             localStorage.setItem("theme-mode", JSON.stringify(t));
           } catch {}
         }, theme);
+
+        await installIdentity(ctx, release);
 
         // --native: shoot the app window's chrome, not the browser's view of the
         // same page. `isNative` is a module-load feature test on the `qm*`

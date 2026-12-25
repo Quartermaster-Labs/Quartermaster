@@ -2,12 +2,12 @@
   import { onMount } from "svelte";
   import Router from "svelte-spa-router";
   import Sidebar from "./components/Sidebar.svelte";
-  import StatusRail from "./components/StatusRail.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import WhatsNewModal from "./components/WhatsNewModal.svelte";
   import WebPickerHost from "./components/WebPickerHost.svelte";
   import TitleBar from "./components/TitleBar.svelte";
-  import Dashboard from "./routes/Dashboard.svelte";
+  import Home from "./routes/Home.svelte";
+  import ModelPage from "./routes/ModelPage.svelte";
   import Models from "./routes/Models.svelte";
   import Browse from "./routes/Browse.svelte";
   import Observe from "./routes/Observe.svelte";
@@ -18,11 +18,12 @@
   import { refreshInferenceKey } from "./lib/inferenceAuth";
   import { startPerfPolling } from "./stores/perf";
   import { initScreenWidth, initSystemThemeListener, isDarkMode, appTitle, connectionState } from "./stores/theme";
+  import { room } from "./lib/room";
   import { currentRoute } from "./stores/route";
   import { playgroundPort } from "./stores/playgroundAuth";
   import { get } from "svelte/store";
-  import { appTabs, activeTabId, setTabState } from "./stores/appTabs";
-  import { openExternal } from "./lib/native";
+  import { appTabs, activeTabId, setTabRow, setTabState, showDashboard } from "./stores/appTabs";
+  import { dragWindowNow, isNative, openExternal, toggleMaximize } from "./lib/native";
 
   // The playground is now a separate app served on its own port. /api/mode tells
   // us which one to render: the operator dashboard or the standalone playground.
@@ -31,7 +32,9 @@
   // Playground moved to its own port; the dashboard /test route is just a stub
   // that points users to it (the sidebar links out directly).
   const routes = {
-    "/": Dashboard,
+    "/": Home,
+    "/model/:id": ModelPage,
+    "/model/:id/:tab": ModelPage,
     "/models": Models,
     "/models/:category": Models,
     "/browse": Browse,
@@ -41,12 +44,8 @@
     "/performance": Observe,
     "/test": PlaygroundStub,
     "/api-keys": ApiKeys,
-    "*": Dashboard,
+    "*": Home,
   };
-
-  // Routes whose content owns the whole page surface (no outer gutter).
-  const FULL_BLEED = ["/", "/models", "/models/:category", "/browse", "/api-keys", "/observe", "/logs", "/activity", "/performance"];
-  const fullBleed = $derived(FULL_BLEED.includes($currentRoute));
 
   function handleRouteLoaded(event: { detail: { route: string | RegExp } }) {
     const route = event.detail.route;
@@ -84,7 +83,7 @@
     if (!origin) return;
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== origin) return;
-      const d = e.data as { type?: string; tab?: string; label?: string; busy?: boolean; url?: string } | null;
+      const d = e.data as { type?: string; tab?: string; label?: string; busy?: boolean; url?: string; left?: number; height?: number; width?: number; act?: string } | null;
       if (!d || typeof d !== "object" || typeof d.tab !== "string") return;
       // A message naming a tab we do not have is stale (a frame unloading after
       // its close) or forged; either way there is nothing to apply it to.
@@ -94,6 +93,18 @@
       if (!get(appTabs).some((t) => t.id === d.tab)) return;
       if (d.type === "qm-tab-state") setTabState(d.tab, String(d.label ?? ""), !!d.busy);
       else if (d.type === "qm-tab-external" && typeof d.url === "string") openExternal(d.url);
+      else if (d.type === "qm-tab-row" && Number.isFinite(d.left) && Number.isFinite(d.height) && d.width! > 0) {
+        // A frame fills the window, so the two widths say how much larger its
+        // pixels are here. Chromium enlarges a frame by this page's `zoom`; asking
+        // the widths instead of assuming it holds in any engine.
+        const k = window.innerWidth / d.width!;
+        setTabRow(d.tab, { left: d.left! * k, height: d.height! * k });
+      }
+      else if (d.type === "qm-tab-window") {
+        if (d.act === "home") showDashboard();
+        else if (d.act === "maximize") toggleMaximize();
+        else if (d.act === "drag") dragWindowNow();
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -144,14 +155,9 @@
 <!-- Browse buttons fall back here when no native dialog can reach this browser. -->
 <WebPickerHost />
 
-<!-- The title bar sits OUTSIDE the mode switch on purpose: loading, the
+<!-- Drawn OVER the window's first row, and outside the mode switch: loading, the
      playground login and the playground shell are all states the window can be
-     closed from, and only a bar that outlives the switch gives them a close
-     button. It renders nothing in a browser tab.
-
-     Everything below it still measures itself in `h-screen`, which index.css
-     shortens by the bar's height under [data-native] -- one rule instead of
-     threading a height through every full-height root in the app. -->
+     closed from. It renders nothing in a browser tab. -->
 <TitleBar home={mode === "dashboard"} />
 
 {#if mode === "playground"}
@@ -164,48 +170,11 @@
        all of it on every tab switch would make the strip feel like navigation
        instead of like tabs. -->
   <div class="flex h-screen bg-background" style:display={$activeTabId ? "none" : null}>
-    <!-- The slot reserves only the COLLAPSED width; the rail itself is absolute
-         inside it, so expanding on hover draws over the page like a curtain
-         instead of reflowing every layout to the right of it. -->
-    <!-- The rule between the rail and everything right of it lives on the
-         status rail and on <main>, not here: put on this slot it would run
-         under the title bar too, and it has to follow the rail's rounded
-         corner rather than cut straight past it. -->
-    <div class="relative w-14 shrink-0 z-40">
-      <Sidebar />
-    </div>
-
-    <div class="flex flex-col flex-1 min-w-0">
-      <!-- The notch the rail's rounded corner carves out has to show the SAME
-           tone as the side rail beside it - without this wrapper it falls
-           through to bg-background and reads as a chip bitten out of the frame
-           rather than as the rail continuing behind the curve.
-           And when the FIRST sidebar row is the active one, that row's
-           highlight is what sits behind the notch, so paint it under there too.
-           Sidebar rows are h-10, the same height as the status rail, so only
-           the first one can ever be behind it. -->
-      <div class="relative shrink-0 bg-chrome">
-        {#if $currentRoute === "/"}
-          <span class="absolute inset-y-0 left-0 w-4 bg-secondary/60"></span>
-        {/if}
-        <!-- Positioned, so it paints over the underlay and leaves it visible
-             only where the corner is cut away. -->
-        <div class="relative">
-          <StatusRail />
-        </div>
-      </div>
-
-      <!-- border-l picks the rule up where the status rail's ends and carries
-           it to the bottom of the window. -->
-      <main class="flex-1 overflow-auto border-l border-border pretty-scroll">
-        <!-- Table/browser pages are full-bleed: their own panels supply the
-             padding, so the content reaches the window edges instead of
-             floating in a framed box. -->
-        <div class="h-full {fullBleed ? '' : 'p-4'}">
-          <Router {routes} on:routeLoaded={handleRouteLoaded} />
-        </div>
-      </main>
-    </div>
+    <Sidebar />
+    <!-- Each page brings its own header and scrolls its own content. -->
+    <main use:room class="min-w-0 flex-1 overflow-hidden border-l border-border {isNative ? 'pt-11' : ''}">
+      <Router {routes} on:routeLoaded={handleRouteLoaded} />
+    </main>
   </div>
 {:else}
   <div class="h-screen bg-background"></div>

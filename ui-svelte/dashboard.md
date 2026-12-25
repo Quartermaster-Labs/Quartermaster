@@ -6,55 +6,60 @@ Everything served on the main listen port. The model browser has its own doc
 
 Routing is hash-based (`svelte-spa-router`); the router table lives in `App.svelte`.
 
-## `/` — Dashboard (`routes/Dashboard.svelte`)
+## The frame
 
-Landing page, three bands top to bottom:
+`components/Sidebar.svelte`: Home, Models, Discover, Activity, API keys, then the running models with a small fire each, then the memory bars (one per graphics card,
+plus RAM), then chat, version, downloads, help, settings. It folds to icons, by hand or
+under 900px. There is no status strip across the top any more: everything it said is here.
 
-1. **Running**: the shared live-models panel (`components/ActiveModelsPanel.svelte`, launch
-   params + `InferenceFeedback` for whatever is loaded), or an idle placeholder. The panel's
-   height is fixed (`h-72`) so switching model tabs never moves the page; the LLM param grid goes
-   four across at `xl` precisely so seven fields plus the launch-command toggle fit it without a
-   scrollbar, even under the tab strip.
-2. **At a glance**: four `.tile`s, each a number, one small picture and one detail line. Catalog
-   and On disk are stacked bars by category; On disk's total is the server's folder walk, but
-   its bar splits by what the *catalog* weighs per category, since the walk has no idea what a
-   file is. Requests is a 2-minute histogram over 30 minutes; Avg speed is a sparkline of the
-   last 24 rates. All session-scoped (`$metrics` resets on reconnect). There is deliberately
-   **no VRAM tile**: the status rail shows the same bar on every page, with free VRAM on its
-   tooltip. The rail and the config editor's load plan share `VramGauge`, whose segments sit
-   2px apart on a rounded track with a floor width, so a sliver stays visible.
-3. **Quick load | Recent**, side by side from `lg`. Quick load is one row per **`modelKey`**
-   (the server's "same model" key), not per quant: it loads the most-loaded variant (tie: the
-   smallest), shows its quant as a badge (and strips it from the name), and `+N` counts the other
-   *files*: ctx tiers and `-vision` twins share a gguf and do not count. Rows are grouped by
-   category and ranked by the load tally summed across the group. Recent colours each model by
-   category and labels the endpoint from its path, not from the model's category (an LLM can
-   answer an embeddings call; `/v1/systemone` is labelled "decision").
+A page starts with `PageTop` (its tabs or search, then its actions; no title, and Home has none at all),
+then `Split`: the main column with a panel of details at the right. `Split` fills the page's height and
+stacks when its own column is too narrow for both (`lib/room.ts`).
 
-**Category colours** are `--color-cat-{llm,image,video,3d,other}` in `index.css`. Five hues for
-nine categories: segment/tts/transcribe/embed/decision share "other" (icons still differ). Chat is gold,
-not the orange accent, which already means "active". The light values sit in a plain `:root`
-rule, **not** in `@theme`: Tailwind v4 only emits `@theme` variables some utility class uses,
-and these are read through `var()`, so under `@theme` they silently vanished in light mode.
+**Bars show amounts, LEDs show activity.** Amounts: `MemoryBar`, `PlanBars`. Activity: `FireField`,
+`BusyStrip`. `CardStage` puts one over the other.
 
-### `InferenceFeedback` and the fire field
+## Memory, card by card (`lib/cards.ts`, `stores/cards.ts`)
 
-The right half of the running band. The activity strip is `components/FireField.svelte` (canvas
-host: sizing, frame loop, theme) over `lib/fireField.ts` (pure simulation + renderer, tested in
-`fireField.test.ts`): Doom-style fire propagation on a dot grid. Modes map from the existing
-state: `loading` lights the base up to the learned load % (a sweeping patch when there is no
-estimate), `prefill` does the same from the parsed prompt progress, `generating` burns full width
-with heat and wind scaled by live tok/s, and every new output token throws a spark. A request's
-live state arrives every ~200 ms (`liveEmitInterval`), so a burst of tokens is released over the
-next interval rather than on one frame, and a token count that goes backwards (new request) drops
-the backlog.
+Pure in `lib`, live in `stores`. What is measured is each card's TOTAL use. How one model divides
+over several cards is reported by nothing, so it is worked out from the split it was launched with
+(`--tensor-split`), the same way `internal/autogen/gpuset.go` plans it: weights and conversation
+follow the split, working buffers sit on the main card, every further card pays `EXTRA_CARD_GB`.
+A model's `Parts` are model / talk / work / other, drawn with `--color-seg-*` everywhere.
+
+With one card nothing says "card"; with several, each bar carries the card's name. A model that will
+not fit is said in words ("There is no room for it beside ..., so that is unloaded first").
+
+## `/` — Home (`routes/Home.svelte`)
+
+`CardStage` (each card as wide as its share of the memory: a fire over its bar), the running models
+with Unload and, for a text model, its speeds (`lib/speeds.ts`: live, else the last request's), the latest requests (`RequestList`), and `MachineFacts` at the right. With nothing
+running it offers `QuickLoad`: one entry per **`modelKey`**, the most-loaded variant of it.
+
+A request's kind is read from its path, not from its model's category (an LLM can answer an
+embeddings call).
+
+**Category colours** `--color-cat-*` sit in a plain `:root` rule, **not** in `@theme`: Tailwind v4 only
+emits `@theme` variables some utility class uses, and these are read through `var()`, so under
+`@theme` they silently vanished in light mode. `--color-field` needs both (a `bg-field` utility AND
+reads through `var()` in the setup program's bundle), hence its own `@theme static`.
+
+### What a model is doing (`stores/activity.ts`, `lib/inference.svelte.ts`) and the fire field
+
+`stores/activity.ts` is the one-line version for lists; `lib/inference.svelte.ts` is the detailed one
+behind a model's Now tab: a lane per parallel request, the live rates, the last run's figures.
+
+The fire is `components/FireField.svelte` over `lib/fireField.ts` (pure simulation + renderer, tested
+in `fireField.test.ts`), hosted by `lib/ledCanvas.ts`: Doom-style fire propagation on a dot grid.
+`loading` lights the base up to the learned load % (a sweeping patch when there is no estimate),
+`prefill` does the same from the parsed prompt progress, `generating` burns full width with heat and
+wind scaled by live tok/s, and every new output token throws a spark. A request's live state arrives
+every ~200 ms (`liveEmitInterval`), so a burst of tokens is released over the next interval rather
+than on one frame, and a token count that goes backwards (new request) drops the backlog.
 
 **One fire per slot.** A model running `--parallel N` gets N lanes, each its own `FireField`
 (own canvas, own frame loop), laid out by `lib/slotLanes.ts` `gridShape`: side by side up to 6,
-then rows of 6. Two rows share the band, and the band grows `h-72` -> `h-96` for the second row
-(`InferenceFeedback` binds `fireRows` up to `ActiveModelsPanel`), so a fire is ~14 dot rows tall
-at any slot count from 1 to 12; past two rows the grid grows to `rows x 50%` and scrolls. For
-Strata (no `/props`) the lane count is the peak seen, so the band can grow once mid-burst.
+then rows of 6. For Strata (no `/props`) the lane count is the peak seen, so the grid can grow once mid-burst.
 With more than one lane, each fire carries a corner caption drawn ON the canvas, not as an HTML
 overlay, and `renderFire` skips the cells under it (`holes`: one rectangle for the digit, one
 for the reading, both anchored top-left), so no dot or spark shows through:
@@ -106,9 +111,9 @@ The aggregate readouts sit ABOVE the fires.
   tokens, S s so far" is in whole seconds. A non-streamed request still only has those.
 - **Strata's progress line counts a reused prefix as already read** (`server.py _progress`,
   #29), so `done / s` on a 70k-token prompt with 69k restored read as "71011 tok/s". The rate is
-  the delta between two lines of the SAME prompt (`strataFirst` in `InferenceFeedback`, reset
+  the delta between two lines of the SAME prompt (`strataFirst` in `inference.svelte.ts`, reset
   when `total` changes or the counters go backwards), and stays 0 until a second of it exists.
-- The backing store is `clientWidth × $pixelRatio × cssZoom`, the PerformanceChart rule, or the
+- The backing store is `clientWidth × $pixelRatio × cssZoom` (`ledCanvas.ts`), or the
   dots are a blurry upscale at any interface size above 100%.
 - The loop skips when the canvas has no `offsetParent` (a hidden app-window tab), and steps at
   15 Hz idle / 30 Hz active. `prefers-reduced-motion` drops it to 6 Hz with no sparks. Both rates
@@ -128,7 +133,7 @@ The aggregate readouts sit ABOVE the fires.
 
 ## Downloads menu (`components/DownloadsMenu.svelte`, state in `stores/hubJobs.ts`)
 
-**Not a route** — one icon on the StatusRail with a live count, opening a panel, the way a
+**Not a route**: one icon at the foot of the side menu with a live count, opening a panel, the way a
 browser does it. Monitoring a download is a glance, not a destination; it was a page and a
 sidebar row before that (both deleted), which cost permanent nav real estate for something
 idle almost always.
@@ -142,7 +147,7 @@ restated what the Models page already shows.
 
 - **Pause and Cancel are different operations and are drawn as such.** Pause keeps every byte
   (`paused` is a **non-terminal** phase — `isUnfinishedJob` keeps the row in the active section
-  and in the rail's badge, while `isRunningJob` excludes it so the poller stops rather than
+  and in the icon's badge, while `isRunningJob` excludes it so the poller stops rather than
   ticking against a job that isn't moving). Cancel **deletes what was downloaded**, so it arms
   an **inline confirmation naming the amount about to be discarded** — inline rather than
   `window.confirm()` because the byte count is the fact the decision turns on, and a native
@@ -172,19 +177,21 @@ restated what the Models page already shows.
   `0.7·last + 0.3·instant`: a raw between-polls delta on a chunked transfer gives an ETA
   swinging between 4 and 40 minutes — worse than none, which is also why it is blank until the
   samples land.
-- The panel is `position: fixed`, not absolute: the rail is an `overflow-x-auto` strip and would
-  clip it.
+- The panel is `position: fixed`, not absolute: the side menu would clip it.
 - There is no "clear history" — the list is in the server process and empties on restart.
 
 ## Settings (`components/SettingsModal.svelte` wrapping `routes/Settings.svelte`)
 
-**Not a route** — opened as a modal from the Sidebar (same pattern as Help/`WikiModal`). Holds
-the global config knobs, in a category side-nav: **Appearance**, **General** (memory budget —
-target VRAM / headroom / max RAM — **idle unload (ttl)** on its own row, the OOM guard, GPU usage,
-and the Advanced disclosure), **KV cache** (fleet-wide KV type + the slot KV-cache disk-save
-section), **Backends** (managed installs, the manual registry, **prompt enhancers**, LoRA folder) and **System**
-(software update, Windows startup, network, models-folder watching, Quartermaster update checks, HF token). All
+**Not a route**: a `Dialog` opened from the Sidebar (same pattern as Help/`WikiModal`), whose tabs
+pick the category `Settings.svelte` draws (`cat`): **Memory & Eviction** (memory budget with idle
+unload, GPU usage, the OOM guard, the Advanced fold), **KV Cache** (KV type for every model + the slot
+cache), **Backends** (managed installs, the registry, **prompt enhancers**, LoRA folder), **System**
+(update, startup and quit, network, models folder, online) and **Appearance**. All but Appearance are
 501-gated on `-generate`.
+
+Every setting is a `SettingRow` in a `SettingGroup` (name, control, one line; styles in `forms.css`,
+shared with `ModelParameters`). What it does, its default (`foot`) and its flag go in the row's tooltip;
+only warnings are written out on the page.
 
 Three save shapes, and the difference is worth knowing before adding a knob:
 
@@ -224,7 +231,7 @@ the row's. Per model because one rewriter is reused across checkpoints that want
 output. An empty field is filled at generate time with the enhancer detected beside the model, so
 `none` (not blank) is how you say no: blank means "use what was found".
 
-**Don't re-group the OOM guard card.** *Reserve (GB)* sits above the "shed idle models" toggle and
+**Don't re-group the OOM guard.** *Reserve (GB)* sits above the "Unload idle models" toggle and
 is never disabled by it, because the two are read by different halves of `vramGuard`: the toggle
 gates the post-load watchdog alone, while the reserve is subtracted in `ceilingGB()` — the
 **admission** ceiling, consulted on every spawn regardless. *Grace (s)* is the watchdog-only knob
@@ -270,27 +277,19 @@ why the form cannot be filled in offline. Two consequences for anyone editing it
 
 ## `/models`, `/models/:category` — Models
 
-`routes/Models.svelte` → `components/ModelsPanel.svelte`. The whole catalog as **ONE spreadsheet
-page**: ONE toolbar row (group tabs from `MODEL_GROUPS` on the left; All/Loaded/
-Idle + folder picker + ID↔Name + show-unlisted pushed right), a chip row of the active group's
-categories, then `components/ModelsTable.svelte`.
+`routes/Models.svelte` → `components/ModelsPanel.svelte`: the catalog as ONE list, beside it
+`ModelDetail.svelte` for the picked model (what it takes, load / adjust, its variants, its files,
+where it lives). Arrow keys walk the list; Enter opens the model's page.
 
-Ten flat category tabs outgrew the bar, so they are grouped by modality: **Text** (LLM, Embed,
-Decision), **Visual** (Image, Video, 3D, Segment), **Audio** (Music, TTS, Transcribe). `tab` is
-still the LEAF category (deep links, folder pickers, `LORA_TABS` read it); the group is derived.
-Empty groups and chips are hidden, except the active one, and all show on an empty catalog.
-Returning to a group reopens the category last used in it. `MODEL_GROUPS` must cover every
-category exactly once (`modelUtils.test.ts`).
+Categories are grouped by modality: **Text** (Chat, Embeddings, Decisions), **Visual** (Image,
+Video, 3D, Cut-outs), **Audio** (Music, Voices, Transcription), with chips for the categories of the
+open group. `tab` is still the LEAF category (deep links, folder pickers, `LORA_TABS` read it); the
+group is derived. Empty groups and chips are hidden, except the active one, and all show on an empty
+catalog. `MODEL_GROUPS` must cover every category exactly once (`modelUtils.test.ts`).
 
-The row **wraps, never scrolls** — a scrollbar under the tabs hides categories behind a drag.
-Search is not on that row: it lives in the table's **Model column header**, the column it filters,
-as an icon that expands into the input (`/` opens it, Escape clears + collapses) and collapses
-back only while empty, so an active filter can never hide behind an icon.
-
-`:category` is the **initial** tab only (deep link / old bookmark); switching tabs afterwards is
-page state, not navigation, so the sidebar has a single Models entry with no sub-menu. No
-`ActiveModelsPanel` here — the Dashboard owns live models. Peer models stay a read-only chip list
-below the table.
+`:category` is the **initial** tab only (deep link / old bookmark); switching afterwards is page state,
+not navigation. The scan folder, LoRA folder, unlisted models and pinning are in the `...` menu.
+Models of other machines (peers) stay a read-only list below.
 
 ### Two grouping axes, one row per model
 
@@ -310,7 +309,7 @@ for every headerless file, so they still have to be right.
 
 `lib/modelTable.ts` (pure, spec'd in `modelTable.test.ts`) does the rest. `quantOf` + `baseKey`
 collapse every **quant** of a model onto one row, and within a quant the shortest id is the base
-while its longer siblings become **variant** pills (same look as the playground `ModelSelector`).
+while its longer siblings become **variant** pills. (The playground's `ModelSelector` does the same with chips under the chosen row; its grouping is `lib/modelChoices.ts`.)
 
 `baseKey` truncates the id **at** the quant rather than splicing it out, because ctx tiers come
 after it (`…-Q4_K_M-32k`) and splicing would give every tier its own row. Quant pills switch which
@@ -356,54 +355,22 @@ them together would let "load Qwen3.6-27B" quietly start an uncensored tune. `gr
 clusters already-sorted rows **without reordering** — a family takes the position of its
 best-ranked member.
 
-A heading says where a family starts and nothing said where it **ended**, so a family is drawn as
-a **rail**: one `rowspan`ed cell between the ★ and Model columns, tinted, carrying the family name
-as vertical (`writing-mode: vertical-rl`) text. The line marks both ends and costs no row of
-vertical space — a heading row did neither. `familySpan` counts expanded quant sub-rows, so the
-rail can't fall short of the family it labels.
-
 `stripQuantCrumbs` cleans the display name for the same reason `quantOf` takes the first match:
 autogen scrubs the id but not the `name`, and prettifying `…-Q4_K_M-MTP` splits the leftovers into
 words ("Thinkingcap Qwen3.6 27b K M"). Trailing crumbs only, never down to an empty string.
 
-### Columns, sorting, striping
+### Rows
 
-Columns are ★ / Name / Quant / Size / Est VRAM / Est RAM only — backend and everything else live
-in the cogwheel (`ModelConfigModal`).
+Name and one quiet line (type, variants, what is offloaded to RAM), a bar of the card, file size,
+loaded size. **Loaded models float** above whatever sort is active, in both directions, under
+**pinned** ones (keyed by ROW, not by model id, so a pin survives switching quant or variant). Header
+clicks cycle **asc → desc → none** (`nextSort`): "none" is a real state returning the catalog's own
+order. Sort, pins and the display toggles are `persistentStore` prefs.
 
-- No cell rules: **alternating bands** separate rows (parity assigned across the whole table, not
-  per family, so striping doesn't restart mid-list).
-- A **loaded row is lit** (left accent + tinted background, green ready / amber transitional) and
-  `sortRows` floats loaded models above whatever sort is active, in both directions — under
-  **favorites**, which pin above everything (★ column, keyed by ROW not model id, so a pin
-  survives switching quant or variant).
-- Header clicks cycle **asc → desc → none** (`nextSort`): "none" is a real state returning the
-  catalog's own order, so there is no reset button.
-- Sort key/dir, favorites and the display toggles are `persistentStore` prefs.
-
-### The header sticks on the CELLS, not on `<thead>`
-
-`position: sticky` on a `thead`/`tr` is unreliable under `border-collapse: collapse`, and its
-collapsed bottom border scrolls away with the body regardless. So every `<th>` carries
-`sticky top-0 z-20`, its own **opaque** `bg-surface` (rows must not show through), and the rule as
-an `inset 0 -1px 0` shadow.
-
-The scroll container is the table's own `flex-1 min-h-0 overflow-auto` wrapper, which only has a
-height because the chain `h-screen → main overflow-auto → h-full → panel h-full` is unbroken —
-break any link and the page scrolls instead, taking the header with it.
-
-**No blank header cells.** The three non-sortable columns are labelled like the sortable ones minus
-the button (`headCls`): ★ carries a Star glyph (+ `sr-only` text), the family rail carries `FAM`,
-the action column `Actions`. A blank header reads as a rendering bug, and these are exactly the
-columns whose purpose isn't self-evident.
-
-**Actions are a 2x2 grid**, `[Chat][gear]` over `[Load][trash]`, so the column is `w-32` rather
-than the `w-56` one inline run needed (that width came out of the Model column). Expanded quant
-sub-rows keep a single line (no Chat). The trash button deletes the SELECTED quant's weights: the
-page fetches `GET /api/models/{id}/delete-plan` and renders it in `askConfirm` (files + size, the
-catalog ids that vanish with the file, what gets unloaded, other models naming it as a draft, and
-the companion files left in the folder) before `DELETE /api/models/{id}/files`. The plan and the
-delete share one server function, so the dialog cannot describe a different set than it removes.
+Deleting fetches `GET /api/models/{id}/delete-plan` and shows it in `askConfirm` (files + size, the ids
+that vanish with the file, what gets unloaded, other models naming it as a draft, the companion
+files left behind) before `DELETE /api/models/{id}/files` (`lib/deleteModel.ts`). Plan and delete share
+one server function, so the dialog cannot describe a different set than it removes.
 
 ### Where the numbers come from
 
@@ -412,12 +379,24 @@ Quant, Size and Est RAM are **server-side additions**: `internal/server/modelmet
 from the model's gguf path, and `estRamGB` is emitted per model by autogen beside `estVramGB` — so
 it only appears after a config regen.
 
-## `/observe`, `/logs`, `/activity`, `/performance` — Observe
+## `/model/:id/:tab` — one model (`routes/ModelPage.svelte`)
 
-`routes/Observe.svelte`: a single tabbed page with **Activity**, **Logs**, **Performance** and
-**Context** tabs. Context (`Context.svelte`) is itself sub-tabbed: **KV Cache** (`KvCache.svelte`)
-+ **Prompt Canonicalization** (`Canon.svelte`). Legacy `/logs`, `/activity`, `/performance`
-deep-links preselect the matching tab.
+- **Now**: `CardStage` for this model alone (its part of each card burns), a lane per parallel request,
+  live rates, the last run. Not loaded, the bar shows its plan.
+- **Parameters**: `ModelParameters.svelte`, below. It stays mounted once opened, so a look at another
+  tab does not lose edits; leaving the page with edits asks.
+- **Requests**: `RequestList` + `RequestDetail`, this model only.
+- **Log**: `ModelLog.svelte`, its own output.
+
+## `/observe`, `/logs`, `/activity`, `/performance` — Activity
+
+`routes/Observe.svelte`, four tabs: **Requests** (`Activity.svelte`), **Log** (`LogViewer.svelte`), **Load on
+the machine** (`Performance.svelte`), **Slot cache** (`Context.svelte`: the slot cache on disk and
+prompt tidying). The old addresses preselect their tab.
+
+Requests is a strip per model (`BusyStrip` over `lib/timeline.ts`: which model worked when, low while it
+read, tall while it wrote), then the list, and beside it either the sums of the window or the
+request that is open. The strips move on in steps, since a column is seconds wide.
 
 ## `/api-keys` — API Keys (`routes/ApiKeys.svelte`)
 
@@ -437,22 +416,40 @@ on `playgroundPort`.
 
 ## Fork-specific dashboard UI
 
-Added on top of upstream: the per-model config editor (`ModelConfigModal.svelte`), the live-models
-panel (`ActiveModelsPanel.svelte`, Dashboard only), the global Settings modal, live metrics &
-activity (`ActivityStats.svelte`, `StatusRail.svelte`, `InferenceFeedback.svelte`, live-token
-readout), the VRAM gauge, the request/response inspector (`CaptureDialog.svelte`), and the API-key
-page.
+Added on top of upstream: the per-model editor, live metrics and activity, the memory bars, the
+request/response inspector (`CaptureDialog.svelte`), the Settings modal and the API-key page.
 
-**`ModelConfigModal.svelte`** does dynamic ctx / VRAM-target / variant tuning. Its **Backend**
+**`ModelParameters.svelte`** (the Parameters tab) does dynamic ctx / VRAM-target / variant tuning. The
+variants are a list at the left (a strip above when narrow), always in view; the rest is one column with
+the live `/estimate` across the top, the sliders, then one-line rows in as many columns as fit (CSS
+`columns`, a group stays whole).
+
+- **What a row is called and says lives in `lib/params.ts`**, one table per engine: name, flag, help, what
+  unset does, the generator's knob names (a custom launch argument that sets one owns the control) and the
+  variant fields it edits. A new setting is an entry there plus one `numRow` / `selRow` / `togRow` /
+  `textRow`. The same table gives the variant's dot, its way back and its line in the list.
+- **`vf(key)` edits a variant, `plainField` / `af` Default.** Emptying a field means "not set": `null` for the
+  fields where 0 or off is a value (`NULLABLE`), else 0 or "".
+- **Context size, Target VRAM, GPU layers and context checkpoints do not come from Default** on a llama
+  variant: unset is automatic (`generate.go`). Switches are ORed, so a variant can only turn them on
+  (`addRow`). Image and Strata variants inherit everything. The preview must send the same.
+- **A variant's served id is `servedTag(v)`, not its name**: the server slugifies ("game_chat" is
+  `...-game-chat`). Comparing the raw name found neither its command nor its plan.
+- **No estimate before the form is filled** (`loading`): a plan of the empty form was drawn, and reported as
+  a wrong preview, until the next one came.
+- **RAM is `estimate.ram`** (`internal/server/ramuse.go`), not `estRamGB`, which is only what the sizer moved
+  off the card. The prompt cache is a limit, so it is shown beside the total and not in it.
+
+Its **Backend**
 dropdown lists every installed build of the model's class, labelled by variant with the version on
 the second line (the registry carries a derived row per build, not just the activated one);
 `hideDuplicateBuildRows` (`lib/backends.ts`) drops the derived row of a build another row already
-points at, while never dropping the row this model pins. The ctx slider's
-ceiling is the model's **trained** length, lifted to 4× by the **RoPE** checkbox beside it
+points at, while never dropping the row this model pins. Sliders are `KnobSlider` (the number is the
+knob; a tick marks where the card is full). The context slider's
+ceiling is the model's **trained** length, lifted to 4× by **RoPE extension**
 (`toggleRope` sets `adv.ropeScaling = "yarn"`; the Go sizer derives `--rope-scale` from the ctx
-picked). Past-native is marked on the track with a tick at the trained length plus a
-warning-coloured thumb/readout, and turning the toggle off pulls ctx back under the ceiling instead
-of letting the server silently clamp it. Its pure launch-command↔form helpers live beside it in
+picked). Turning it off pulls ctx back under the ceiling instead
+of letting the server silently clamp it. Its pure launch-command↔form helpers live in
 `modelCmdForm.ts`: `parseCmdFields`/`parseImageCmdFields`, the flag sets the form owns,
 `specHas`/`specToggle`, `fmtCtx`/`nglDisplay`/`parseCtx`. Anything that reads component state stays
 in the `.svelte`.
@@ -464,8 +461,7 @@ to exactly one install, and autogen refuses a llama pin on it, so there is nothi
 knobs are window (max = `StrataTrainedCtx`, 1M for Qwen4), parallel slots (`--batch`, 1 to
 `config.strata.maxParallel`, placeholder = the run config's own count), target VRAM, KV type,
 draft tokens, the MTP head toggle (shown only when the model has a head), prompt chunk and RAM to
-keep free, plus env, unlisted and skip. **Variants** use the image form's pill strip (default + one
-pill per variant + "+ variant"); a variant tab edits a `ModelVariant` whose blank fields inherit
+keep free, plus env, unlisted and skip. **Variants** use the same list; a variant edits a `ModelVariant` whose blank fields inherit
 the default tab, served as `<id>-<name>`, and both the estimate and `variantToOverride`'s Strata
 branch send the RESOLVED values (variant, else default). A variant's MTP select can only say
 inherit or off. The CTX readout never multiplies by slots (`estSlots` is 1): Strata's slots are
@@ -488,7 +484,7 @@ slots beside what QM predicted for it, so a drifting profile is visible without 
 **Expert cache** (`bg-speak`) and **Prompt chunk** (`bg-speak/45`) slices are cut out of Weights and
 sit right after it. KV, Draft (the MTP head) and Compute (the engine's unreported scratch) reuse the
 llama segments. An unprofiled model keeps the single Weights block, whose tooltip says QM has no VRAM
-model for it. The dashboard's rail and the loaded-model band get the same split without extra code:
+model for it. The side menu and Home get the same split without extra code:
 Strata counts as `llamaSized`, so `activeEstimates` asks `/estimate?actual=true`, and the server's
 Strata branch answers it.
 
@@ -497,7 +493,7 @@ and `preserveThinking` (`null | false`) both have a generator default the user u
 with — mmap follows the sizer's placement (on only where weights sit on the CPU, `--load-mode
 none` otherwise), preserve-thinking is on wherever reasoning is. A binary checkbox that saves
 `mmapOn ? "on" : "off"` stamps that default into the sidecar as an explicit pin, so the model
-stops tracking its own placement the first time the modal is opened and saved for any unrelated
+stops tracking its own placement the first time the form is opened and saved for any unrelated
 reason — which is exactly how a fleet ends up mmap-on while fully GPU-resident. So the save
 compares against the inherited value (`mmapInheritOn` / `variantMmapInherit`, both read from the
 launch args via `noNoMmap`) and writes `""`/`null` on agreement. Two consequences: read the

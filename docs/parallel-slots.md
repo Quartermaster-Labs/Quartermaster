@@ -4,15 +4,15 @@
 
 A **slot** is one conversation a llama.cpp model can hold at the same time. By default a model has one slot, so a second request waits for the first. Raising **Parallel slots** lets several users, agents or scripts talk to the same loaded model at once, each with its own context.
 
-The Chat tab runs one turn per user at a time, so slots matter for API clients, agents and several people sharing one model (see the HTTP API article). It does not make a single chat faster.
+The chat runs one turn per user at a time, so slots matter for API clients, agents and several people sharing one model (see the HTTP API article). It does not make a single chat faster.
 
 ## Setting it
 
-Open a model's cogwheel and set **Parallel slots** in Launch parameters (on the Default tab, or on a variant to give just that variant its own). Empty means 1. The ceiling is **Max parallel slots** in Settings > **Memory & Eviction** > **Advanced** (collapsed), 16 by default. That is a guard against typos, not a memory limit: the VRAM estimate charges every slot, so your card decides how many really fit. Raise it for a fleet of many short-context agents.
+On a model's **Parameters** tab set **Parallel slots** (`--parallel`) under **Context**, for the default or for one variant. Empty means 1. The ceiling is **Max parallel slots** in Settings > **Memory & Eviction** > **Advanced** (collapsed), 16 by default. That is a guard against typos, not a memory limit: the VRAM estimate charges every slot, so your card decides how many really fit. Raise it for a fleet of many short-context agents.
 
 ## The context is per slot
 
-The **Context** you set is the window **one** conversation gets. With N slots, Quartermaster reserves N times that window of KV cache, and the editor shows the context as "per-slot x slots". Consequences:
+The **Context size** you set is the window **one** conversation gets. With N slots, Quartermaster reserves N times that window of KV cache, and the editor shows the context as "per-slot x slots". Consequences:
 
 - On an auto-sized context, raising the slots shrinks the window each conversation gets, because the same VRAM is divided among them.
 - A context you pin stays exactly as set. 13 slots pinned at 10,080 tokens each stays 13 x 10,080, which is a legitimate setup on a 24 GB card with a small model. Combined with a pinned placement this can exceed the card; the VRAM estimate shows a warning ("Lower the context or the parallel slots").

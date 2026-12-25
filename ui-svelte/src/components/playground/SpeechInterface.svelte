@@ -19,12 +19,14 @@
   import { voiceByModelStore, legacyVoiceStore, setModelVoice } from "../../stores/playground";
   import { playgroundStores } from "../../stores/playgroundActivity";
   import ModelSelector from "./ModelSelector.svelte";
+  import Dialog from "../Dialog.svelte";
   import { Volume2, VolumeX, Download, RefreshCw, Plus, Pencil, X, Save, Upload, Square, Check, MoreVertical, Trash2, Mic, ChevronLeft, Search, Play } from "lucide-svelte";
   import { scrollFade } from "../../lib/scrollFade";
   import { askConfirm } from "../../lib/confirm";
   import AudioPlayer from "./AudioPlayer.svelte";
   import TakeSpotlight from "./TakeSpotlight.svelte";
   import PaneHeader from "./PaneHeader.svelte";
+  import LedChase from "../LedChase.svelte";
   import { newSpeechChat } from "../../lib/playgroundThreads";
 
   // Speech studio. Left: a voice panel that fills the height (voice list +
@@ -699,16 +701,16 @@
     <div class="flex-1 min-h-0 flex max-md:flex-col">
       <!-- LEFT: voice panel. voice_design lists user presets; every other model
            type lists the server's voices. -->
-      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[35%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
-        <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">{isVoiceDesign ? "Voice preset" : "Voice"}</span>
+      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[35%] shrink-0 flex flex-col min-h-0 bg-rail max-md:border-b border-card-border-inner">
+        <div class="flex items-center gap-2 pl-4 pr-2 h-10 shrink-0">
+          <span class="text-micro font-medium text-txtsecondary">{isVoiceDesign ? "Voice preset" : "Voice"}</span>
           {#if !isVoiceDesign}
             <span
               class="w-1.5 h-1.5 rounded-full {modelReady || voicesOffline ? 'bg-green-500' : 'bg-txtsecondary/40'}"
               use:tip={modelReady || voicesOffline ? "Voice list is live" : "Model not loaded - voice list is from cache"}
             ></span>
           {/if}
-          <span class="font-mono text-micro text-txtsecondary tabular-nums">{isVoiceDesign ? allPresets.length : availableVoices.length}</span>
+          <span class="text-label text-txtsecondary tabular-nums">{isVoiceDesign ? allPresets.length : availableVoices.length}</span>
           {#if !isVoiceDesign}
             <button
               class="icon-btn ml-auto"
@@ -740,7 +742,7 @@
               type="text"
               placeholder="Filter voices…"
               onkeydown={(e) => e.key === "Escape" && (voiceQuery = "")}
-              class="w-full rounded border border-card-border bg-background pl-7 pr-2 py-1 text-xs focus:outline-none focus:border-primary"
+              class="w-full rounded-xl border border-transparent bg-field pl-7 pr-2 py-1 text-xs focus:outline-none focus:border-primary"
             />
           </div>
         {/if}
@@ -750,7 +752,7 @@
           <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col p-2">
             {#each allPresets as p (p.name)}
               <div
-                class="group flex items-center gap-2 pr-1 rounded-md {$selectedPresetStore === p.name ? 'bg-secondary text-txtmain shadow-[inset_2px_0_var(--color-primary)]' : 'text-txtmain hover:bg-secondary/50'}"
+                class="group flex items-center gap-2 pr-1 rounded-md {$selectedPresetStore === p.name ? 'bg-secondary text-txtmain' : 'text-txtmain hover:bg-secondary/50'}"
               >
                 <button class="flex-1 min-w-0 flex flex-col items-start px-3 py-1.5 text-left" onclick={() => selectedPresetStore.set(p.name)}>
                   <span class="truncate w-full text-[0.8125rem] font-medium">{p.name}</span>
@@ -776,7 +778,7 @@
               </div>
             {/each}
           </div>
-          <div class="shrink-0 px-4 py-2.5 border-t border-card-border-inner">
+          <div class="shrink-0 px-4 py-2.5">
             <button class="btn btn--sm inline-flex items-center gap-1.5" onclick={() => openPreset()}>
               <Plus class="w-3.5 h-3.5" /> Design a voice
             </button>
@@ -785,7 +787,7 @@
           <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col p-2">
             {#each shownVoices as v (v)}
               <div
-                class="group flex items-center gap-2 pr-1 rounded-md {selectedVoice === v ? 'bg-secondary text-txtmain shadow-[inset_2px_0_var(--color-primary)]' : 'text-txtmain hover:bg-secondary/50'}"
+                class="group flex items-center gap-2 pr-1 rounded-md {selectedVoice === v ? 'bg-secondary text-txtmain' : 'text-txtmain hover:bg-secondary/50'}"
               >
                 <button
                   class="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 text-[0.8125rem] text-left"
@@ -812,7 +814,7 @@
           <!-- Voice cloning (base models). tts-server accepts a clone on any model,
                but only base models need it — custom_voice ships its own speakers. -->
           {#if isBaseModel}
-            <div class="shrink-0 px-4 py-2.5 border-t border-card-border-inner">
+            <div class="shrink-0 px-4 py-2.5">
               <button class="btn btn--sm inline-flex items-center gap-1.5" onclick={openClone}>
                 <Plus class="w-3.5 h-3.5" /> Clone a voice
               </button>
@@ -825,14 +827,14 @@
       <div class="flex-1 min-w-0 flex flex-col min-h-0 px-6 max-md:px-3">
         <!-- Takes header: playback volume + auto-play live with the clips they act on. -->
         <div class="flex items-center gap-2.5 h-10 shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Takes</span>
-          <span class="font-mono text-micro text-txtsecondary tabular-nums">{turns.length}</span>
+          <span class="text-micro font-medium text-txtsecondary">Takes</span>
+          <span class="text-label text-txtsecondary tabular-nums">{turns.length}</span>
           <div class="ml-auto flex items-center gap-2">
             <VolumeX class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
             <input type="range" min="0" max="1" step="0.01" bind:value={$volumeStore} class="w-24 max-sm:w-14 accent-primary" aria-label="Playback volume" />
             <Volume2 class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
-            <span class="font-mono text-micro text-txtsecondary tabular-nums w-9 text-right">{Math.round($volumeStore * 100)}%</span>
-            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 border-l border-card-border-inner text-micro font-medium uppercase tracking-wide text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
+            <span class="text-label text-txtsecondary tabular-nums w-9 text-right">{Math.round($volumeStore * 100)}%</span>
+            <label class="shrink-0 flex items-center gap-1.5 pl-3 ml-1 text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new clips"}>
               <Toggle size="sm" bind:checked={$autoPlayStore} />
               Auto-play
             </label>
@@ -856,12 +858,12 @@
               {#each pagedTurns as item (item.ti)}
                 {@const t = item.t}
                 {@const ti = item.ti}
-                <div class="relative min-w-0 rounded-[0.625rem] border bg-surface p-3 flex flex-col gap-2 {focused && focus?.ti === ti ? 'border-primary/50' : 'border-card-border'} {menuIdx === ti ? 'z-30' : ''}">
+                <div class="relative min-w-0 rounded-[1.125rem] border bg-surface p-3 flex flex-col gap-2 {focused && focus?.ti === ti ? 'border-primary/50' : 'border-transparent'} {menuIdx === ti ? 'z-30' : ''}">
                   {#if editingIdx === ti}
                     <!-- Edit mode: textarea replaces the card body. -->
                     <div class="flex flex-col gap-2">
                       <textarea
-                        class="w-full px-2.5 py-1.5 rounded-lg border border-card-border bg-background text-[0.8125rem] resize-none focus:outline-none focus:border-primary"
+                        class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-[0.8125rem] resize-none focus:outline-none focus:border-primary"
                         rows="3"
                         bind:value={editText}
                         onkeydown={editKeyDown}
@@ -884,20 +886,20 @@
                       <!-- In-flight: spinner + label + elapsed. -->
                       <div class="flex items-center justify-between gap-2 h-8">
                         <div class="flex items-center gap-2 text-txtsecondary">
-                          <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                          <span class="reason-shimmer-white font-medium text-xs">Generating speech…</span>
+                          <LedChase />
+                          <span class="text-label font-medium text-txtmain">Generating speech…</span>
                         </div>
-                        <span class="font-mono text-micro text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
+                        <span class="text-label text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
                       </div>
                     {/if}
 
                     <div class="flex items-center gap-2 min-w-0">
-                      <span class="truncate rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary">{t.voice || "Default"}</span>
+                      <span class="truncate text-label text-txtsecondary">{t.voice || "Default"}</span>
                       {#if t.model}
-                        <span class="truncate min-w-0 rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary" use:tip={t.model}>{t.model}</span>
+                        <span class="truncate min-w-0 text-label text-txtsecondary" use:tip={t.model}>{t.model}</span>
                       {/if}
                       {#if t.secs}
-                        <span class="shrink-0 font-mono text-micro text-txtsecondary tabular-nums" use:tip={"Generation time"}>{t.secs.toFixed(1)}s</span>
+                        <span class="shrink-0 text-label text-txtsecondary tabular-nums" use:tip={"Generation time"}>{t.secs.toFixed(1)}s</span>
                       {/if}
                       <div class="ml-auto flex items-center shrink-0">
                         {#if t.audio}
@@ -949,14 +951,14 @@
         {#if pageCount > 1}
           <div class="shrink-0 flex items-center justify-center gap-3 pt-2">
             <button class="btn btn--sm" onclick={() => (page = Math.max(1, page - 1))} disabled={page <= 1}>Prev</button>
-            <span class="font-mono text-micro text-txtsecondary tabular-nums">{page} / {pageCount}</span>
+            <span class="text-label text-txtsecondary tabular-nums">{page} / {pageCount}</span>
             <button class="btn btn--sm" onclick={() => (page = Math.min(pageCount, page + 1))} disabled={page >= pageCount}>Next</button>
           </div>
         {/if}
 
         <!-- Composer: text, then one control row (voice, model, length, speak). -->
         <div class="shrink-0 pt-2.5 pb-3">
-          <div class="rounded-[1.125rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
+          <div class="rounded-[1.75rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
             <textarea
               bind:this={promptEl}
               class="block w-full bg-transparent px-4 pt-3.5 pb-1.5 text-sm leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pretty-scroll min-h-[3rem] max-h-[calc(40vh/var(--qm-scale))]"
@@ -980,11 +982,9 @@
                   placeholder="Select a speech model…"
                   disabled={isGenerating}
                   category="tts"
-                  ghost
-                  dropUp
                 />
               </div>
-              <span class="ml-auto shrink-0 font-mono text-micro text-txtsecondary tabular-nums">{prompt.length} chars</span>
+              <span class="ml-auto shrink-0 text-label text-txtsecondary tabular-nums">{prompt.length} chars</span>
               {#if isGenerating}
                 <button class="btn btn--icon !rounded-full w-8 h-8 shrink-0" onclick={cancelGeneration} use:tip={"Stop"} aria-label="Stop">
                   <Square class="w-3.5 h-3.5" fill="currentColor" />
@@ -1002,72 +1002,57 @@
               {/if}
             </div>
           </div>
-          <div class="hidden sm:flex justify-center gap-4 mt-2 text-micro text-txtsecondary select-none">
-            <span><kbd class="font-mono">Enter</kbd> speak</span>
-            <span><kbd class="font-mono">Shift+Enter</kbd> new line</span>
-          </div>
         </div>
       </div>
     </div>
 
     <!-- Multi-step clone modal: choose name+method → live | clip. -->
     {#if showClone}
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div class="w-full max-w-lg flex flex-col gap-4 rounded-2xl border border-card-border bg-surface p-5 shadow-xl">
-          <div class="flex items-center gap-2">
-            {#if cloneStep !== "choose"}
-              <button class="p-1 -ml-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary" onclick={() => (cloneStep = "choose")} use:tip={"Back"}>
-                <ChevronLeft class="w-4 h-4" />
-              </button>
-            {/if}
-            <h3 class="flex-1 text-sm font-medium text-txtmain">
-              {cloneStep === "choose" ? "Clone a voice" : cloneStep === "live" ? "Record live" : "Clone from clip"}
-            </h3>
-            <button class="p-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary" onclick={closeClone} use:tip={"Close"}>
-              <X class="w-4 h-4" />
-            </button>
-          </div>
+      <Dialog title={cloneStep === "choose" ? "Clone a voice" : cloneStep === "live" ? "Record live" : "Clone from clip"} width={34} keep onclose={closeClone}>
+        {#snippet head()}
+          {#if cloneStep !== "choose"}<button type="button" class="btn btn--sm inline-flex items-center gap-1" onclick={() => (cloneStep = "choose")}><ChevronLeft size={14} /> Back</button>{/if}
+        {/snippet}
+        <div class="flex flex-col gap-4">
 
           {#if cloneStep === "choose"}
             <!-- Step 1: name + method. -->
             <input
-              class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
+              class="cfg-input min-h-9 w-full"
               placeholder="Voice name"
               bind:value={newVoiceName}
             />
             <div class="flex items-stretch gap-3">
               <button
-                class="flex-1 flex flex-col items-center gap-2 px-3 py-4 rounded-lg border border-card-border text-txtmain hover:bg-secondary disabled:opacity-40 transition-colors"
+                class="flex-1 flex flex-col items-center gap-2 px-3 py-5 rounded-2xl bg-field hover:bg-secondary-hover disabled:opacity-40 transition-colors"
                 onclick={() => (cloneStep = "live")}
                 disabled={!newVoiceName.trim()}
               >
                 <Mic class="w-6 h-6" />
-                <span class="text-[0.8125rem] font-medium">Clone live</span>
-                <span class="text-[0.6875rem] text-txtsecondary text-center">Read a short passage aloud</span>
+                <span class="text-sm font-medium">Clone live</span>
+                <span class="text-label text-txtsecondary text-center">Read a short passage aloud</span>
               </button>
-              <div class="w-px bg-card-border"></div>
-              <button
-                class="flex-1 flex flex-col items-center gap-2 px-3 py-4 rounded-lg border border-card-border text-txtmain hover:bg-secondary disabled:opacity-40 transition-colors"
+                            <button
+                class="flex-1 flex flex-col items-center gap-2 px-3 py-5 rounded-2xl bg-field hover:bg-secondary-hover disabled:opacity-40 transition-colors"
                 onclick={() => (cloneStep = "clip")}
                 disabled={!newVoiceName.trim()}
               >
                 <Upload class="w-6 h-6" />
-                <span class="text-[0.8125rem] font-medium">Clone from clip</span>
-                <span class="text-[0.6875rem] text-txtsecondary text-center">Upload a WAV or MP3 sample</span>
+                <span class="text-sm font-medium">Clone from clip</span>
+                <span class="text-label text-txtsecondary text-center">Upload a WAV or MP3 sample</span>
               </button>
             </div>
           {:else if cloneStep === "live"}
             <!-- Step 2a: read the passage, record, finalize. -->
-            <p class="text-xs text-txtsecondary">Read the passage aloud, then stop and finalize.</p>
-            <div class="rounded-lg border border-card-border bg-black/5 p-3 text-[0.8125rem] leading-relaxed font-serif text-txtmain max-h-40 overflow-y-auto pretty-scroll">
+            <p class="text-label text-txtsecondary">Read the passage aloud, then stop and finalize.</p>
+            <div class="rounded-2xl bg-field px-4 py-3 text-sm leading-relaxed text-txtmain max-h-40 overflow-y-auto pretty-scroll">
               {RECORD_SCRIPT}
             </div>
-            {#if recError}<span class="text-error text-xs">{recError}</span>{/if}
-            {#if createVoiceError}<span class="text-error text-xs">{createVoiceError}</span>{/if}
+            {#if recError}<span class="text-error text-label">{recError}</span>{/if}
+            {#if createVoiceError}<span class="text-error text-label">{createVoiceError}</span>{/if}
             <div class="flex items-center gap-3">
               {#if recording}
                 <button
-                  class="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-error text-white text-[0.8125rem] font-medium hover:bg-error/90 transition-colors"
+                  class="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-error text-white text-sm font-medium hover:bg-error/90 transition-colors"
                   onclick={stopRecording}
                 >
                   <Square class="w-4 h-4" fill="currentColor" /> Stop
@@ -1075,7 +1060,7 @@
                 </button>
               {:else}
                 <button
-                  class="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#141414] text-white text-[0.8125rem] font-medium hover:opacity-90 transition-opacity"
+                  class="btn inline-flex shrink-0 items-center gap-2"
                   onclick={startRecording}
                 >
                   <Mic class="w-4 h-4" /> {recordedBlob ? "Re-record" : "Record"}
@@ -1086,9 +1071,9 @@
               {/if}
             </div>
             <div class="flex justify-end gap-2">
-              <button class="px-2.5 py-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary text-[0.8125rem] transition-colors" onclick={closeClone}>Cancel</button>
+              <button class="btn" onclick={closeClone}>Cancel</button>
               <button
-                class="px-2.5 py-1 rounded-md bg-primary text-btn-primary-text text-[0.8125rem] font-medium hover:bg-primary-hover disabled:opacity-40 transition-colors"
+                class="btn btn--primary"
                 onclick={finalizeRecording}
                 disabled={creatingVoice || recording || !recordedBlob}
               >
@@ -1097,26 +1082,26 @@
             </div>
           {:else}
             <!-- Step 2b: upload a clip. -->
-            <label class="flex items-center gap-2 px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] text-txtsecondary hover:bg-secondary cursor-pointer truncate">
+            <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-field text-sm text-txtsecondary hover:bg-secondary cursor-pointer truncate">
               <Upload class="w-4 h-4 shrink-0" />
               <span class="truncate">{newVoiceFile ? newVoiceFile.name : "Choose a WAV or MP3 sample…"}</span>
               <input type="file" accept="audio/wav,audio/mpeg,audio/mp3,.wav,.mp3" class="hidden" onchange={onVoiceFile} />
             </label>
             <textarea
-              class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
+              class="cfg-input w-full resize-none !rounded-xl !py-2"
               rows="2"
               placeholder="Type exactly what is said in the clip"
               bind:value={newVoiceRefText}
             ></textarea>
-            <span class="text-xs text-txtsecondary -mt-1">
+            <span class="text-label text-txtsecondary -mt-1">
               Required. Voice cloning is in-context: the engine is shown the clip AND its
               transcript, so a clip with no text is a voice that cannot be spoken with.
             </span>
-            {#if createVoiceError}<span class="text-error text-xs">{createVoiceError}</span>{/if}
+            {#if createVoiceError}<span class="text-error text-label">{createVoiceError}</span>{/if}
             <div class="flex justify-end gap-2">
-              <button class="px-2.5 py-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary text-[0.8125rem] transition-colors" onclick={closeClone}>Cancel</button>
+              <button class="btn" onclick={closeClone}>Cancel</button>
               <button
-                class="px-2.5 py-1 rounded-md bg-primary text-btn-primary-text text-[0.8125rem] font-medium hover:bg-primary-hover disabled:opacity-40 transition-colors"
+                class="btn btn--primary"
                 onclick={createVoice}
                 disabled={creatingVoice || !newVoiceFile || !newVoiceRefText.trim()}
               >
@@ -1125,42 +1110,27 @@
             </div>
           {/if}
         </div>
-      </div>
+      </Dialog>
     {/if}
 
     <!-- Design-a-voice preset modal (voice_design models). -->
     {#if showPreset}
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div class="w-full max-w-lg flex flex-col gap-4 rounded-2xl border border-card-border bg-surface p-5 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-medium text-txtmain">Design a voice</h3>
-            <button class="p-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary" onclick={() => (showPreset = false)} use:tip={"Close"}>
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-          <input
-            class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] focus:outline-none focus:ring-2 focus:ring-primary/40"
-            placeholder="Preset name"
-            bind:value={presetName}
-          />
+      <Dialog title="Design a voice" width={34} keep onclose={() => (showPreset = false)}>
+        <div class="flex flex-col gap-2.5">
+          <input class="cfg-input min-h-9 w-full" placeholder="Preset name" aria-label="Preset name" bind:value={presetName} />
           <textarea
-            class="w-full px-3 py-2 rounded-md border border-card-border bg-surface text-[0.8125rem] resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"
+            class="cfg-input w-full resize-none !rounded-xl !py-2"
             rows="4"
-            placeholder="Describe the voice - e.g. “a calm elderly man with a slight rasp, speaking slowly and warmly”"
+            placeholder="Describe the voice, e.g. “a calm elderly man with a slight rasp, speaking slowly and warmly”"
+            aria-label="Description"
             bind:value={presetInstr}
           ></textarea>
-          <div class="flex justify-end gap-2">
-            <button class="px-2.5 py-1 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary text-[0.8125rem] transition-colors" onclick={() => (showPreset = false)}>Cancel</button>
-            <button
-              class="px-2.5 py-1 rounded-md bg-primary text-btn-primary-text text-[0.8125rem] font-medium hover:bg-primary-hover disabled:opacity-40 transition-colors"
-              onclick={savePreset}
-              disabled={!presetName.trim() || !presetInstr.trim()}
-            >
-              Save preset
-            </button>
-          </div>
         </div>
-      </div>
+        {#snippet foot()}
+          <button class="btn" onclick={() => (showPreset = false)}>Cancel</button>
+          <button class="btn btn--primary" onclick={savePreset} disabled={!presetName.trim() || !presetInstr.trim()}>Save preset</button>
+        {/snippet}
+      </Dialog>
     {/if}
   {/if}
 </div>

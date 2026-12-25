@@ -504,7 +504,8 @@ export interface ModelOverride {
   reasoningBudget?: number; // --reasoning-budget token cap; 0/undefined => no cap
   preserveThinking?: boolean | null; // null/undefined => on; only an explicit false strips it. Needs reasoning on.
   /** Vision-twin projector placement: "" auto (sized both ways) | "gpu" (pin in
-   * VRAM) | "ram" (--no-mmproj-offload, slow encode, no VRAM) | "none" (no
+   * VRAM) | "ram" (--no-mmproj-offload, slow encode, no VRAM) | "hybrid"
+   * (--mmproj-host-weights: weights in RAM, the GPU encodes) | "none" (no
    * vision twin at all). Only meaningful for a model with a projector. */
   mmproj?: string;
   flashAttn?: string; // "" (on) | "on" | "off" | "auto"
@@ -661,6 +662,8 @@ export interface ModelConfig {
    *  family member rather than shipped in this model's folder. */
   mmprojInherited?: boolean;
   mmprojPath?: string; // the projector the vision twin loads, wherever it lives
+  /** This model's engine has --mmproj-host-weights; without it "hybrid" launches as "ram". */
+  mmprojHybridSupported?: boolean;
   /** True when this model is a split build with an n-gram table (the knobs apply). */
   ngramRelevant?: boolean;
   ngramPath?: string; // the table --ple points at (paired or pinned), "" when none
@@ -1114,6 +1117,21 @@ export interface PlanEstimate {
    * the whole K/V on the card) and the pinned RAM the whole K/V takes. */
   strataKvResident?: number;
   kvPinnedRamGB?: number;
+  /** What the load takes of system memory, part by part. estRamGB is only the
+   * share the sizer moved off the card. Absent for Strata, whose estRamGB is all. */
+  ram?: RamUse;
+}
+
+export interface RamUse {
+  /** Layers or experts on the CPU, with their KV. */
+  offloadGB: number;
+  /** The KV cache, with KV offload off. */
+  kvGB: number;
+  mmprojGB: number;
+  /** llama.cpp's own host buffers; hostMeasured: from this model's earlier loads. */
+  hostGB: number;
+  hostMeasured?: boolean;
+  totalGB: number;
 }
 
 export interface EstimateParams {

@@ -4,11 +4,22 @@
 
 import { normalizeImageFile } from "../../lib/imageNormalize";
 
-// One entry in the composer's tool menu (ToolMenu.svelte). Lives here rather
+// One thing the message box can do (Chat settings, Mode). Lives here rather
 // than in the component because a Svelte instance script can't export types.
 // The icon type is borrowed from a lucide icon (they are still legacy class
 // components, so svelte's `Component` doesn't match them).
 export type ToolIcon = typeof import("lucide-svelte").PenLine;
+
+/** The `paint` delta (internal/server/turnsmedia.go). total 0 = not started. */
+export interface PaintState {
+  prompt: string;
+  width: number;
+  height: number;
+  done: number;
+  total: number;
+  left?: number;
+  wait?: string;
+}
 
 export interface ToolItem {
   key: string;
@@ -32,23 +43,6 @@ export function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_048_576).toFixed(1)}M`;
   if (n >= 1000) return `${Math.round(n / 1024)}k`;
   return String(n);
-}
-
-// Discrete temperature steps (Precise → Creative), hand-picked to avoid the
-// useless extremes. The slider edits an index; the actual temp is stored.
-export const TEMP_STEPS = [0.3, 0.5, 0.7, 0.9, 1.1];
-export const TEMP_LABELS = ["Precise", "Focused", "Balanced", "Creative", "Inventive"];
-export function nearestTempIdx(t: number): number {
-  let bi = 0,
-    bd = Infinity;
-  for (let i = 0; i < TEMP_STEPS.length; i++) {
-    const d = Math.abs(TEMP_STEPS[i] - t);
-    if (d < bd) {
-      bd = d;
-      bi = i;
-    }
-  }
-  return bi;
 }
 
 // The date is the ONLY volatile part of the built-in system prompt, and it is

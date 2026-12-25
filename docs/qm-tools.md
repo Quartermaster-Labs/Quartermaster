@@ -2,7 +2,7 @@
 
 # Quartermaster tools (assistant self-service)
 
-**Quartermaster tools** let the chat assistant look at - and, with your approval, tune - the Quartermaster instance it's running in. Toggle them per chat with **QM Tools** in the Configs popover (on by default). They only act on this running instance, and they never load or unload models - that would evict the very model you're talking to.
+**Quartermaster tools** let the chat assistant look at - and, with your approval, tune - the Quartermaster instance it's running in. Toggle them per chat with **QM tools** in **Chat settings** (on by default). They only act on this running instance, and they never load or unload models - that would evict the very model you're talking to.
 
 **Inspect (read-only).** One slice per call, so the assistant pulls only what it needs:
 - **status / loaded / vram** - what's running right now, with idle-TTL, live GPU/VRAM and system RAM.

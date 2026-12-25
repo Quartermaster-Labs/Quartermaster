@@ -31,6 +31,8 @@
     ariaLabel?: string;
     /** Render the closed value + the list in the mono face (quants, paths, ids). */
     mono?: boolean;
+    /** No field around it: a word with a chevron, for a row of buttons. */
+    bare?: boolean;
     /** Hover/focus hint on the trigger (the `tip` action, not a native title). */
     tooltip?: string;
     onchange?: (value: string) => void;
@@ -46,6 +48,7 @@
     disabled = false,
     ariaLabel,
     mono = false,
+    bare = false,
     tooltip = "",
     onchange,
     onopen,
@@ -197,6 +200,7 @@
     use:tip={tooltip}
     class="qm-select-trigger {mono ? 'font-mono' : ''}"
     class:is-open={open}
+    class:is-bare={bare}
   >
     <span class="truncate {selected < 0 ? 'text-txtsecondary' : ''}">{label || " "}</span>
     <ChevronDown size={13} class="shrink-0 text-txtsecondary transition-transform {open ? 'rotate-180' : ''}" />
@@ -249,19 +253,20 @@
 </div>
 
 <style>
-  /* Matches `.cfg-input` (ModelConfigModal) so a Select sits flush beside the
+  /* Matches `.cfg-input` (ModelParameters) so a Select sits flush beside the
      text/number inputs it shares a row with. */
   .qm-select-trigger {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     width: 100%;
-    padding: 4px 6px 4px 8px;
-    border-radius: 4px;
-    background: var(--color-background);
-    border: 1px solid var(--color-card-border);
+    min-height: 2.25rem;
+    padding: 0 0.625rem 0 0.75rem;
+    border-radius: 12px;
+    background: var(--color-field);
+    border: 1px solid transparent;
     color: var(--color-txtmain);
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     text-align: left;
     cursor: pointer;
   }
@@ -274,6 +279,19 @@
   }
   .qm-select-trigger.is-open {
     border-color: var(--color-primary);
+  }
+  .qm-select-trigger.is-bare {
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-txtsecondary);
+    font-size: var(--text-label);
+    font-weight: 500;
+  }
+  .qm-select-trigger.is-bare:hover:not(:disabled),
+  .qm-select-trigger.is-bare.is-open {
+    background: var(--color-secondary);
+    color: var(--color-txtmain);
   }
   .qm-select-trigger:disabled {
     opacity: 0.5;

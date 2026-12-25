@@ -5,106 +5,109 @@
    (this app runs on a LAN box that may have no internet). Previously the stacks
    only *named* JetBrains Mono without shipping it, so the app's whole look
    silently depended on what the host machine happened to have installed. */
-@import "@fontsource/inter/latin-400.css";
-@import "@fontsource/inter/latin-500.css";
-@import "@fontsource/inter/latin-600.css";
-@import "@fontsource/inter/latin-700.css";
+@import "@fontsource/figtree/latin-400.css";
+@import "@fontsource/figtree/latin-500.css";
+@import "@fontsource/figtree/latin-600.css";
+@import "@fontsource/figtree/latin-700.css";
 @import "@fontsource/jetbrains-mono/latin-400.css";
 @import "@fontsource/jetbrains-mono/latin-500.css";
 @import "@fontsource/jetbrains-mono/latin-700.css";
+@import "./forms.css";
+
+/* Too little room in the column this is in, not in the window: lib/room.ts marks
+   the column. Below 52, 40 and 28 rem; each comes on top of the one before. */
+@custom-variant narrow (&:where([data-room~="narrow"] *));
+@custom-variant snug (&:where([data-room~="snug"] *));
+@custom-variant tight (&:where([data-room~="tight"] *));
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
-  /* Two roles, strictly split:
-       sans — chrome and prose: headings, labels, buttons, nav, body copy.
-       mono — DATA: model ids, quants, GB/token counts, flags, log lines,
-              launch commands. Anything the operator reads as a value.
-     Mono everywhere (the old default) made prose harder to read and flattened
-     the distinction that actually carries meaning here. */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Two roles:
+       sans: everything a person reads, numbers included (body sets tabular-nums).
+       mono: text that is copied or compared character by character - flags, launch
+             commands, log lines, paths. Not a model's name, not "15.7 GB". */
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  /* Micro type scale. The app had five near-identical ad-hoc sizes below 12px
-     (0.55/0.6/0.65/0.7rem + text-xs); these are the three that survive. 0.6875rem
-     (11px) is the floor — 8.8px uppercase in a secondary colour was unreadable. */
-  --text-micro: 0.6875rem;
-  --text-micro--line-height: 1rem;
-  --text-label: 0.75rem;
-  --text-label--line-height: 1.125rem;
+  /* Small sizes. 0.75rem (12px) is the floor. */
+  --text-micro: 0.75rem;
+  --text-micro--line-height: 1.0625rem;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.1875rem;
 
-  /* Light — warm off-white + light cream surface + brown accent. A deliberate
-     "paper" mode, not a washed-out copy of dark: the parchment ground and the
-     roasted-brown accent are the identity. */
-  --color-background: rgba(240, 230, 214, 1);
-  --color-surface: rgba(248, 240, 226, 1);
-  /* One step ABOVE surface for nested blocks (a <pre> inside a card, an inner
-     well). Nesting used to fall back to `background`, i.e. DARKER than its
-     parent, so a raised block read as a hole punched in the card. */
-  --color-surface-2: rgba(253, 249, 241, 1);
-  /* The app chrome: title bar and side rails. Same tone as `surface`, i.e. the
-     card colour - the chrome reads as one raised plane with the page recessed
-     into it. Down the side a hairline rule draws the seam (the border-l on the
-     dashboard's status rail and main, and on the playground's main). Along the
-     title bar the change of tone is enough: a rule there read as a stray line,
-     most of all on a fractionally scaled screen, which smears it over two rows.
-     Its own token rather than plain `bg-surface` so the chrome can be re-tinted
-     in one place. Everything from flush-with-the-page to 4 L* under it was
-     tried and rejected: too dark reads as a gutter, too close erases the status
-     rail's rounded corner against it. */
-  --color-chrome: rgba(248, 240, 226, 1);
-  /* One step BELOW surface, for the status rail: it is a readout strip, not a
-     card, and sitting slightly recessed separates it from the title bar above
-     it without needing a rule between them. It also sits well ABOVE the
-     chrome, which is what draws its rounded top-left corner now that the
-     corner has no border of its own. */
-  --color-rail: rgba(240, 232, 217, 1);
+  /* Rounder than Tailwind's own scale, so every rounded-* in the app follows. */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+
+  /* Light: white page, soft warm-grey blocks, one orange. Depth comes from these
+     two tones and from space, not from outlines. */
+  --color-background: #ffffff;
+  /* A block standing on the page: composer, menu, card, input. */
+  --color-surface: #f4f3f1;
+  /* A block inside a block, and popups. White here, lighter in dark. */
+  --color-surface-2: #ffffff;
+  /* Resting fill of a plain button, a chosen row, an empty track. */
+  --color-sel: #e9e7e4;
+  /* The column down the side of a dialog, and the chosen row in it. */
+  --color-side: #eae7e3;
+  --color-side-sel: #ffffff;
+  /* A column beside the settings on a page. */
+  --color-side-page: #f6f5f3;
+  /* The app frame (title bar, side menu) is the page's own tone: one plane. */
+  --color-chrome: #ffffff;
+  --color-rail: #ffffff;
 
   /* text colors */
-  --color-txtmain: rgba(26, 23, 20, 1);
-  --color-txtsecondary: rgba(107, 98, 89, 1);
-  --color-navlink-active: rgba(250, 246, 238, 1);
+  --color-txtmain: #1f1e1c;
+  --color-txtsecondary: #6b6863;
+  --color-navlink-active: #ffffff;
 
-  /* Read-aloud position. The light theme's primary is a dark brown, so the
-     speaking marker gets its own orange rather than reusing it. */
-  --color-speak: rgba(199, 88, 18, 1);
-  --color-speak-bg: rgba(199, 88, 18, 0.16);
+  /* Read-aloud position. */
+  --color-speak: #c74806;
+  --color-speak-bg: rgba(220, 80, 11, 0.14);
 
-  --color-primary: rgba(120, 72, 40, 1);
-  --color-primary-hover: rgba(96, 56, 28, 1);
-  --color-primary-active: rgba(76, 44, 20, 1);
-  --color-secondary: rgba(120, 72, 40, 0.1);
-  --color-secondary-hover: rgba(120, 72, 40, 0.18);
-  --color-secondary-active: rgba(120, 72, 40, 0.24);
-  --color-border: rgba(40, 30, 20, 0.18);
-  --color-btn-primary-text: rgba(250, 246, 238, 1);
-  --color-card-border: rgba(40, 30, 20, 0.1);
-  --color-card-border-inner: rgba(40, 30, 20, 0.1);
-  --color-error: rgba(192, 21, 47, 1);
-  --color-success: rgba(42, 122, 76, 1);
-  --color-warning: rgb(218, 134, 0);
-  --color-info: rgba(107, 98, 89, 1);
-  --color-focus-ring: rgba(120, 72, 40, 0.4);
-  --color-select-caret: rgba(26, 23, 20, 0.8);
-  --color-btn-border: rgba(40, 30, 20, 0.25);
-  /* Composer hover ring. The old hardcoded ring-white/15 was invisible on the
-     light cream surface (white on cream) — the outline read as broken/missing
-     on light-mode clients. Warm ink in light, soft white in dark. */
-  --color-composer-ring: rgba(40, 30, 20, 0.28);
-  /* Composer resting border — deliberately stronger than --color-card-border
-     (10% alpha): the box sits on a near-identical page background, so a faint
-     card border read as a broken/clipped outline on Retina light-theme
-     clients. Dark stays at the card value (it was fine there). */
-  --color-composer-border: rgba(40, 30, 20, 0.22);
-  /* Unchecked tick/radio outline. Its own token because --color-card-border is
-     tuned for large panels and disappears at 16px, while --color-btn-border is
-     only defined for the light theme. */
-  --color-control-border: rgba(40, 30, 20, 0.4);
-  --color-dot: rgba(40, 30, 20, 0.06);
-  /* Ink-on-paper citation chip. Was a hardcoded #000/#fff in both themes, which
-     put a pure-black pill on a cream page. */
-  --color-cite-bg: rgba(58, 40, 26, 1);
-  --color-cite-text: rgba(250, 246, 238, 1);
+  --color-primary: #d04a08;
+  --color-primary-hover: #b83f04;
+  --color-primary-active: #9c3503;
+  --color-secondary: rgba(60, 52, 40, 0.07);
+  --color-secondary-hover: rgba(60, 52, 40, 0.12);
+  --color-secondary-active: rgba(60, 52, 40, 0.17);
+  --color-border: #e4e1dc;
+  --color-btn-primary-text: #ffffff;
+  --color-card-border: #e4e1dc;
+  --color-card-border-inner: #ebe9e5;
+  --color-error: #c62f2f;
+  --color-success: #1b8553;
+  --color-warning: #a86400;
+  --color-info: #8a888d;
+  --color-focus-ring: rgba(208, 74, 8, 0.55);
+  --color-select-caret: rgba(31, 30, 28, 0.8);
+  --color-btn-border: transparent;
+  --color-composer-ring: transparent;
+  --color-composer-border: transparent;
+  /* Unchecked tick/radio outline: visible at 16px, where the hairline is not. */
+  --color-control-border: rgba(60, 52, 40, 0.42);
+  --color-dot: rgba(60, 52, 40, 0.06);
+  --color-cite-bg: #e9e7e4;
+  --color-cite-text: #4d4a46;
+
+  /* Parts of a memory bar. Bars carry amounts, LEDs carry activity. */
+  --color-seg-model: #dc500b;
+  --color-seg-talk: #eb9a68;
+  --color-seg-work: #8d8881;
+  --color-seg-other: #b9b4ad;
+}
+
+/* Fill of a text field or dropdown. See-through, so it shows on the page and on
+   a block alike. `static`: the setup program reads it only through var(), and
+   Tailwind would drop it there. */
+@theme static {
+  --color-field: rgba(60, 52, 40, 0.065);
 }
 
 @layer theme {
@@ -129,59 +132,58 @@
 @layer theme {
   /* over ride theme for dark mode */
   [data-theme="dark"] {
-    /* Dark — warm near-black (#22201e) + flame accent. Surface (#2c2a26)
-       sits just above the bg for cards/inputs. */
-    --color-background: rgba(34, 32, 30, 1);
-    --color-surface: rgba(44, 42, 38, 1);
-    /* One step above surface — see the light-theme note. */
-    --color-surface-2: rgba(56, 53, 48, 1);
-    /* The chrome - see the light-theme note. Same tone as surface. */
-    --color-chrome: rgba(44, 42, 38, 1);
-    /* One step below surface - see the light-theme note. */
-    --color-rail: rgba(38, 36, 33, 1);
+    --color-background: #1a1a1b;
+    --color-surface: #242425;
+    --color-surface-2: #2e2e30;
+    --color-sel: #38383b;
+    --color-side: #1b1b1c;
+    --color-side-sel: #353538;
+    --color-side-page: #212123;
+    --color-chrome: #1a1a1b;
+    --color-rail: #1a1a1b;
     /* text colors */
-    --color-txtmain: rgba(237, 237, 238, 1);
-    --color-txtsecondary: rgba(161, 161, 166, 0.85);
+    --color-txtmain: #f0efed;
+    --color-txtsecondary: #a09e9b;
+    --color-navlink-active: #1a1a1b;
 
-    --color-navlink-active: rgba(24, 24, 26, 1);
-
-    --color-speak: rgba(255, 150, 90, 1);
+    --color-speak: #ff965a;
     --color-speak-bg: rgba(255, 106, 43, 0.22);
 
-    --color-primary: rgba(255, 106, 43, 1);
-    --color-primary-hover: rgba(255, 130, 69, 1);
-    --color-primary-active: rgba(255, 150, 90, 1);
-    --color-secondary: rgba(168, 168, 176, 0.12);
-    --color-secondary-hover: rgba(168, 168, 176, 0.2);
-    --color-secondary-active: rgba(168, 168, 176, 0.26);
-    --color-border: rgba(168, 168, 176, 0.2);
-    --color-error: rgba(255, 99, 99, 1);
-    --color-success: rgba(74, 198, 138, 1);
-    --color-warning: rgb(244, 155, 0);
-    --color-info: rgba(161, 161, 166, 1);
-    --color-focus-ring: rgba(255, 106, 43, 0.45);
-    /* White on orange, not black: the dark theme's primary is a saturated
-       orange and dark-on-orange reads as a disabled chip rather than as the
-       page's main action. */
-    --color-btn-primary-text: rgba(255, 250, 245, 1);
-    --color-card-border: rgba(168, 168, 176, 0.15);
-    --color-card-border-inner: rgba(168, 168, 176, 0.11);
-    /* Without this dark mode inherited the light theme's brown-black and every
-       resting .btn lost its outline. One step above card-border (0.15), the
-       same step light mode keeps, so a button still reads on a card. */
-    --color-btn-border: rgba(168, 168, 176, 0.25);
-    --color-composer-ring: rgba(255, 255, 255, 0.15);
-    --color-composer-border: rgba(168, 168, 176, 0.15);
-    --button-border-secondary: rgba(168, 168, 176, 0.18);
-    --color-control-border: rgba(190, 190, 198, 0.4);
-    --color-dot: rgba(180, 180, 190, 0.09);
-    --color-cite-bg: rgba(18, 17, 16, 1);
-    --color-cite-text: rgba(237, 237, 238, 1);
+    --color-primary: #ff6a2b;
+    --color-primary-hover: #ff8245;
+    --color-primary-active: #ff965a;
+    --color-secondary: rgba(240, 236, 230, 0.075);
+    --color-secondary-hover: rgba(240, 236, 230, 0.12);
+    --color-secondary-active: rgba(240, 236, 230, 0.17);
+    --color-border: #2e2e30;
+    --color-error: #ff6363;
+    --color-success: #4ac68a;
+    --color-warning: #f0a63a;
+    --color-info: #8a888d;
+    --color-focus-ring: rgba(255, 106, 43, 0.6);
+    --color-select-caret: rgba(240, 239, 237, 0.8);
+    /* White on orange, not black: dark-on-orange reads as a disabled chip
+       rather than as the page's main action. */
+    --color-btn-primary-text: #ffffff;
+    --color-card-border: #343437;
+    --color-card-border-inner: #2e2e30;
+    --color-btn-border: transparent;
+    --color-composer-ring: transparent;
+    --color-composer-border: transparent;
+    --color-control-border: rgba(200, 198, 194, 0.42);
+    --color-dot: rgba(200, 198, 194, 0.09);
+    --color-cite-bg: #38383b;
+    --color-cite-text: #d6d4d1;
+    --color-seg-model: #ff6a2b;
+    --color-seg-talk: #ffa873;
+    --color-seg-work: #8a888d;
+    --color-seg-other: #5f5d62;
     --color-cat-llm: rgb(226, 186, 106);
     --color-cat-image: rgb(176, 140, 255);
     --color-cat-video: rgb(72, 196, 200);
     --color-cat-3d: rgb(110, 168, 255);
     --color-cat-other: rgb(150, 150, 156);
+    --color-field: rgba(240, 236, 230, 0.07);
   }
 }
 
@@ -199,6 +201,7 @@
        markup in the app already carries `font-mono` at the call site, so this
        flip lands on chrome and prose without touching the numbers. */
     @apply bg-background text-txtmain font-sans;
+    font-variant-numeric: tabular-nums;
     /* No -webkit-font-smoothing override: `antialiased` is a no-op on Windows
        but visibly THINS every glyph on macOS (grey AA instead of native
        subpixel) — on Retina the small mono rail title and body copy read as
@@ -211,7 +214,7 @@
   :focus-visible {
     outline: 2px solid var(--color-focus-ring);
     outline-offset: 1px;
-    border-radius: 0.25rem;
+    border-radius: 0.5rem;
   }
   /* Pointer users never see it; only keyboard navigation does. */
   :focus:not(:focus-visible) {
@@ -227,6 +230,10 @@
   optgroup,
   option {
     font-family: inherit;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-primary) 32%, transparent);
   }
 
   /* Kill the native number-input spinner buttons — they show ugly default
@@ -365,38 +372,34 @@
     border: 2px solid var(--color-surface);
   }
 
-  /* Heading scale for a DENSE operator tool, not an article. The old scale ran
-     h1:text-4xl → h6:text-base with a blanket `pb-4`, so every call site fought
-     it with `!pb-0` and picked its level by size rather than structure — which
-     is why `h6` became the de-facto section title in 13 places. It now IS the
-     section-label style, and no heading carries built-in spacing (pages compose
-     with flex gap). */
+  /* Heading scale. Sentence case everywhere and no built-in spacing: a page
+     composes its own gaps. */
   h1,
   h2,
   h3,
   h4,
   h5,
   h6 {
-    @apply font-sans tracking-tight text-txtmain;
+    @apply font-sans text-txtmain;
   }
   h1 {
-    @apply text-2xl font-semibold;
+    @apply text-[1.6875rem] leading-[2.125rem] font-semibold tracking-[-0.02em];
   }
   h2 {
-    @apply text-xl font-semibold;
-  }
-  h3 {
     @apply text-lg font-semibold;
   }
-  h4 {
+  h3 {
     @apply text-base font-semibold;
   }
-  h5 {
-    @apply text-sm font-semibold uppercase tracking-wide;
+  h4 {
+    @apply text-[0.9375rem] font-semibold;
   }
-  /* Section label: the workhorse. Small, uppercase, quiet. */
+  h5 {
+    @apply text-sm font-semibold;
+  }
+  /* Section label. */
   h6 {
-    @apply text-label font-semibold uppercase tracking-wide text-txtsecondary;
+    @apply text-label font-medium text-txtsecondary;
   }
 }
 
@@ -445,7 +448,7 @@
   /* The rule is opt-in per ROW, not automatic per cell, so a run of rows that
      belong together (a model plus its expanded quants) reads as one block and
      closes once at its end. Put it on the header row too where the header
-     doesn't already draw its own (ModelsTable uses a sticky inset shadow). */
+     doesn't already draw its own. */
   .data-table tr.rule > th,
   .data-table tr.rule > td {
     @apply border-b border-card-border/45;
@@ -487,19 +490,15 @@
   /* Navigation Header */
 
   .navlink {
-    @apply text-label font-medium uppercase tracking-wider text-txtsecondary hover:bg-secondary hover:text-txtmain rounded-md px-2.5 py-1.5 transition-colors;
+    @apply text-label font-medium text-txtsecondary hover:bg-secondary hover:text-txtmain rounded-md px-2.5 py-1.5 transition-colors;
   }
   .navlink.active {
     @apply bg-primary text-navlink-active;
   }
 
-  /* Card component — flat retro: hairline border, no resting shadow. */
+  /* A soft block. No outline: its tone is the edge. */
   .card {
-    @apply bg-surface rounded-md border border-card-border overflow-hidden p-4;
-  }
-
-  .card:hover {
-    @apply border-border;
+    @apply bg-surface rounded-xl overflow-hidden p-4;
   }
 
   .card__body {
@@ -514,12 +513,12 @@
   /* A nested well INSIDE a card (launch-command block, inner panel). Raised, not
      sunken — see --color-surface-2. */
   .well {
-    @apply rounded-md border border-card-border-inner bg-surface-2 p-2;
+    @apply rounded-md bg-surface-2 p-2;
   }
 
   /* Status Badges */
   .status {
-    @apply inline-block uppercase tracking-wide px-2 py-1 text-micro font-semibold rounded;
+    @apply inline-block px-2 py-0.5 text-micro font-medium rounded-full;
   }
 
   .status--ready {
@@ -537,11 +536,9 @@
   }
 
   /* Buttons.
-     One hover for every plain button: the outline and label lift to the
-     accent. It used to be opt-in per call site (hover:border-primary
-     hover:text-primary), so half the buttons had it and the rest did not
-     react at all. Every hover below is :not(:disabled), and the variants
-     repeat that so they tie on specificity with this rule and win by order.
+     A filled pill: the fill says "button", so there is no outline to draw.
+     Every hover below is :not(:disabled), and the variants repeat that so they
+     tie on specificity with this rule and win by order.
 
      Destructive styling, by how reversible the action is:
        .btn--danger          filled: the confirm half of an irreversible pair
@@ -549,26 +546,24 @@
                              every page (Unload all)
        .btn--danger-hover    plain until hovered: removing one row's item */
   .btn {
-    @apply bg-surface py-2 px-4 text-sm rounded-md border transition-colors duration-200 border-btn-border;
+    @apply inline-flex items-center justify-center gap-2 bg-sel text-txtmain font-medium py-[0.40625rem] px-4 text-sm rounded-full border transition-colors duration-150 border-btn-border;
   }
   .btn:hover:not(:disabled) {
-    @apply cursor-pointer border-primary text-primary;
+    @apply cursor-pointer;
+    background-color: color-mix(in srgb, var(--color-sel), var(--color-txtmain) 9%);
   }
 
-  /* Small buttons are commands, so uppercase is part of the size rather than
-     something each call site remembers (30 of 51 did). */
   .btn--sm {
-    @apply px-2 py-0.5 text-xs uppercase tracking-wide;
+    @apply px-3 py-1 text-label gap-1.5;
   }
 
-  /* Icon-only .btn: square padding, glyph centred. Keeps the border, so it
-     lines up with the text buttons beside it (unlike .icon-btn). */
+  /* Icon-only .btn: square padding, glyph centred. */
   .btn--icon {
-    @apply inline-flex items-center justify-center px-1.5;
+    @apply px-1.5;
   }
 
   .btn--primary {
-    @apply bg-primary text-btn-primary-text border-primary;
+    @apply bg-primary text-btn-primary-text border-primary font-semibold;
   }
   .btn--primary:hover:not(:disabled) {
     @apply bg-primary-hover border-primary-hover text-btn-primary-text;
@@ -577,10 +572,10 @@
   /* The emphasised action where a filled button would be too loud: the one
      affirmative verb in a row of plain ones (Install, Check for updates). */
   .btn--primary-outline {
-    @apply border-primary text-primary;
+    @apply border-transparent bg-primary/14 text-primary;
   }
   .btn--primary-outline:hover:not(:disabled) {
-    @apply bg-primary/10;
+    @apply bg-primary/22;
   }
 
   /* Borderless until hovered, for low-emphasis actions that would otherwise
@@ -596,10 +591,10 @@
      neutral fill on hover instead of the accent. For per-row actions in a
      long list, where N accent-lit outlines would out-shout the data. */
   .btn--quiet {
-    @apply border-card-border text-txtsecondary text-micro font-medium;
+    @apply bg-transparent text-txtsecondary font-medium;
   }
   .btn--quiet:hover:not(:disabled) {
-    @apply border-card-border bg-secondary text-txtmain;
+    @apply bg-secondary text-txtmain;
   }
 
   /* The confirm half of a destructive pair. Filled, not outlined: it sits next
@@ -612,14 +607,14 @@
   }
 
   .btn--danger-outline {
-    @apply text-error border-error/50;
+    @apply text-error;
   }
   .btn--danger-outline:hover:not(:disabled) {
-    @apply bg-error/10 border-error text-error;
+    @apply bg-error/15 text-error;
   }
 
   .btn--danger-hover:hover:not(:disabled) {
-    @apply border-error text-error;
+    @apply bg-error/15 text-error;
   }
 
   .btn:disabled {
@@ -630,22 +625,16 @@
      refresh interval, log view mode). The selected child carries
      aria-pressed="true"; no extra classes needed at the call site. */
   .seg {
-    @apply inline-flex items-stretch rounded-md border border-card-border bg-surface overflow-hidden;
+    @apply inline-flex items-stretch gap-0.5 rounded-full bg-surface p-0.5;
   }
   .seg > button {
-    @apply px-2.5 py-1 text-micro font-medium uppercase tracking-wide text-txtsecondary transition-colors;
-  }
-  .seg > button + button {
-    @apply border-l border-card-border;
+    @apply rounded-full px-3 py-1 text-label font-medium text-txtsecondary transition-colors;
   }
   .seg > button:hover {
-    @apply bg-secondary text-txtmain cursor-pointer;
+    @apply text-txtmain cursor-pointer;
   }
   .seg > button[aria-pressed="true"] {
-    @apply bg-primary text-btn-primary-text;
-  }
-  .seg > button[aria-pressed="true"]:hover {
-    @apply bg-primary-hover;
+    @apply bg-sel text-txtmain;
   }
 
   /* Multi-select chip — a standalone pill that toggles independently, unlike
@@ -653,7 +642,7 @@
      Selected carries aria-pressed="true". Labels are flag names, so mono and
      normal-case rather than .seg's uppercase tracking. */
   .chip-toggle {
-    @apply inline-flex items-center rounded-full border border-card-border bg-surface px-2.5 py-0.5 font-mono text-xs text-txtsecondary transition-colors;
+    @apply inline-flex items-center rounded-full border border-transparent bg-surface px-3 py-1 text-label text-txtsecondary transition-colors;
   }
   .chip-toggle:hover:not(:disabled) {
     @apply bg-secondary text-txtmain cursor-pointer;
@@ -670,13 +659,13 @@
 
   /* Icon-only affordance button (panel toolbars). */
   .icon-btn {
-    @apply w-7 h-7 inline-flex items-center justify-center rounded border border-transparent text-txtsecondary transition-colors;
+    @apply w-8 h-8 inline-flex items-center justify-center rounded-full text-txtsecondary transition-colors;
   }
   .icon-btn:hover {
     @apply text-txtmain bg-secondary cursor-pointer;
   }
   .icon-btn[aria-pressed="true"] {
-    @apply text-primary border-primary/40;
+    @apply text-primary bg-primary/12;
   }
   /* Without this a disabled icon button still lit up and showed a pointer on
      hover — the :hover rule above has no idea the click does nothing. */
@@ -687,16 +676,16 @@
 
   /* Stat tile — one KPI: label on top, big value below, optional sub-line. */
   .tile {
-    @apply flex flex-col gap-0.5 rounded-md border border-card-border bg-surface/60 px-3 py-2;
+    @apply flex flex-col gap-0.5 rounded-lg bg-surface px-4 py-3;
   }
   .tile__label {
-    @apply flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary;
+    @apply flex items-center gap-1.5 text-label text-txtsecondary;
   }
   .tile__value {
-    @apply font-mono text-lg leading-tight text-txtmain tabular-nums;
+    @apply text-lg font-semibold leading-tight text-txtmain;
   }
   .tile__sub {
-    @apply font-mono text-micro text-txtsecondary tabular-nums;
+    @apply text-micro text-txtsecondary;
   }
 
   /* Full-screen diagram viewer (lib/diagramViewer.ts). Built on <body> by plain
@@ -717,8 +706,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: 0.5rem;
-    border: 1px solid var(--color-card-border);
+    border-radius: 1.25rem;
     background: var(--color-surface);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   }
@@ -788,7 +776,7 @@
     margin: 0;
     padding: 0.25rem;
     list-style: none;
-    border-radius: 6px;
+    border-radius: 0.875rem;
     border: 1px solid var(--color-card-border);
     background: var(--color-surface-2, var(--color-surface));
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
@@ -796,10 +784,8 @@
 
   .qm-popup-group {
     padding: 0.375rem 0.5rem 0.125rem;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     color: var(--color-txtsecondary);
   }
   .qm-popup-group:not(:first-child) {
@@ -811,8 +797,8 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.25rem 0.5rem;
-    border-radius: 4px;
+    padding: 0.375rem 0.625rem;
+    border-radius: 0.5rem;
     font-size: 0.85rem;
     color: var(--color-txtmain);
     cursor: pointer;
@@ -843,6 +829,15 @@
   .my-8 {
     margin-top: 2rem;
     margin-bottom: 2rem;
+  }
+
+  /* A memory bar's empty track and a hatched part (a model that is not the one
+     on screen, or the part that does not fit). */
+  .hatch {
+    background-image: repeating-linear-gradient(-45deg, var(--color-seg-work) 0 2px, transparent 2px 5px);
+  }
+  .hatch-over {
+    background-image: repeating-linear-gradient(-45deg, var(--color-error) 0 3px, var(--color-background) 3px 6px);
   }
 
   /* Slim, themed scrollbar — replaces the chunky native one on scroll areas. */
@@ -888,10 +883,10 @@
      these, so a tweak to one (padding, hover ring, icon sizing) lands on both
      instead of drifting apart. */
   .composer-shell {
-    @apply flex flex-col gap-2 rounded-3xl border border-composer-border bg-surface px-4 pt-3 pb-3 hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all;
+    @apply flex flex-col gap-2 rounded-[28px] bg-surface pl-5 pr-3 pt-3.5 pb-3;
   }
   .composer-textarea {
-    @apply w-full bg-transparent text-[0.8125rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pt-2 transition-[height] duration-200 ease-out;
+    @apply w-full bg-transparent text-[0.9375rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pt-2 transition-[height] duration-200 ease-out;
   }
   /* The backdrop behind a .composer-textarea that carries underlines (see
      Composer.svelte). It must lay text out EXACTLY as the textarea does, so the
@@ -901,7 +896,7 @@
      its gutter (thin, like .pretty-scroll) but is invisible, so the mirror wraps
      at the same width as the textarea whenever the textarea itself scrolls. */
   .composer-mirror {
-    @apply text-[0.8125rem] leading-relaxed pt-2 text-transparent pointer-events-none select-none;
+    @apply text-[0.9375rem] leading-relaxed pt-2 text-transparent pointer-events-none select-none;
     position: absolute;
     inset: 0;
     overflow-x: hidden;
@@ -947,98 +942,19 @@
   }
 
   .composer-icon-btn {
-    @apply inline-flex items-center justify-center p-1.5 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40;
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-full text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40;
   }
 
-  /* Active-status feedback, shared by every "live" chat label (reasoning,
-     generating, loading model, processing image, searching, compacting). A
-     brighter band sweeps across the text; .reason-glow pulses a soft halo on the
-     leading icon/dot. */
-  .reason-shimmer {
-    background: linear-gradient(
-      90deg,
-      var(--color-txtsecondary) 0%,
-      var(--color-txtsecondary) 35%,
-      var(--color-primary) 50%,
-      var(--color-txtsecondary) 65%,
-      var(--color-txtsecondary) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: reason-sweep 1.8s linear infinite;
+  .composer-send {
+    @apply grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-btn-primary-text transition-colors hover:bg-primary-hover disabled:bg-secondary disabled:text-txtsecondary;
   }
-  @keyframes reason-sweep {
-    0% {
-      background-position: 200% 0;
-    }
-    100% {
-      background-position: -200% 0;
-    }
+  .composer-chip {
+    @apply inline-flex h-9 items-center gap-2 rounded-full px-3 text-label font-medium text-txtsecondary transition-colors hover:bg-secondary hover:text-txtmain;
   }
-  /* White variant of reason-shimmer — for the "Thinking…" reasoning line, which
-     wants a bright-white sweep instead of the orange flame accent. */
-  .reason-shimmer-white {
-    background: linear-gradient(
-      90deg,
-      var(--color-txtsecondary) 0%,
-      var(--color-txtsecondary) 35%,
-      #fff 50%,
-      var(--color-txtsecondary) 65%,
-      var(--color-txtsecondary) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: reason-sweep 1.8s linear infinite;
+  .composer-suggestion {
+    @apply inline-flex h-10 items-center gap-2 rounded-full bg-surface px-4 text-label font-medium text-txtmain transition-colors hover:bg-secondary;
   }
-  /* Animated "..." after a live status word (Thinking...): . -> .. -> ...
 
-     The dots are grown by swapping `content` per keyframe, inside a box of one
-     fixed width with the text left-aligned, so the word never shifts and the
-     dots never slide. Clipping a constant "..." does NOT work here: every label
-     carrying this class is also a shimmer, whose background-clip:text paints
-     the gradient into every glyph in the box, the pseudo-element's included,
-     and a clip-path on the pseudo hides only its own paint. All three dots
-     showed on every frame. */
-  .thinking-dots::after {
-    content: "...";
-    display: inline-block;
-    /* "..." is ~0.91em in the UI font; nowrap so a wider fallback font
-       overflows the box instead of wrapping a dot onto a line above. */
-    width: 1em;
-    white-space: nowrap;
-    text-align: left;
-    /* Opt the dots out of the parent shimmer's transparent fill, else the
-       sweeping gradient makes them fade/vanish. Solid color. */
-    color: var(--color-txtsecondary);
-    -webkit-text-fill-color: var(--color-txtsecondary);
-    animation: thinking-dots 1.2s steps(1, end) infinite;
-  }
-  /* . -> .. -> ... and round again; never an empty frame. */
-  @keyframes thinking-dots {
-    0% { content: "."; }
-    33.333% { content: ".."; }
-    66.667% { content: "..."; }
-    100% { content: "."; }
-  }
-  .reason-glow {
-    color: var(--color-primary);
-    animation: reason-glow-pulse 1.8s ease-in-out infinite;
-  }
-  @keyframes reason-glow-pulse {
-    0%,
-    100% {
-      filter: drop-shadow(0 0 0 transparent);
-      opacity: 0.65;
-    }
-    50% {
-      filter: drop-shadow(0 0 4px var(--color-primary));
-      opacity: 1;
-    }
-  }
   /* Streaming answer text, "branded" in (lib/burnReveal.ts). Each chunk lands
      warm amber with a faint glow and cools through orange to the normal
      text colour. There is deliberately no 100% keyframe: the browser then
@@ -1063,7 +979,7 @@
       text-shadow: 0 0 0 rgba(255, 106, 43, 0);
     }
   }
-  /* The mark under the line being written. ChatMessage sets its translateY
+  /* The light under the line being written. ChatMessage sets its translateY
      each time the sweep changes line; the transition eases the step down. */
   .qm-follow {
     position: absolute;
@@ -1073,33 +989,9 @@
     pointer-events: none;
     transition: transform 160ms ease-out;
   }
-  /* The mark spinning in place while the model loads, prefills or streams. */
-  .qm-spin {
-    animation: qm-spin 1.1s linear infinite;
-  }
-  .qm-spin--slow {
-    animation-duration: 2.4s;
-  }
-  @keyframes qm-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .qm-burn,
-    .qm-spin {
+    .qm-burn {
       animation: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .reason-shimmer,
-    .reason-shimmer-white,
-    .thinking-dots::after,
-    .reason-glow {
-      animation: none;
-    }
-    .thinking-dots::after {
-      content: "…";
     }
   }
 }
@@ -1165,21 +1057,15 @@
 
 /* ---- native app window (internal/nativewin, `quartermaster -app`) --------- */
 
-/* The window has no caption of its own, so App.svelte draws a 2rem title bar
-   above everything. That bar takes real space, but the app measures its
-   full-height roots in `h-screen` (100vh) in a dozen places -- the dashboard
-   shell, the playground shell, Login, both loading states -- so a bar in normal
-   flow would push each of them 2rem past the bottom of the window.
-
-   Shortening `h-screen` under the marker attribute fixes all of them at once,
-   and threads no height prop through any component. `[data-native] .h-screen`
-   outranks Tailwind's own `.h-screen` on specificity (0,2,0 vs 0,1,0), so
-   ordering against the utility layer does not matter.
-
-   main.ts sets the attribute only for the dashboard bundle. The wizard's title
-   bar lives INSIDE its h-screen root, so it must not be subtracted twice. */
-[data-native] {
-  --qm-titlebar-h: 2rem;
+/* The window has no caption, so the page's first row is the window's top row and
+   the tabs and the window buttons are drawn over it (components/TitleBar.svelte,
+   lib/windowRow.ts). How far a full-window overlay in a tab has to stay clear of
+   that row: the window draws over the tab's frame, so nothing in it can cover it. */
+:root {
+  --qm-row: 0px;
+}
+[data-embedded] {
+  --qm-row: 2.75rem;
 }
 
 /* The Linux window's round corners. The window behind the page is see-through
@@ -1241,11 +1127,4 @@
      tracks the bar. Kept as a second declaration so an engine without dvh
      keeps the vh line above. */
   height: calc(100dvh / var(--qm-scale));
-}
-
-/* The title bar is INSIDE the zoomed document, so its 2rem is already scaled
-   while 100vh is not -- divide first, then subtract. Same specificity as the
-   rule above, so this one has to stay after it. */
-[data-native] .h-screen {
-  height: calc(100vh / var(--qm-scale) - var(--qm-titlebar-h));
 }

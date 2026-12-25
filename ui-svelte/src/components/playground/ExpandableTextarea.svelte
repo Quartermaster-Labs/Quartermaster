@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tip } from "../../lib/tooltip";
   import { untrack } from "svelte";
-  import { Maximize2, X } from "lucide-svelte";
+  import { Maximize2 } from "lucide-svelte";
+  import Dialog from "../Dialog.svelte";
 
   interface Props {
     value: string;
@@ -74,49 +75,20 @@
 </div>
 
 {#if isExpanded}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div class="w-full max-w-4xl h-[calc(80vh/var(--qm-scale))] flex flex-col bg-surface rounded-lg shadow-xl border border-card-border">
-      <!-- Header -->
-      <div class="flex justify-between items-center p-4 border-b border-card-border">
-        <h3 class="font-medium">Edit Text</h3>
-        <button
-          class="p-1.5 rounded-lg hover:bg-secondary-hover"
-          onclick={closeExpanded}
-          use:tip={"Close"}
-          type="button"
-        >
-          <X class="w-5 h-5" />
-        </button>
-      </div>
-
-      <!-- Textarea -->
-      <div class="flex-1 p-4">
-        <textarea
-          bind:this={expandedTextarea}
-          class="w-full h-full px-4 py-3 rounded border border-card-border bg-card focus:outline-none focus:ring-2 focus:ring-primary resize-none"
-          placeholder={placeholder}
-          bind:value={expandedValue}
-          onkeydown={handleKeyDown}
-        ></textarea>
-      </div>
-
-      <!-- Footer -->
-      <div class="flex justify-end gap-2 p-4 border-t border-card-border">
-        <button
-          class="btn"
-          onclick={closeExpanded}
-          type="button"
-        >
-          Cancel
-        </button>
-        <button
-          class="btn bg-primary text-btn-primary-text hover:opacity-90"
-          onclick={saveExpanded}
-          type="button"
-        >
-          Done
-        </button>
-      </div>
+  <Dialog title="Edit text" width={56} height={44} bare keep onclose={closeExpanded}>
+    <div class="flex min-h-0 flex-1 px-5">
+      <textarea
+        bind:this={expandedTextarea}
+        class="cfg-input pretty-scroll w-full resize-none !rounded-2xl !px-4 !py-3 !text-sm leading-relaxed"
+        {placeholder}
+        aria-label="Text"
+        bind:value={expandedValue}
+        onkeydown={handleKeyDown}
+      ></textarea>
     </div>
-  </div>
+    {#snippet foot()}
+      <button class="btn" onclick={closeExpanded} type="button">Cancel</button>
+      <button class="btn btn--primary" onclick={saveExpanded} type="button">Done</button>
+    {/snippet}
+  </Dialog>
 {/if}

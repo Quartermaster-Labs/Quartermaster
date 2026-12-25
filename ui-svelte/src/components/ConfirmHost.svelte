@@ -5,7 +5,7 @@
   // Renders whatever askConfirm() put in the store. Mounted once per app root
   // (dashboard + playground), never instantiated by a call site.
   //
-  // Native <dialog>+showModal, not a z-indexed div: ModelConfigModal and
+  // Native <dialog>+showModal, not a z-indexed div: WhatsNewModal and
   // CaptureDialog are themselves showModal dialogs living in the browser's top
   // layer, and no z-index can put a normal-flow overlay above that. A dialog
   // opened later goes on top of one opened earlier, so this always wins.
@@ -43,7 +43,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <dialog
     bind:this={dialogEl}
-    class="bg-surface text-txtmain rounded-lg border border-card-border shadow-xl w-full max-w-sm p-0 backdrop:bg-black/50 m-auto"
+    class="qm-dlg m-auto !block w-full max-w-[26rem] p-0 backdrop:bg-black/50"
     aria-label={req.title}
     oncancel={(e) => {
       e.preventDefault();
@@ -51,7 +51,7 @@
     }}
     onclick={(e) => e.target === dialogEl && settle(false)}
   >
-    <div class="flex gap-3 p-4">
+    <div class="flex gap-3 px-5 pb-1 pt-5">
       <span class="mt-0.5 shrink-0 {req.danger ? 'text-error' : 'text-txtsecondary'}">
         {#if req.danger}
           <AlertTriangle size={20} />
@@ -60,12 +60,12 @@
         {/if}
       </span>
       <div class="min-w-0 flex flex-col gap-1">
-        <p class="text-sm font-semibold text-txtmain">{req.title}</p>
+        <p class="text-[0.9375rem] font-semibold">{req.title}</p>
         {#if req.body}
           <!-- whitespace-pre-line: callers pass the same "\n\n" separated text
                they used to hand window.confirm(). overflow-wrap:anywhere so a
                long unbroken token (a gguf file name) wraps inside the box. -->
-          <p class="text-label whitespace-pre-line [overflow-wrap:anywhere] text-txtsecondary">{req.body}</p>
+          <p class="text-sm whitespace-pre-line [overflow-wrap:anywhere] text-txtsecondary">{req.body}</p>
         {/if}
         {#if req.option}
           <label class="mt-2 flex items-start gap-2 text-label text-txtmain [overflow-wrap:anywhere]">
@@ -75,13 +75,13 @@
         {/if}
       </div>
     </div>
-    <div class="flex justify-end gap-2 border-t border-card-border-inner px-4 py-3">
+    <div class="qm-dlg-foot">
       {#if !req.acknowledge}
-        <button class="btn btn--sm" onclick={() => settle(false)}>{req.cancelLabel ?? "Cancel"}</button>
+        <button class="btn" onclick={() => settle(false)}>{req.cancelLabel ?? "Cancel"}</button>
       {/if}
       <button
         bind:this={confirmBtn}
-        class="btn btn--sm {req.danger ? 'btn--danger' : 'btn--primary'}"
+        class="btn {req.danger ? 'btn--danger' : 'btn--primary'}"
         onclick={() => settle(true)}
       >
         {req.confirmLabel ?? "Confirm"}

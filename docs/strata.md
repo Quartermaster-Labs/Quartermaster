@@ -29,33 +29,33 @@ Each run config then appears as a model named `strata-<model>`. Strata models co
 
 ## The Strata editor
 
-Open the cogwheel on a Strata model. Nearly every setting moves VRAM between the expert cache and something else; the bar shows the split, and the total stays at the target. A blank field is **Auto**, Quartermaster's default (measured on Qwen4-35B-A3B), shown in the field itself.
+Open the **Parameters** tab of a Strata model. Nearly every setting moves VRAM between the expert cache and something else; the bar shows the split, and the total stays at the target. A blank field is **Auto**, Quartermaster's default (measured on Qwen4-35B-A3B), shown in the field itself.
 
 | Setting | What it does |
 |---|---|
-| Context window | `--max-context`. The KV for the whole window is reserved up front, out of the expert cache. Up to the model's trained window (1M for Qwen4); prompt reading slows past about 320K. |
-| Parallel slots | Serve several conversations at once (Strata's batch mode). Each slot reserves a full window of KV out of the cache, and saved conversations are off while it is above 1. |
+| Context size | `--max-context`. The KV for the whole window is reserved up front, out of the expert cache. Up to the model's trained window (1M for Qwen4); prompt reading slows past about 320K. |
+| Parallel slots | Serve several conversations at once (Strata's batch mode). Each slot reserves a full window of KV out of the cache, and the slot cache is off while it is above 1. |
 | Target VRAM | The budget Strata fills. Auto is the global target. |
-| KV cache type | `--kv`. Smaller types leave more expert slots. On Qwen4, int8 read prompts about 10% faster and fp16 decoded 10-15% faster. |
-| Draft tokens, MTP draft head | `--spec` and `--mtp`. Auto is 3 tokens drafted by the model's MTP head. Turning the head off frees its weights and KV for experts, at the cost of decode speed. |
-| Prompt chunk | `--prefill`. How much of a prompt each step reads; the chunk borrows its room from the expert cache while a prompt is read. Auto is `auto:32768`, and `auto:20480` once the context times the parallel slots passes 128K, where the KV has already taken much of the cache. |
-| RAM to keep free (GiB) | `--ram-keep-gib`. Strata copies the experts into RAM only while this much stays free, and reads the rest from the model files. Auto keeps 8 GiB free. |
+| KV cache | `--kv`. Smaller types leave more expert slots. On Qwen4, int8 read prompts about 10% faster and fp16 decoded 10-15% faster. |
+| Draft tokens, MTP head | `--spec` and `--mtp`. Auto is 3 tokens drafted by the model's MTP head. Turning the head off frees its weights and KV for experts, at the cost of decode speed. |
+| Prefill chunk | `--prefill`. How much of a prompt each step reads; the chunk borrows its room from the expert cache while a prompt is read. Auto is `auto:32768`, and `auto:20480` once the context times the parallel slots passes 128K, where the KV has already taken much of the cache. |
+| RAM keep (GiB) | `--ram-keep-gib`. Strata copies the experts into RAM only while this much stays free, and reads the rest from the model files. Auto keeps 8 GiB free. |
 | N-gram table | Only for models with an n-gram (PLE) table, such as split Qwen4 builds. Auto lets the engine choose, Stream from disk always reads it from the file, Keep in RAM loads it whole and counts it against your RAM. |
-| KV streaming | `--kv-resident`. Keeps a 20K, 32K or 64K window of each attention layer's KV in VRAM and the whole KV in pinned RAM; the VRAM it frees goes to experts. Helps only above the window, costs some decode speed, and the pinned RAM cannot be paged out. |
-| Picture reader | Where an attached picture is read, using the projector from your models folder. In RAM (the default) uses no VRAM; On GPU takes about 1.5 GB from the cache and is faster. Hidden when setup already configured pictures. |
-| Save KV cache to disk | See below. |
+| KV resident window | `--kv-resident`. Keeps a 20K, 32K or 64K window of each attention layer's KV in VRAM and the whole KV in pinned RAM; the VRAM it frees goes to experts. Helps only above the window, costs some decode speed, and the pinned RAM cannot be paged out. |
+| Vision reader | Where an attached picture is read, using the projector from your models folder. In RAM (the default) uses no VRAM; On GPU takes about 1.5 GB from the cache and is faster. Hidden when setup already configured pictures. |
+| Slot cache on disk | See below. |
 
 **Variants** work as on any other model: each is served as `<id>-<name>` from the same run config and inherits every setting it leaves blank, so a 256K variant and a lean 32K one can sit side by side.
 
 **The estimate learns.** Strata reports nothing before it loads, so a model that has never loaded shows its whole budget as one block. After the first load Quartermaster reads the split from Strata's load log and the bar shows the real expert cache, KV and scratch.
 
-## Saved conversations
+## Slot cache
 
-Strata answers the same slot API as llama.cpp, so the KV-cache disk save works with it: turn on **Save KV cache to disk** in the model's editor (and the slot cache in settings). A conversation is saved when the model is swapped out and restored instead of reprocessed when it comes back, at about 1.2 GB per 63K tokens. Restores are exact only: a conversation comes back whole or is read again from the start. Not available while Parallel slots is above 1, because Strata refuses saves in batch mode. See **KV-cache disk save (survive eviction)**.
+Strata answers the same slot API as llama.cpp, so the slot cache works with it: turn on **Slot cache on disk** on the model's **Parameters** tab, and in **Settings -> KV Cache**. A conversation is saved when the model is swapped out and restored instead of reprocessed when it comes back, at about 1.2 GB per 63K tokens. Restores are exact only: a conversation comes back whole or is read again from the start. Not available while Parallel slots is above 1, because Strata refuses saves in batch mode. See **Slot cache (survive eviction)**.
 
 ## Troubleshooting
 
-- **The load fails with an odd one-line error.** Quartermaster quotes Strata's last error line, which is often a harmless "PCIe probe failed" warning. The real error is in the Strata folder's `install\strata-<model>.log`, or in the upstream log on **Observe**.
+- **The load fails with an odd one-line error.** Quartermaster quotes Strata's last error line, which is often a harmless "PCIe probe failed" warning. The real error is in the Strata folder's `install\strata-<model>.log`, or on the **Log** tab of the model's page.
 - **"no ROCm-capable device is detected"** on a PC with an integrated GPU. Strata's setup counts display adapters, including the iGPU, while ROCm counts only the cards it supports. When ROCm lists exactly one card Quartermaster picks it by itself; otherwise set `strataHipOrdinal` under `settings` in `quartermaster-generate.yaml`.
 - **"this engine has no GPU kernels for" a quant type.** The model's experts use a type (some IQ1/IQ2 quants) this Strata build cannot run. Use llama.cpp for that file, or a quant made of types Strata supports.
 - **Loading takes a while.** A first load fills RAM with experts and can take a minute or more; Quartermaster waits up to 10 minutes.

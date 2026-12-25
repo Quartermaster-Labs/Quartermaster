@@ -116,6 +116,10 @@ func (s *Server) SetPlayground(p *Playground) {
 	if p != nil && p.turns != nil && s.local != nil {
 		full := s.slotsFull
 		p.turns.slotsFull.Store(&full)
+		p.turns.hooks.Store(&modelStateHooks{state: s.modelState, logger: func(model string) *logmon.Monitor {
+			lg, _ := s.getLogger(model)
+			return lg
+		}})
 	}
 }
 

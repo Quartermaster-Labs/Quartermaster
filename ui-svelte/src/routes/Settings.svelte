@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
   import { onMount } from "svelte";
-  import { SlidersHorizontal, HardDrive, Cpu, FolderOpen, Trash2, Star, Plus, Power, HelpCircle, Palette, Variable } from "lucide-svelte";
+  import { FolderOpen, Trash2, Star, Plus, Variable } from "lucide-svelte";
   import { envTextIssues } from "../lib/envText";
   import { getSettings, putSettings, putSlotCache, putBackends, putGuards, putAdvanced, resetAdvanced, pickFolder, pickBackend, resetSettings, getAutostart, putAutostart, fetchProcessSettings, putProcessSettings, listPromptEnhancers, savePromptEnhancers, listExtraModels, saveExtraModels, pickFileOfKind, models, type AppSettings, type BackendEntry, type AutostartStatus, type ProcessSettingsResponse, type ExtraModelInfo } from "../stores/api";
   import type { PromptEnhancerInfo } from "../lib/types";
@@ -13,20 +13,30 @@
   import Combobox, { type ComboOption } from "../components/Combobox.svelte";
   import Toggle from "../components/Toggle.svelte";
   import UIScaleControl from "../components/UIScaleControl.svelte";
+  import SettingGroup from "../components/SettingGroup.svelte";
+  import SettingRow from "../components/SettingRow.svelte";
   import { themeMode, type ThemeMode } from "../stores/theme";
   import { modelCategory } from "../lib/modelUtils";
   import { latestSys, vramTotals } from "../stores/perf";
 
-  // Category side-nav — mirrors the playground settings modal's pattern.
-  type SettingsCat = "appearance" | "general" | "kvcache" | "backends" | "system";
-  let cat = $state<SettingsCat>("general");
-  const cats: { id: SettingsCat; label: string; icon: typeof SlidersHorizontal }[] = [
-    { id: "appearance", label: "Appearance", icon: Palette },
-    { id: "general", label: "Memory & Eviction", icon: SlidersHorizontal },
-    { id: "kvcache", label: "KV Cache", icon: HardDrive },
-    { id: "backends", label: "Backends", icon: Cpu },
-    { id: "system", label: "System", icon: Power },
-  ];
+  /** The tab to show; components/SettingsModal.svelte has the list. */
+  let { cat }: { cat: string } = $props();
+
+  /** One number: how it reads, and where it goes. */
+  interface Num {
+    label: string;
+    help: string;
+    foot?: string;
+    min?: number;
+    max?: number;
+    step?: number;
+    disabled?: boolean;
+    get: () => number;
+    set: (v: number) => void;
+    blur?: () => void;
+    /** One notch of the mouse wheel over the focused field. */
+    wheel?: (d: 1 | -1) => void;
+  }
 
   // Appearance is client-only (localStorage), so it works even when the server
   // was started without -generate and every other category is unavailable.
@@ -268,6 +278,15 @@
         : 0,
   );
   const sysMaxGb = $derived($latestSys ? Math.floor($latestSys.mem_total_mb / 1024) : 0);
+
+  // Which cards the budget is made of, when that is not simply the one card.
+  const gpuNote = $derived.by(() => {
+    const shared = (g: (typeof gpus)[number]) => (g.sharedTotalGB ?? 0).toFixed(0);
+    if (gpus.length > 1)
+      return `Pooled across ${gpus.length} GPUs: ${gpus.map((g) => `${g.name} ${g.totalGB.toFixed(0)} GB${g.integrated ? ` (${shared(g)} GB of it shared system memory)` : ""}`).join(", ")}. A model larger than one card is split over them.`;
+    if (gpus[0]?.integrated) return `${gpus[0].name} is an integrated GPU: ${shared(gpus[0])} GB of this is system memory, which it competes for with Max RAM below.`;
+    return "";
+  });
 
   const settingsDirty = $derived(
     !!settings &&
@@ -516,6 +535,21 @@
       savingAdv = false;
     }
   }
+
+  const advNums = $derived.by((): Num[] => {
+    const d = settings?.advancedDefaults;
+    return [
+      { label: "Compute buffer ×", help: "Scales the modeled GPU compute buffer (logits + activations) before it is charged against the VRAM budget. Raise it if models with very large vocabularies spill; lower it to reclaim budget on models that never do.", foot: `Default ${d?.computeBufFactor}`, step: 0.05, get: () => aCompute, set: (v) => (aCompute = v) },
+      { label: "Vision overhead (GB)", help: "VRAM reserved for a vision model's CLIP/projector weights and image buffers, which are not part of the gguf the sizer measures.", foot: `Default ${d?.visionOverheadGB}`, step: 0.25, get: () => aVisionOverhead, set: (v) => (aVisionOverhead = v) },
+      { label: "Min GPU VRAM (GB)", help: "Smallest adapter that counts as inference VRAM; a smaller GPU is ignored. An integrated GPU is the exception: its own memory is a slice of system RAM, so its shared pool is what counts (see Shared memory), and an APU with no other GPU keeps the whole budget instead of being dropped.", foot: `Default ${d?.minGpuVramGB}`, step: 0.5, get: () => aMinGpuVram, set: (v) => (aMinGpuVram = v) },
+      { label: "Vision context", help: "Default context window (tokens) for the auto-generated vision variant of a model. Images eat context fast, but a large window here costs VRAM on every vision load.", foot: `Default ${d?.visionCtx}`, step: 1024, get: () => aVisionCtx, set: (v) => (aVisionCtx = v) },
+      { label: "MoE context target", help: "Context window the sizer aims for on mixture-of-experts models before it starts trading context away for GPU layers.", foot: `Default ${d?.moeCtxTarget}`, step: 4096, get: () => aMoeCtx, set: (v) => (aMoeCtx = v) },
+      { label: "Max parallel slots", help: "Upper bound on a model's Parallel slots (--parallel). A guard against typos, not a memory limit: the estimate charges every slot's KV, so the card decides how many fit. Raise it for a fleet of many short-context agents.", foot: `Default ${d?.maxParallelSlots}`, get: () => aMaxSlots, set: (v) => (aMaxSlots = v) },
+      { label: "Dense min context", help: "Floor for dense models: the sizer will not walk the ladder below this, even if that means offloading more layers to the CPU.", foot: `Default ${d?.denseMinCtx}`, step: 4096, get: () => aDenseMin, set: (v) => (aDenseMin = v) },
+      { label: "Threads", help: "CPU threads passed to every backend (-t). Leave at the default unless you are pinning cores; oversubscribing slows generation rather than speeding it up.", foot: `Default ${d?.threads}`, get: () => aThreads, set: (v) => (aThreads = v) },
+      { label: "Health timeout (s)", help: "How long a backend has to come up and answer its health check before the load is declared failed. Raise it for very large models on slow disks: a load that is merely slow otherwise looks like a crash.", foot: `Default ${d?.healthCheckTimeout}`, step: 30, get: () => aHealth, set: (v) => (aHealth = v) },
+    ];
+  });
 
   async function browseLoraDir(): Promise<void> {
     const p = await pickFolder(aLora);
@@ -845,1200 +879,490 @@
   });
 </script>
 
-<div class="flex flex-1 min-h-0">
-  {#snippet hint(text: string)}
-    <!-- lucide glyph rather than a hand-drawn "?" bubble: the old one needed a
-         sub-11px font to fit its circle, which no longer exists in the scale. -->
-    <span
-      class="inline-flex shrink-0 align-middle text-txtsecondary cursor-help hover:text-txtmain"
-      use:tip={text}
-      aria-label={text}><HelpCircle size={12} /></span>
-  {/snippet}
+{#snippet num(o: Num)}
+  <SettingRow label={o.label} help={o.help} foot={o.foot} off={o.disabled}>
+    <input
+      type="number"
+      class="cfg-input cfg-num tabular-nums"
+      min={o.min ?? 0}
+      max={o.max || undefined}
+      step={o.step ?? 1}
+      disabled={o.disabled}
+      bind:value={o.get, o.set}
+      onblur={o.blur}
+      onwheel={(e) => {
+        if (!o.wheel || document.activeElement !== e.currentTarget) return;
+        e.preventDefault();
+        o.wheel(e.deltaY < 0 ? 1 : -1);
+      }}
+    />
+  </SettingRow>
+{/snippet}
 
-  <!-- Category side-nav -->
-    <nav class="shrink-0 w-44 flex flex-col gap-0.5 py-3 border-r border-card-border bg-background/40">
-      {#each cats as c (c.id)}
-        {@const active = cat === c.id}
-        <button
-          onclick={() => (cat = c.id)}
-          class="w-full flex items-center gap-2.5 px-3 py-2 border-l-2 text-left transition-colors {active
-            ? 'border-primary text-txtmain bg-secondary/60'
-            : 'border-transparent text-txtsecondary hover:text-txtmain hover:bg-secondary/40'}"
-        >
-          <c.icon size={15} class="shrink-0" />
-          <span class="text-[0.8125rem]">{c.label}</span>
-        </button>
-      {/each}
-    </nav>
+{#snippet warn(text: string)}<p class="cfg-warn">{text}</p>{/snippet}
 
-    <div class="flex-1 min-w-0 overflow-y-auto pretty-scroll p-4">
-    {#if cat === "appearance"}
-    <!-- Client-only: theme + interface size both live in localStorage, so this
-         panel works with or without -generate. -->
-    <div>
-      <div class="flex items-center gap-2 mb-3">
-        <h6 >Appearance</h6>
-        {@render hint("How the dashboard is drawn. Both settings are stored in this browser (or app window) only - they are not part of the server config.")}
-      </div>
+<!-- What a table's Save does and how the last one went. -->
+{#snippet saveBar(run: () => void, busy: boolean, done: boolean, error: string | null)}
+  <div class="mt-3 flex items-center gap-3">
+    <button class="btn btn--sm" disabled={busy} onclick={run}>Save</button>
+    <span class="text-label {error ? 'text-error' : 'text-txtsecondary'}">{error || (busy ? "Saving…" : done ? "Saved" : "Saves the whole table and reloads the config.")}</span>
+  </div>
+{/snippet}
 
-      <div class="rounded border border-card-border bg-surface p-3 flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-4">
-          <span class="min-w-0">
-            <span class="block text-sm text-txtmain">Theme</span>
-            <span class="block mt-0.5 text-micro text-txtsecondary">
-              Light, dark, or whatever the operating system is set to.
-            </span>
-          </span>
-          <Select
-            value={$themeMode}
-            onchange={(v) => themeMode.set(v as ThemeMode)}
-            options={themeOptions}
-            ariaLabel="Theme"
-            class="w-36 shrink-0"
-          />
-        </div>
+{#snippet foldHead(title: string, help: string, count: number, add?: () => void)}
+  <summary class="cfg-fold min-h-10">
+    <span class="font-semibold text-txtmain" use:tip={{ title, text: help }}>{title}</span>
+    <span class="text-label tabular-nums">{count}</span>
+    {#if add}
+      <button
+        type="button"
+        class="btn btn--sm ml-auto inline-flex shrink-0 items-center gap-1"
+        onclick={(e) => {
+          e.preventDefault(); // not the fold's press
+          add();
+        }}><Plus size={13} /> Add</button
+      >
+    {/if}
+  </summary>
+{/snippet}
 
-        <div class="flex items-center justify-between gap-4 border-t border-card-border pt-3">
-          <span class="min-w-0">
-            <span class="block text-sm text-txtmain">Interface size</span>
-            <span class="block mt-0.5 text-micro text-txtsecondary">
-              Scales the whole UI. Ctrl+Plus / Ctrl+Minus / Ctrl+0 do the same thing anywhere.
-            </span>
-          </span>
-          <UIScaleControl />
-        </div>
-      </div>
+<div class="cfg">
+  {#if cat === "appearance"}
+    <!-- Kept in this browser, so it works with or without -generate. -->
+    <div class="max-w-[30rem]">
+      <SettingRow label="Theme" help="Light, dark, or whatever the operating system is set to. Kept in this browser or app window only." as="div">
+        <Select value={$themeMode} onchange={(v) => themeMode.set(v as ThemeMode)} options={themeOptions} ariaLabel="Theme" />
+      </SettingRow>
+      <SettingRow label="Interface size" help="Scales the whole interface. Ctrl+Plus, Ctrl+Minus and Ctrl+0 do the same anywhere. Kept in this browser or app window only." as="div">
+        <UIScaleControl />
+      </SettingRow>
     </div>
-
-    {:else if !settingsAvailable}
-    <div class="card">
-      <p class="text-label text-txtsecondary">
-        Settings editing requires the server to run with <span class="text-txtmain">-generate</span>.
-      </p>
-    </div>
-
-    {:else if cat === "general"}
-    <!-- Memory budget + idle eviction -->
-    <div>
-      <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
-          <h6 >Memory budget</h6>
+  {:else if !settingsAvailable}
+    <p class="cfg-note">Settings editing requires the server to run with <span class="font-mono text-txtmain">-generate</span>.</p>
+  {:else if cat === "general"}
+    <div class="cfg-cols">
+      <SettingGroup
+        title="Memory budget"
+        help={"What models are sized against when they load. Changes save by themselves, regenerate the config and apply on each model's next load." +
+          (settings?.autoVram ? "\n\nauto-vram: the free VRAM is measured at startup. Saving a target turns that off." : "")}
+        note={[settings?.overridden ? "custom" : "", settings?.autoVram ? "auto-vram" : ""].filter(Boolean).join(", ")}
+        saving={savingSettings}
+        saved={settingsSaved}
+        error={settingsErr}
+      >
+        {#snippet action()}
           {#if settings?.overridden}
-            <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
-          {:else}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">default</span>
+            <button class="btn btn--sm" onclick={resetSettingsToDefault} disabled={savingSettings} use:tip={"Revert to the generate file's values"}>Reset</button>
           {/if}
-          {#if settings?.autoVram}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary" use:tip={"Live free-VRAM is sampled at startup; saving a target disables this."}>auto-vram</span>
-          {/if}
-        </div>
-        <button
-          class="btn btn--sm"
-          onclick={resetSettingsToDefault}
-          disabled={savingSettings || !settings?.overridden}
-          use:tip={"Revert to the generate file's values"}
-        >
-          Reset
-        </button>
-      </div>
+        {/snippet}
+        {@render num({
+          label: "Target VRAM (GB)",
+          help: "Total GPU memory the loader may fill. The sizer chooses GPU layers / CPU-MoE offload so the model + KV cache fit under this. Higher = more on GPU = faster, until you risk OOM." + (gpuNote ? "\n\n" + gpuNote : ""),
+          foot: `Default ${settings?.defaults.targetVramGB}${gpuMaxGb ? `, max ${gpuMaxGb}` : ""}`,
+          min: 1, max: gpuMaxGb, step: 0.5, get: () => tVram, set: (v) => (tVram = v), blur: clampSettingsForm,
+          wheel: (d) => { tVram = Math.max(1, Math.round((tVram + d * 0.5) * 100) / 100); clampSettingsForm(); },
+        })}
+        {@render num({
+          label: "Headroom (GB)",
+          help: "Safety margin subtracted from Target VRAM before any model is sized. It pads Quartermaster's own estimate of what a model costs, covering CUDA context, compute buffers and allocator fragmentation. Charged always, even on an idle card, and baked into the config at generate time. Not the same as the OOM guard's Reserve, which is about other apps and is only charged while one is actually growing. Raise this if you hit OOM right after a load.",
+          foot: `Default ${settings?.defaults.vramOverheadGB}`,
+          max: gpuMaxGb, step: 0.25, get: () => tHead, set: (v) => (tHead = v), blur: clampSettingsForm,
+          wheel: (d) => { tHead = Math.max(0, Math.round((tHead + d * 0.25) * 100) / 100); clampSettingsForm(); },
+        })}
+        {@render num({
+          label: "Max RAM (GB)",
+          help: "Ceiling on system RAM for CPU-offloaded MoE experts and any KV kept in RAM. A model whose plan needs more than this gets sized down (fewer experts offloaded).",
+          foot: `Default ${settings?.defaults.maxRamGB}${sysMaxGb ? `, max ${sysMaxGb}` : ""}`,
+          min: 1, max: sysMaxGb, get: () => tRam, set: (v) => (tRam = v), blur: clampSettingsForm,
+          wheel: (d) => { tRam = Math.max(1, tRam + d); clampSettingsForm(); },
+        })}
+        {@render num({
+          label: "Idle unload (s)",
+          help: "Every model's ttl: one with no requests for this many seconds is unloaded to free VRAM. 0 = never.",
+          foot: `Now ${ttlHuman}. Default ${settings?.defaults.ttlSec}`,
+          step: 30, get: () => tTtl, set: (v) => (tTtl = v), blur: clampSettingsForm,
+          wheel: (d) => { tTtl = Math.max(0, Number(tTtl) + d * 30); },
+        })}
+        {#if settingsOverCapacity}{@render warn("More than this machine has: it is lowered on save.")}{/if}
+      </SettingGroup>
 
-      <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-label">
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Target VRAM (GB)
-            {@render hint("Total GPU memory the loader may fill. The sizer chooses GPU layers / CPU-MoE offload so the model + KV cache fit under this. Higher = more on GPU = faster, until you risk OOM.")}
-          </span>
-          <input
-            type="number" min="1" step="0.5" max={gpuMaxGb || undefined} bind:value={tVram} onblur={clampSettingsForm}
-            onwheel={(e) => {
-              if (document.activeElement !== e.currentTarget) return;
-              e.preventDefault();
-              tVram = Math.max(1, Math.round((tVram + (e.deltaY < 0 ? 0.5 : -0.5)) * 100) / 100);
-              clampSettingsForm();
-            }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">
-            default {settings?.defaults.targetVramGB}{gpuMaxGb ? ` · max ${gpuMaxGb}` : ""}
-            {#if gpus.length > 1}
-              <span use:tip={`Pooled across ${gpus.length} GPUs: ${gpus.map((g) => `${g.index}:${g.name} ${g.totalGB.toFixed(0)}GB${g.integrated ? ` (incl. ${(g.sharedTotalGB ?? 0).toFixed(0)}GB shared system memory)` : ""}`).join(", ")}. A model larger than one card is split over them with --tensor-split.`}
-                >({gpus.map((g) => `${g.totalGB.toFixed(0)}${g.integrated ? "*" : ""}`).join(" + ")})</span
-              >
-            {:else if gpus.length === 1 && gpus[0].integrated}
-              <span use:tip={`${gpus[0].name} is an integrated GPU: ${(gpus[0].sharedTotalGB ?? 0).toFixed(1)}GB of this is system memory the GPU allocates from, and it competes with the RAM budget below.`}
-                >({(gpus[0].sharedTotalGB ?? 0) > 0 ? `incl. ${(gpus[0].sharedTotalGB ?? 0).toFixed(0)}GB shared` : "shared memory"})</span
-              >
-            {/if}
-          </span>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Headroom (GB)
-            {@render hint("Safety margin subtracted from Target VRAM before any model is sized - it pads Quartermaster's own estimate of what a model costs, covering CUDA context, compute buffers and allocator fragmentation. Charged ALWAYS, even on an idle card, and baked into the config at generate time. Not the same as the OOM guard's Reserve, which is about other apps and is only charged while one is actually growing. Raise this if you hit OOM right after a load; it does not account for current desktop/game usage (auto-vram does that at startup).")}
-          </span>
-          <input
-            type="number" min="0" step="0.25" max={gpuMaxGb || undefined} bind:value={tHead} onblur={clampSettingsForm}
-            onwheel={(e) => {
-              if (document.activeElement !== e.currentTarget) return;
-              e.preventDefault();
-              tHead = Math.max(0, Math.round((tHead + (e.deltaY < 0 ? 0.25 : -0.25)) * 100) / 100);
-              clampSettingsForm();
-            }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">default {settings?.defaults.vramOverheadGB}</span>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Max RAM (GB)
-            {@render hint("Ceiling on system RAM for CPU-offloaded MoE experts + any KV kept in RAM. A model whose plan needs more than this gets sized down (fewer experts offloaded).")}
-          </span>
-          <input
-            type="number" min="1" step="1" max={sysMaxGb || undefined} bind:value={tRam} onblur={clampSettingsForm}
-            onwheel={(e) => {
-              if (document.activeElement !== e.currentTarget) return;
-              e.preventDefault();
-              tRam = Math.max(1, tRam + (e.deltaY < 0 ? 1 : -1));
-              clampSettingsForm();
-            }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">default {settings?.defaults.maxRamGB}{sysMaxGb ? ` · max ${sysMaxGb}` : ""}</span>
-        </label>
-      </div>
+      <!-- Whether a model may load at all, and whether two may share the card. -->
+      <SettingGroup title="GPU usage">
+        {@render num({
+          label: "Minimum GPU share",
+          help: "The least of a model's layers that must end up on the GPU for the load to go ahead. At 0.5, a model that could only get 40% of itself onto the card, because something else took the VRAM, is refused rather than launched at a crawl over PCIe. Lower it to allow heavier CPU offload, or set 0 to always launch whatever fits.",
+          foot: "0 to 1. Default 0.5",
+          max: 1, step: 0.05, get: () => gMinGpu, set: (v) => (gMinGpu = v),
+        })}
+        <SettingRow label="Split models across GPUs" help="Pools every eligible GPU into one VRAM budget and splits a model over them, sized so no single card goes over. Off, every model stays on one card. An integrated GPU counts only if Pool integrated GPU (Advanced) is on." flag="-sm layer --tensor-split">
+          <Toggle size="sm" checked={gMultiGpu} onchange={(v: boolean) => (gMultiGpu = v)} />
+        </SettingRow>
+        <SettingRow label="Several models at once" help="Lets more than one model stay in GPU memory, each sized against the VRAM actually left. Off, one model at a time is sized as if it had the whole card: simpler and safer, at the cost of a full unload and reload on every swap.">
+          <Toggle size="sm" checked={gMulti} onchange={(v: boolean) => (gMulti = v)} />
+        </SettingRow>
+      </SettingGroup>
 
-      <!-- Idle unload sits on its own row: it is the only EVICTION knob here,
-           and squeezing it in as a fourth column of VRAM/RAM budgets read as
-           though it were part of the sizing math. -->
-      <div class="mt-3 grid grid-cols-2 md:grid-cols-3 gap-3 text-label">
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Idle unload (s)
-            {@render hint("Idle-eviction timeout baked into every model's ttl: a model with no requests for this many seconds is unloaded to free VRAM. 0 = never auto-unload. Saving regenerates the config and applies on each model's next load.")}
-          </span>
-          <input
-            type="number" min="0" step="30" bind:value={tTtl} onblur={clampSettingsForm}
-            onwheel={(e) => {
-              if (document.activeElement !== e.currentTarget) return;
-              e.preventDefault();
-              tTtl = Math.max(0, Number(tTtl) + (e.deltaY < 0 ? 30 : -30));
-            }}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">{ttlHuman} · default {settings?.defaults.ttlSec}</span>
-        </label>
-      </div>
-
-      {#if settingsOverCapacity}
-        <p class="mt-2 text-micro text-warning">⚠ Value exceeds installed hardware - will be clamped on save.</p>
-      {/if}
-
-      <div class="mt-3 flex items-center justify-between gap-3">
-        <span class="text-micro text-txtsecondary">Changes save automatically, regenerate the config and hot-reload.</span>
-        <span class="text-micro">
-          {#if settingsErr}
-            <span class="text-error">{settingsErr}</span>
-          {:else if savingSettings}
-            <span class="text-txtsecondary">Saving…</span>
-          {:else if settingsSaved}
-            <span class="text-primary">Saved!</span>
-          {/if}
-        </span>
-      </div>
+      <!-- After a model is loaded and something else starts eating the same VRAM. -->
+      <SettingGroup title="OOM guard" help="What happens when a game, a browser or another app grows into the VRAM that loaded models need." note={settings?.guardsOverridden ? "custom" : ""} saving={savingGuards} saved={guardsSaved} error={guardsErr}>
+        <!-- Never greyed out by the toggle below: that one only stops the watchdog,
+             the reserve is charged on every load either way (vramguard.go). -->
+        {@render num({
+          label: "Reserve (GB)",
+          help: "VRAM left free for other apps that are still growing, and charged only while one actually is: the live ceiling is the budget minus foreign usage above its idle baseline minus this. On a quiet machine it costs nothing. The case it exists for is a game that has just claimed 8 GB and is not done allocating: a model loaded into the exact leftovers puts the next allocation, from either side, into shared memory. 0 = load into the raw leftovers.",
+          foot: "Default 1",
+          step: 0.25, get: () => gReserve, set: (v) => (gReserve = v),
+        })}
+        <SettingRow label="Unload idle models when VRAM runs out" help="A watchdog for models that are already loaded. When something outside Quartermaster grows into the VRAM they need and stays there past the grace period, idle models are unloaded, newest first, until the set fits again. A model serving a request is never touched. Off keeps everything loaded and lets the driver decide, which usually means a crash or a fallback to shared system memory. It does not affect the reserve above.">
+          <Toggle size="sm" checked={gEvict} onchange={(v: boolean) => (gEvict = v)} />
+        </SettingRow>
+        {@render num({
+          label: "Grace (s)",
+          help: "How long the loaded models must stay over the live ceiling before anything is unloaded. A shader compile or a video decode spikes VRAM for a second or two, and a short grace would evict a model because of it.",
+          foot: "At least 1. Default 30",
+          min: 1, step: 5, disabled: !gEvict, get: () => gGrace, set: (v) => (gGrace = v),
+        })}
+      </SettingGroup>
     </div>
 
-    <!-- OOM guard: what happens AFTER a model is resident and something else
-         (a game, a browser) starts eating the same VRAM. Separate from the
-         memory budget above, which only sizes models at load time. -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
-          <h6>OOM guard</h6>
-          {#if settings?.guardsOverridden}
-            <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
-          {:else}
-            <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">default</span>
-          {/if}
-        </div>
-        <span class="text-micro">
-          {#if guardsErr}
-            <span class="text-error">{guardsErr}</span>
-          {:else if savingGuards}
-            <span class="text-txtsecondary">Saving…</span>
-          {:else if guardsSaved}
-            <span class="text-primary">Saved!</span>
-          {/if}
-        </span>
+    <!-- The sizer's constants: folded away, warned about, and saved only on Apply
+         (see the script). -->
+    <details bind:open={advOpen}>
+      <summary class="cfg-fold min-h-10"><span class="font-semibold text-txtmain">Advanced</span>{#if settings?.advancedOverridden}<span class="text-label">custom</span>{/if}</summary>
+      {@render warn("The sizer's own constants. A wrong value mis-sizes every model, silently: failed loads or out-of-memory crashes long after the change. Restore defaults brings them back.")}
+      <div class="cfg-cols pt-1">
+        {#each advNums as a (a.label)}{@render num(a)}{/each}
+        <SettingRow as="div" label="Shared memory" help="How much of the system memory a GPU can address (AMD GTT, the aperture a card maps host RAM into) counts toward the VRAM budget. Auto counts it only for an integrated GPU, whose real usable pool is exactly that: a discrete card's aperture is far slower than its own memory. On and off override the guess." foot={`Default ${settings?.advancedDefaults.sharedMemory || "auto"}`}>
+          <Select bind:value={aSharedMem} ariaLabel="Shared memory" options={["auto", "on", "off"].map((v) => ({ value: v, label: v }))} class="!flex-none w-[5.25rem]" />
+        </SettingRow>
+        <SettingRow label="Pool integrated GPU" help="Let an integrated GPU be a split target beside a real card. Layers on an iGPU are slower than the RAM-bound ones they replace, so splitting across one costs more than it buys. An APU with no other GPU is used either way." flag="-sm layer --tensor-split" foot="Default off">
+          <Toggle size="sm" checked={aPoolIntegrated} onchange={(v: boolean) => (aPoolIntegrated = v)} />
+        </SettingRow>
+        <SettingRow wide label="Dense context ladder" help="Context ceiling for a dense model, largest first: the top rung caps how far the sizer may grow the window, and within that cap it takes the largest context whose KV cache fits the budget (rounded to 4096). Keep the top rung at or above the trained window of your largest-context model, or that model will be pinned below it. Comma-separated; anything that is not a positive number is dropped." foot={`Default ${(settings?.advancedDefaults.denseCtxLadder ?? []).join(", ")}`}>
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" bind:value={aLadder} />
+        </SettingRow>
       </div>
-
-      <!-- Reserve is deliberately ABOVE the toggle and never disabled by it.
-           OomGuardEvict gates the post-load watchdog only (vramguard.go, the
-           shed loop); the reserve is subtracted in ceilingGB(), which the
-           ADMISSION path calls on every spawn regardless. Greying it out with
-           the toggle said it was inert when it was still in force. -->
-      <label class="flex flex-col gap-1 text-label mb-3 max-w-xs">
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-          Reserve (GB)
-          {@render hint("VRAM left free for OTHER apps that are still growing, and charged only while one actually is: the live ceiling is the budget minus foreign usage above its idle baseline minus this. On a quiet machine it costs nothing. The case it exists for is a game that has just claimed 8GB and is not done allocating - loading a model into the exact leftovers puts the next allocation, from either side, into shared memory. Distinct from Headroom above, which pads every model's own size estimate and is charged always.")}
-        </span>
-        <input
-          type="number" min="0" step="0.25" bind:value={gReserve}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        <span class="text-micro text-txtsecondary">0 = admit into the raw leftovers · default 1</span>
-      </label>
-
-      <label class="flex items-start gap-3 mb-3">
-        <Toggle size="sm" checked={gEvict} onchange={(v: boolean) => (gEvict = v)} />
-        <span class="text-label">
-          <span class="text-txtmain flex items-center gap-1">
-            Shed idle models when VRAM runs out
-            {@render hint("A watchdog that runs after models are loaded. When something outside Quartermaster (a game, a browser, another app) grows into the VRAM the resident models need, and stays there past the grace period, the guard unloads IDLE models - newest-loaded first - until the set fits again. A model serving a request is never touched. Off means the loader keeps everything resident and lets the driver decide, which usually means a crash or a fallback to shared system memory. It does NOT affect the reserve above, which applies when a model is admitted.")}
-          </span>
-          <span class="text-micro text-txtsecondary">Off: nothing is unloaded once loaded, whatever else is on the card.</span>
-        </span>
-      </label>
-
-      <label class="flex flex-col gap-1 text-label max-w-xs" class:opacity-50={!gEvict}>
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-          Grace (s)
-          {@render hint("How long the resident set must stay over the live ceiling before anything is unloaded. This is the anti-thrash delay: a shader compile or a video decode spikes VRAM for a second or two, and a short grace would evict a model because of it. Minimum 1 - to disable shedding entirely, use the toggle above.")}
-        </span>
-        <input
-          type="number" min="1" step="5" bind:value={gGrace} disabled={!gEvict}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        <span class="text-micro text-txtsecondary">longer = fewer false evictions · default 30</span>
-      </label>
-    </div>
-
-    <!-- GPU usage: the admission side - whether a model is allowed to load at
-         all, and whether two may share the card. -->
-    <div class="mt-6">
-      <div class="flex items-center justify-between mb-3">
-        <h6>GPU usage</h6>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <button class="btn btn--sm btn--primary" onclick={saveAdvanced} disabled={savingAdv}>Apply</button>
+        <button class="btn btn--sm" onclick={resetAdvancedToDefault} disabled={savingAdv || !settings?.advancedOverridden} use:tip={"Every setting in this section back to its computed default. The memory and guard settings stay."}>Restore defaults</button>
+        <span class="text-label {advErr ? 'text-error' : 'text-txtsecondary'}">{advErr || (savingAdv ? "Saving…" : advSaved ? "Saved" : "")}</span>
       </div>
-
-      <label class="flex flex-col gap-1 text-label mb-3 max-w-xs">
-        <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-          Minimum GPU share
-          {@render hint("The admission floor for the spawn-time sizer: the least of a model's layers that must end up on the GPU for the load to go ahead. At 0.5, a model that could only get 40% of itself onto the card - because something else took the VRAM - is refused rather than launched at a crawl over PCIe. Lower it to allow heavier CPU offload, or set 0 to always launch whatever fits.")}
-        </span>
-        <input
-          type="number" min="0" max="1" step="0.05" bind:value={gMinGpu}
-          class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        <span class="text-micro text-txtsecondary">0-1 · 0 disables the floor · default 0.5</span>
-      </label>
-
-      <label class="flex items-start gap-3">
-        <Toggle size="sm" checked={gMultiGpu} onchange={(v: boolean) => (gMultiGpu = v)} />
-        <span class="text-label">
-          <span class="text-txtmain flex items-center gap-1">
-            Split models across GPUs
-            {@render hint("Pools every eligible GPU into one VRAM budget and splits a model over them (-sm layer + --tensor-split), sized so no single card goes over. Turn it off to pin every model to one card, which is what a single-GPU box does anyway. An integrated GPU counts as eligible here only if 'Pool integrated GPU' is on (Settings -> Advanced).")}
-          </span>
-          <span class="text-micro text-txtsecondary">Off: one card only, budgeted and loaded as a single GPU.</span>
-        </span>
-      </label>
-
-      <label class="flex items-start gap-3">
-        <Toggle size="sm" checked={gMulti} onchange={(v: boolean) => (gMulti = v)} />
-        <span class="text-label">
-          <span class="text-txtmain flex items-center gap-1">
-            Allow several models on the GPU at once
-            {@render hint("Lets more than one model stay resident, each sized against the VRAM actually left rather than against the whole card. Turn it off to have every model sized as if it were alone - simpler and safer for a single card, at the cost of a full unload/reload on every swap.")}
-          </span>
-          <span class="text-micro text-txtsecondary">Off: one model at a time, each sized against the full budget.</span>
-        </span>
-      </label>
-    </div>
-
-    <!-- Advanced sizer knobs. Collapsed, warned, and explicitly applied - see
-         the note in the script block on why these alone do not autosave. -->
-    <div class="mt-6">
-      <button
-        class="flex items-center gap-2 text-txtsecondary hover:text-txtmain"
-        onclick={() => (advOpen = !advOpen)}
-        aria-expanded={advOpen}
-      >
-        <h6 class="!m-0">Advanced</h6>
-        <span class="text-micro">{advOpen ? "▾" : "▸"}</span>
-        {#if settings?.advancedOverridden}
-          <span class="text-micro font-medium uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">custom</span>
-        {/if}
-      </button>
-
-      {#if advOpen}
-        <p class="mt-2 mb-3 text-label text-warning">
-          ⚠ These are the sizer's internal constants. Wrong values mis-size <em>every</em> model -
-          silently, as failed loads or out-of-memory crashes long after the change. Do not touch them
-          unless you know what you are doing; use Restore defaults to get back.
-        </p>
-
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-label">
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Compute buffer ×
-              {@render hint("Scales the modeled GPU compute buffer (logits + activations) before it is charged against the VRAM budget. Raise it if models with very large vocabularies spill; lower it to reclaim budget on models that never do.")}
-            </span>
-            <input type="number" min="0" step="0.05" bind:value={aCompute} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.computeBufFactor}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Vision overhead (GB)
-              {@render hint("VRAM reserved for a vision model's CLIP/projector weights and image buffers, which are not part of the gguf the sizer measures.")}
-            </span>
-            <input type="number" min="0" step="0.25" bind:value={aVisionOverhead} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionOverheadGB}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Min GPU VRAM (GB)
-              {@render hint("Smallest adapter that counts as inference VRAM. Below this a GPU is normally ignored entirely. An integrated GPU is the exception: its own memory is a slice of system RAM, so its shared pool is what counts (see Shared memory below), and an APU with no other GPU keeps the whole budget instead of being dropped.")}
-            </span>
-            <input type="number" min="0" step="0.5" bind:value={aMinGpuVram} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.minGpuVramGB}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Shared memory
-              {@render hint("How much of the system memory a GPU can address (AMD GTT, the aperture a card maps host RAM into) counts toward the VRAM budget. Auto counts it only for an integrated GPU, whose real usable pool is exactly that - a discrete card's aperture is far slower than its own memory and is not budget. On/Off override the guess.")}
-            </span>
-            <select bind:value={aSharedMem} class="w-full rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary">
-              <option value="auto">auto</option>
-              <option value="on">on</option>
-              <option value="off">off</option>
-            </select>
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.sharedMemory || "auto"}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Pool integrated GPU
-              {@render hint("Let an integrated GPU be a split target beside a real card (-sm layer --tensor-split). Off by default: layers on an iGPU are slower than the RAM-bound ones they replace, so splitting across one costs more than it buys. An APU with no other GPU is used either way.")}
-            </span>
-            <div class="flex items-center h-8">
-              <Toggle size="sm" checked={aPoolIntegrated} onchange={(v: boolean) => (aPoolIntegrated = v)} />
-            </div>
-            <span class="text-micro text-txtsecondary">default off</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Vision context
-              {@render hint("Default context window (tokens) for the auto-generated vision variant of a model. Images eat context fast, but a large window here costs VRAM on every vision load.")}
-            </span>
-            <input type="number" min="0" step="1024" bind:value={aVisionCtx} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.visionCtx}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              MoE context target
-              {@render hint("Context window the sizer aims for on mixture-of-experts models before it starts trading context away for GPU layers.")}
-            </span>
-            <input type="number" min="0" step="4096" bind:value={aMoeCtx} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.moeCtxTarget}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Max parallel slots
-              {@render hint("Upper bound on a model's Parallel slots (--parallel). A guard against typos, not a memory limit: the estimate charges every slot's KV, so the card decides how many fit. Raise it for a fleet of many short-context agents.")}
-            </span>
-            <input type="number" min="0" step="1" bind:value={aMaxSlots} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.maxParallelSlots}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Dense min context
-              {@render hint("Floor for dense models: the sizer will not walk the ladder below this, even if that means offloading more layers to the CPU.")}
-            </span>
-            <input type="number" min="0" step="4096" bind:value={aDenseMin} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.denseMinCtx}</span>
-          </label>
-          <label class="flex flex-col gap-1 col-span-2">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Dense context ladder
-              {@render hint("Context ceiling for a dense model, largest first: the top rung caps how far the sizer may grow the window, and within that cap it takes the largest context whose KV cache fits the budget (rounded to 4096). Keep the top rung at or above the trained window of your largest-context model, or that model will be pinned below it. Comma-separated; entries that are not positive numbers are dropped.")}
-            </span>
-            <input type="text" bind:value={aLadder} spellcheck="false" class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {(settings?.advancedDefaults.denseCtxLadder ?? []).join(", ")}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Threads
-              {@render hint("CPU threads passed to every backend (-t). Leave at the default unless you are pinning cores; oversubscribing slows generation rather than speeding it up.")}
-            </span>
-            <input type="number" min="0" step="1" bind:value={aThreads} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.threads}</span>
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-              Health timeout (s)
-              {@render hint("How long a backend has to come up and answer its health check before the load is declared failed. Raise it for very large models on slow disks - a load that is merely slow otherwise looks like a crash.")}
-            </span>
-            <input type="number" min="0" step="30" bind:value={aHealth} class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary" />
-            <span class="text-micro text-txtsecondary">default {settings?.advancedDefaults.healthCheckTimeout}</span>
-          </label>
-        </div>
-
-        <div class="mt-3 flex items-center justify-between gap-3">
-          <span class="text-micro">
-            {#if advErr}
-              <span class="text-error">{advErr}</span>
-            {:else if savingAdv}
-              <span class="text-txtsecondary">Saving…</span>
-            {:else if advSaved}
-              <span class="text-primary">Saved!</span>
-            {:else}
-              <span class="text-txtsecondary">Applying regenerates the config and hot-reloads.</span>
-            {/if}
-          </span>
-          <span class="flex items-center gap-2">
-            <button
-              class="btn btn--sm"
-              onclick={resetAdvancedToDefault}
-              disabled={savingAdv || !settings?.advancedOverridden}
-              use:tip={"Restore every knob in this section to its computed default. Leaves the memory and guard settings alone."}
-            >
-              Restore defaults
-            </button>
-            <button class="btn btn--sm btn--primary" onclick={saveAdvanced} disabled={savingAdv}>
-              Apply
-            </button>
-          </span>
-        </div>
-      {/if}
-    </div>
-
-    {:else if cat === "system"}
-    <!-- The app itself first: which build is running, and how it gets newer. -->
-    <SoftwareUpdate />
-
-    <!-- Then how it starts (Windows only) -->
-    {#if autostart?.supported}
-      <div>
-        <div class="flex items-center gap-2 mb-3">
-          <h6 >Startup</h6>
-          {@render hint("Launch Quartermaster in the system tray when you log in to Windows. All Quartermaster installs on this machine share ONE startup entry, so only one can start with the system - if another install owns it, take it over from here.")}
-        </div>
-
-        <div class="rounded border border-card-border bg-surface p-3">
-          <label class="flex items-start justify-between gap-4 cursor-pointer">
-            <span class="min-w-0">
-              <span class="block text-sm text-txtmain">Start with system</span>
-              <span class="block mt-0.5 text-micro text-txtsecondary">
-                Launch minimized to the tray when you sign in to Windows.
-              </span>
-            </span>
-            <Toggle
-              class="mt-0.5"
-              disabled={autostartBusy}
-              checked={autostart.enabled && autostart.ownedByUs}
-              onchange={(on) => toggleAutostart(on)}
-            />
-          </label>
-
-          {#if autostart.enabled && !autostart.ownedByUs}
-            <div class="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-micro">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-warning">⚠ Owned by another Quartermaster install</span>
-                <button
-                  class="btn btn--sm"
-                  disabled={autostartBusy}
-                  onclick={() => toggleAutostart(true, true)}
-                >
-                  {autostartBusy ? "Working…" : "Take over"}
-                </button>
-              </div>
-              <p class="mt-1.5 truncate font-mono text-txtsecondary" use:tip={autostart.ownerExe}>
-                {autostart.ownerExe}
-              </p>
-            </div>
-          {/if}
-
-          {#if autostartErr}
-            <p class="mt-2 text-micro text-error">{autostartErr}</p>
-          {/if}
-        </div>
-      </div>
-    {:else}
-      <p class="text-label text-txtsecondary">Starting with the system is a Windows-only option.</p>
-    {/if}
-    <QuitApp />
-
-    <!-- Network & updates: the flags a packaged install has no command line to
-         pass. Saved to the sidecar, applied at the next start. -->
-    <div class="mt-6">
-      <div class="flex items-center gap-2 mb-1">
-        <h6>Network</h6>
-        {@render hint("Which addresses Quartermaster binds. host:port, where an empty host (\":1250\") or 0.0.0.0 means every interface and 127.0.0.1 means this machine only. Leave a field blank to use the built-in default. These are bound once at launch, so a change takes effect on the next restart.")}
-      </div>
-      <p class="text-micro text-txtsecondary mb-3">
-        Bound at launch; changes here apply after a restart.
-      </p>
-
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-3 sm:grid-cols-2">
-        <label class="grid gap-1">
-          <span class="text-label text-txtmain flex items-center gap-1">
-            API &amp; dashboard address
-            {@render hint("The main listener: the OpenAI-compatible API, the dashboard, and this settings page. Currently bound to " + (proc?.running.listen || "?") + ".")}
-          </span>
-          <input
-            type="text" spellcheck="false" placeholder={proc?.running.listen || "0.0.0.0:1250"}
-            bind:value={pListen}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">running: <span class="font-mono">{proc?.running.listen || "—"}</span></span>
-        </label>
-
-        <label class="grid gap-1">
-          <span class="text-label text-txtmain flex items-center gap-1">
-            Playground address
-            {@render hint("The extra listener serving the standalone playground app (its own login and chat history). Leave it blank to use the built-in default - 0.0.0.0:8081 on a packaged install, and no playground listener at all on a dev build.")}
-          </span>
-          <input
-            type="text" spellcheck="false" placeholder="0.0.0.0:8081"
-            bind:value={pPlayground}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">
-            running: <span class="font-mono">{proc?.running.playgroundListen || "off"}</span> · blank uses the default
-          </span>
-        </label>
-      </div>
-
-      <div class="mt-3 rounded border border-card-border bg-surface p-3 grid gap-3">
-        <label class="grid gap-1">
-          <span class="text-label text-txtmain flex items-center gap-1">
-            Extra hosts allowed on the dashboard
-            {@render hint("When the API listens beyond this machine, the dashboard and admin endpoints stay restricted to localhost - the inference API is unaffected. List extra IPs or CIDR ranges here to let them in too, comma separated. A tailnet is the usual case: 100.64.0.0/10.")}
-          </span>
-          <input
-            type="text" spellcheck="false" placeholder="e.g. 100.64.0.0/10, 192.168.1.50"
-            bind:value={pAdminAllow}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">Comma-separated IPs or CIDR ranges. Empty means this machine only.</span>
-        </label>
-
-        <label class="flex items-start gap-3 cursor-pointer">
-          <Toggle size="sm" checked={pAdminOpen} onchange={(v: boolean) => (pAdminOpen = v)} />
-          <span class="text-label min-w-0">
-            <span class="text-txtmain">Serve the dashboard to every host</span>
-            <span class="block mt-0.5 text-micro text-txtsecondary">
-              The dashboard has <strong>no password</strong>. Turning this on hands config editing,
-              the model browser and the API keys page to anyone who can reach the port. Prefer the
-              allow-list above.
-            </span>
-          </span>
-        </label>
-
-        {#if pAdminOpen}
-          <div class="rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
-            ⚠ The unauthenticated dashboard will be reachable from every host that can reach the API address.
-          </div>
-        {/if}
-      </div>
-    </div>
-
-    <div class="mt-6">
-      <div class="flex items-center gap-2 mb-3">
-        <h6>Models folder</h6>
-        {@render hint("Whether Quartermaster notices GGUFs appearing in or leaving the models folder on its own, without a restart or a manual rescan.")}
-      </div>
-
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-3">
-        <label class="flex items-start gap-3 cursor-pointer">
-          <Toggle size="sm" checked={pWatch} onchange={(v: boolean) => (pWatch = v)} />
-          <span class="text-label min-w-0">
-            <span class="text-txtmain">Watch the models folder</span>
-            <span class="block mt-0.5 text-micro text-txtsecondary">
-              Re-scan for added or removed GGUFs and reload the catalog automatically. Turn it off if
-              the models live on a slow or sleeping drive that a poll keeps waking.
-            </span>
-          </span>
-        </label>
-
-        <label class="grid gap-1 max-w-[12rem]" class:opacity-40={!pWatch}>
-          <span class="text-label text-txtmain">Scan interval (s)</span>
-          <input
-            type="number" min="1" step="1" disabled={!pWatch} bind:value={pWatchInterval}
-            class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <span class="text-micro text-txtsecondary">default 5</span>
-        </label>
-      </div>
-    </div>
-
-    <!-- Its own section, NOT filed under the models folder above: this polls for
-         new builds of Quartermaster, and an app-update toggle sitting under a
-         heading about models reads as "check for model updates". -->
-    <div class="mt-6">
-      <div class="flex items-center gap-2 mb-3">
-        <h6>Quartermaster updates</h6>
-        {@render hint("Whether the app looks for newer builds of ITSELF. Nothing to do with your models - it polls the Quartermaster releases page on GitHub. Release builds only; a dev build never checks.")}
-      </div>
-
-      <div class="rounded border border-card-border bg-surface p-3">
-        <label class="flex items-start gap-3 cursor-pointer">
-          <Toggle size="sm" checked={pUpdate} onchange={(v: boolean) => (pUpdate = v)} />
-          <span class="text-label min-w-0">
-            <span class="text-txtmain">Check for new Quartermaster versions</span>
-            <span class="block mt-0.5 text-micro text-txtsecondary">
-              Poll the releases page in the background so Settings can flag an upgrade of the app itself.
-              Installing one is always a deliberate click; see the Quartermaster card at the top of
-              this tab. Never active in a dev build.
-            </span>
-          </span>
-        </label>
-      </div>
-    </div>
-
-    <div class="mt-6">
-      <div class="flex items-center gap-2 mb-3">
-        <h6>Hugging Face token</h6>
-        {@render hint("An access token from huggingface.co/settings/tokens. It authenticates the model browser's searches and downloads, which gets you gated repositories (Llama, Gemma and friends) and a much higher rate limit. Read access is enough.")}
-      </div>
-
-      <div class="rounded border border-card-border bg-surface p-3 grid gap-2">
-        <div class="flex items-end gap-2">
-          <label class="grid gap-1 flex-1 min-w-0">
-            <span class="text-label text-txtmain">Token</span>
-            <input
-              type="password" spellcheck="false" autocomplete="off"
-              placeholder={proc?.settings.hfTokenSet ? "•••••••• stored, type to replace" : "hf_…"}
-              bind:value={pHfToken}
-              class="w-full font-mono rounded border border-card-border bg-background px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </label>
-          {#if proc?.settings.hfTokenSet}
-            <button
-              class="btn btn--sm btn--danger-hover"
-              disabled={savingProc}
-              onclick={() => saveProc({ clearToken: true })}
-            >
-              Clear
-            </button>
-          {/if}
-        </div>
-        <p class="text-micro text-txtsecondary">
-          Stored in the overrides file next to your config, and never shown again after saving.
-          Applies to the model browser from the next restart.
-        </p>
-        {#if proc?.envToken}
-          <div class="rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
-            ⚠ HF_TOKEN is set in this process's environment, and an environment token always wins, so
-            anything saved here will be ignored until it is unset.
-          </div>
-        {/if}
-      </div>
-    </div>
-
-    <div class="mt-4 flex items-center gap-3">
-      <button
-        class="btn btn--sm"
-        disabled={savingProc || !procDirty}
-        onclick={() => saveProc()}
-      >
-        {savingProc ? "Saving…" : "Save"}
-      </button>
-      {#if procErr}
-        <span class="text-micro text-error">{procErr}</span>
-      {:else if procSaved}
-        <span class="text-micro text-primary">Saved!</span>
-      {:else if procDirty}
-        <span class="text-micro text-txtsecondary">Unsaved changes</span>
-      {/if}
-    </div>
-
-    {#if restartNeeded.length > 0}
-      <div class="mt-3 rounded border border-warning/40 bg-warning/10 p-2 text-micro text-warning">
-        ⚠ Saved, but not in force yet: {restartNeeded.join(", ")}. Restart Quartermaster to apply.
-      </div>
-    {/if}
-    {:else if cat === "kvcache"}
-    <!-- Fleet-wide KV type. Lives here rather than in the advanced block because
-         it is a quality/VRAM trade-off a user can reason about, not a sizer
-         constant - but it shares the advanced save (see the script block). -->
-    <div class="mb-6">
-      <div class="flex items-baseline gap-2 mb-1">
-        <h6>KV cache type</h6>
-        {@render hint("The precision every model's KV cache is stored at (-ctk/-ctv). Auto lets the sizer pick per model. Quantising the cache roughly halves (q8_0) or quarters (q4_0) the VRAM a context window costs, which buys a longer window at some quality cost - q8_0 is close to lossless, q4_0 is visibly not. A per-model setting in the model config editor still wins over this.")}
-      </div>
-      <div class="flex items-end gap-3 max-w-md">
-        <div class="flex-1">
+    </details>
+  {:else if cat === "kvcache"}
+    <div class="max-w-[34rem]">
+      <!-- For every model. Saved with the advanced block (see the script). -->
+      <SettingGroup title="KV cache" saving={savingAdv} saved={advSaved} error={advErr}>
+        <SettingRow as="div" label="KV cache type" flag="-ctk -ctv" help="The precision every model's KV cache is stored at. Auto lets the sizer pick per model. Quantising the cache roughly halves (q8_0) or quarters (q4_0) the VRAM a context window costs, which buys a longer window at some quality cost: q8_0 is close to lossless, q4_0 is visibly not. A model's own setting wins over this. Applies on each model's next load.">
           <Select
             value={aKv}
             options={kvQuantOptions}
+            ariaLabel="KV cache type"
             onchange={(v: string) => {
               aKv = v;
               void saveAdvanced();
             }}
           />
-        </div>
-        <span class="text-micro pb-1">
-          {#if advErr}
-            <span class="text-error">{advErr}</span>
-          {:else if savingAdv}
-            <span class="text-txtsecondary">Saving…</span>
-          {:else if advSaved}
-            <span class="text-primary">Saved!</span>
-          {/if}
-        </span>
-      </div>
-      <p class="mt-1 text-micro text-txtsecondary">Applies on each model's next load.</p>
-    </div>
-
-    <!-- Slot KV-cache persistence -->
-    <div>
-      <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
-          <h6 >KV-cache disk save</h6>
-          <span class="status bg-warning/10 text-warning text-micro !px-1.5 !py-0.5">Experimental</span>
-          {@render hint("Persist a long conversation's KV cache to disk so it survives being evicted from the live slot, and is restored instead of reprocessed. Master switch: each model opts in via its config editor (\"Save KV cache to disk\").\n\nExperimental: exact save/restore of a conversation works on both standard transformers and hybrid/recurrent models (e.g. Qwen3.5/3.6 GatedDeltaNet) - a restored session continues by appending, reusing ~100% of its tokens. What hybrids can't do is partial-prefix seeding (preamble mint / best-seed reuse): a recurrent state can be continued forward but never rewound or trimmed, so those paths are skipped automatically on recurrent models.")}
-        </div>
-        <label class="flex items-center gap-2 text-sm">
+        </SettingRow>
+      </SettingGroup>
+      <div class="h-4"></div>
+      <SettingGroup
+        title="Slot cache"
+        help={'Writes a long conversation\'s KV cache to disk so it survives being evicted from its slot, and is restored instead of reprocessed. Each model opts in with "Slot cache on disk" on its Parameters page.\n\nExperimental: exact save and restore works on standard transformers and on hybrid or recurrent models. Those cannot be seeded from part of a prompt, since a recurrent state can be continued but never rewound, so preambles are skipped for them.'}
+        note="experimental"
+        saving={savingSlot}
+        saved={slotSaved}
+        error={slotErr}
+      >
+        <SettingRow label="Slot cache on disk" help="The main switch. Off, no model saves or restores anything, whatever its own setting says.">
           <Toggle size="sm" bind:checked={slotEnable} />
-          <span class="text-txtsecondary text-micro font-medium uppercase tracking-wide">Enable</span>
-        </label>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3 text-label">
-        <label class="flex flex-col gap-1 col-span-2">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Directory
-            {@render hint("Folder for the .bin KV snapshots (also passed to llama-server as --slot-save-path). Defaults to a .cache folder next to the Quartermaster binary.")}
-          </span>
-          <div class="flex gap-2">
-            <input
-              type="text" bind:value={slotPath} placeholder="(.cache next to Quartermaster)" disabled={!slotEnable}
-              class="flex-1 font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-            />
-            <button
-              type="button"
-              class="btn btn--sm"
-              onclick={browseSlotDir}
-              disabled={!slotEnable}
-            >
-              <FolderOpen size={13} class="inline-block -mt-px mr-1" />Browse…
-            </button>
-          </div>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Min context to save
-            {@render hint("Only persist a conversation whose live KV is at least this many tokens - cheap chats aren't worth the disk write.")}
-          </span>
-          <input
-            type="number" min="0" step="1000" bind:value={slotMinTokens} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-          />
-          <span class="text-micro text-txtsecondary">tokens · default 30000</span>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Max disk size
-            {@render hint("Total budget for saved snapshots. Oldest are evicted (LRU) once this or the session cap is exceeded.")}
-          </span>
-          <input
-            type="number" min="0" step="1" bind:value={slotMaxDiskGB} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-          />
-          <span class="text-micro text-txtsecondary">GB · default 10</span>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Max sessions
-            {@render hint("Cap on the number of saved conversations. Oldest evicted (LRU) past this.")}
-          </span>
-          <input
-            type="number" min="0" step="1" bind:value={slotMaxSessions} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-          />
-          <span class="text-micro text-txtsecondary">files · default 20</span>
-        </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Delete unused after (days)
-            {@render hint("Snapshots not restored or saved for this many days are deleted. 0 = 7.")}
-          </span>
-          <input
-            type="number" min="0" step="1" bind:value={slotMaxIdleDays} disabled={!slotEnable}
-            class="w-full font-mono rounded border border-card-border bg-surface px-2 py-1 text-txtmain tabular-nums focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
-          />
-          <span class="text-micro text-txtsecondary">days · default 7</span>
-        </label>
-        <label class="col-span-2 flex items-center gap-2 pt-1">
+        </SettingRow>
+        <SettingRow wide label="Directory" flag="--slot-save-path" help="Folder for the .bin KV snapshots." foot="Default: a .cache folder next to Quartermaster" off={!slotEnable}>
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" bind:value={slotPath} placeholder=".cache next to Quartermaster" disabled={!slotEnable} />
+          <button type="button" class="icon-btn" onclick={browseSlotDir} disabled={!slotEnable} aria-label="Choose a folder" use:tip={"Choose a folder"}><FolderOpen size={15} /></button>
+        </SettingRow>
+        {@render num({ label: "Min context to save (tokens)", help: "Only conversations whose live KV is at least this many tokens are saved. Short chats are not worth the disk write.", foot: "Default 30000", step: 1000, disabled: !slotEnable, get: () => slotMinTokens, set: (v) => (slotMinTokens = v) })}
+        {@render num({ label: "Max disk size (GB)", help: "Total budget for saved snapshots. The oldest are deleted (LRU) once this or the session cap is exceeded.", foot: "Default 10", disabled: !slotEnable, get: () => slotMaxDiskGB, set: (v) => (slotMaxDiskGB = v) })}
+        {@render num({ label: "Max sessions", help: "Cap on the number of saved conversations. The oldest are deleted (LRU) past this.", foot: "Default 20", disabled: !slotEnable, get: () => slotMaxSessions, set: (v) => (slotMaxSessions = v) })}
+        {@render num({ label: "Delete unused after (days)", help: "Snapshots not restored or saved for this many days are deleted. 0 = 7.", foot: "Default 7", disabled: !slotEnable, get: () => slotMaxIdleDays, set: (v) => (slotMaxIdleDays = v) })}
+        <SettingRow label="Preamble caches" off={!slotEnable} help={"One shared KV of the system prompt and tools per agent (not per chat), prefilled once and reused as the start of every cold load that sends the same preamble. Made unprompted on an agent's first request, hundreds of MB each, and not counted against the disk and session caps above (only the newest 3 per model are kept), which is why it switches off separately.\n\nOff, no model makes or restores one. A single model can also be excluded on its Parameters page. Saved conversations are unaffected either way."}>
           <Toggle size="sm" bind:checked={slotPreamble} disabled={!slotEnable} />
-          <span class="text-txtsecondary uppercase tracking-wide flex items-center gap-1">
-            Preamble caches
-            {@render hint("The OTHER half of the feature: one shared system+tools KV per agent (not per chat), prefilled once and reused as the seed of every cold load that sends the same preamble. Minted unprompted on an agent's first request, hundreds of MB each, and NOT counted against the disk / session caps above (only the newest 3 per model are kept), which is why it switches off separately.\n\nOff here means no model mints or restores one; a single model can also be excluded from its config editor. Conversation snapshots are unaffected either way.")}
-          </span>
-        </label>
-      </div>
-
-      <div class="mt-3 flex items-center justify-between gap-3">
-        <span class="text-micro text-txtsecondary">Changes save automatically, regenerate the config and hot-reload.</span>
-        <span class="text-micro">
-          {#if slotErr}
-            <span class="text-error">{slotErr}</span>
-          {:else if savingSlot}
-            <span class="text-txtsecondary">Saving…</span>
-          {:else if slotSaved}
-            <span class="text-primary">Saved!</span>
-          {/if}
-        </span>
-      </div>
+        </SettingRow>
+      </SettingGroup>
     </div>
-    {:else}
-    <!-- Managed installs first, then the hand-entered registry they write into -->
-    <div>
-      <ManagedBackends onchanged={loadSettings} />
-
-      <div class="flex items-baseline gap-2 mb-1">
-        <button
-          class="flex items-baseline gap-2 text-txtsecondary hover:text-txtmain"
-          onclick={() => (backendRegOpen = !backendRegOpen)}
-          aria-expanded={backendRegOpen}
-        >
-          <h6 class="!m-0">Registered binaries</h6>
-          <span class="text-micro">{backendRegOpen ? "▾" : "▸"}</span>
-          <span class="text-micro font-mono text-txtsecondary">{backends.length}</span>
-        </button>
-        {@render hint("Every inference server binary Quartermaster can spawn, grouped by the kind of model it serves - the installs above plus any path you enter by hand. On AMD/Intel GPUs point a row at a Vulkan (or ROCm/HIP) build - a CUDA build silently falls back to CPU. The ★ entry of a group is the auto-pick; a model can be pinned to any other entry of its group from its config editor.")}
-      </div>
-
-      {#if backendRegOpen}
-      <p class="text-[0.7rem] text-txtsecondary mb-4">
-        Blank groups fall back to the built-in defaults (llama-server on PATH, sd/tts as siblings).
-      </p>
-
-      <div class="flex flex-col gap-3">
-        {#each backendGroups as g (g.cls.id)}
-          <section class="rounded-md border border-card-border bg-surface/40">
-            <header class="flex items-center gap-2 px-3 py-2 border-b border-card-border">
-              <span class="text-[0.8125rem] text-txtmain">{g.cls.label}</span>
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary border border-card-border rounded px-1.5 py-0.5">{g.cls.id}</span>
-              <span class="text-[0.7rem] text-txtsecondary truncate">{g.cls.blurb}</span>
-              <button
-                type="button"
-                class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1"
-                onclick={() => addBackend(g.cls)}
-              ><Plus size={12} /> Add</button>
-            </header>
-
-            {#if g.rows.length === 0}
-              <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None registered.</p>
-            {:else}
-              <div class="flex flex-col divide-y divide-card-border">
-                {#each g.rows as { be, i } (be.id)}
-                  {@const showEnv = envOpen[be.id] ?? !!be.env?.trim()}
-                  {@const envIssues = envTextIssues(be.env)}
-                  <div>
-                  <div class="flex gap-2 items-center px-3 py-2 font-mono text-xs">
-                    {#if isStrataBackend(be.kind)}
-                      <span
-                        class="shrink-0 p-1 text-txtsecondary/40"
-                        use:tip={"Never the default: Strata serves only its own installed models (strata-<name>), never a gguf"}
-                      ><Star size={14} fill="none" /></span>
-                    {:else}
-                      <button
-                        type="button"
-                        class="shrink-0 p-1 rounded transition-colors {be.default ? 'text-primary' : 'text-txtsecondary hover:text-txtmain'}"
-                        use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
-                        aria-pressed={be.default}
-                        onclick={() => setDefaultBackend(i)}
-                      ><Star size={14} fill={be.default ? "currentColor" : "none"} /></button>
-                    {/if}
-
-                    {#if g.cls.engines.length > 1}
-                      <Select
-                        bind:value={be.kind}
-                        onchange={saveBackendsNow}
-                        options={g.cls.engines.map((e) => ({ value: e.kind, label: e.label, detail: e.hint }))}
-                        tooltip="Engine - decides which arg set is generated"
-                        ariaLabel="Engine"
-                        class="w-28 shrink-0"
-                      />
-                    {:else}
-                      <span class="w-28 shrink-0 px-2 py-1 text-txtsecondary truncate" use:tip={g.cls.engines[0]?.hint ?? ""}>{g.cls.engines[0]?.label ?? be.kind}</span>
-                    {/if}
-
-                    <input
-                      type="text" bind:value={be.name} placeholder="label (optional)" onblur={saveBackendsNow}
-                      class="w-32 shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                    <input
-                      type="text" bind:value={be.path} placeholder="path to executable" onblur={saveBackendsNow}
-                      readonly={be.managed}
-                      use:tip={be.managed ? `Installed build ${be.version} (${be.variant}) - change it from Install a backend above` : ""}
-                      class="flex-1 min-w-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary {be.managed ? 'opacity-60' : ''}"
-                    />
-                    {#if be.managed}
-                      <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-primary border border-primary rounded px-1.5 py-0.5">installed</span>
-                    {:else}
-                      <button
-                        type="button" use:tip={"Browse…"} aria-label="Browse for executable"
-                        class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-primary hover:border-primary transition-colors"
-                        onclick={() => browseBackend(i)}
-                      ><FolderOpen size={14} /></button>
-                    {/if}
-                    <button
-                      type="button"
-                      use:tip={"Environment variables for every model launched with this backend"}
-                      aria-label="Environment variables"
-                      aria-expanded={showEnv}
-                      class="shrink-0 p-1.5 rounded border border-transparent transition-colors {be.env?.trim() ? 'text-primary' : 'text-txtsecondary'} hover:text-primary hover:border-primary"
-                      onclick={() => (envOpen[be.id] = !showEnv)}
-                    ><Variable size={14} /></button>
-                    <button
-                      type="button" use:tip={"Remove backend"} aria-label="Remove backend"
-                      class="shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
-                      onclick={() => removeBackend(i)}
-                    ><Trash2 size={14} /></button>
-                  </div>
-                  {#if showEnv}
-                    <div class="px-3 pb-2 pl-12">
-                      <textarea
-                        bind:value={be.env}
-                        onblur={saveBackendsNow}
-                        rows="3"
-                        spellcheck="false"
-                        placeholder={"NAME=VALUE per line, set on every model launched with this backend\ne.g. GGML_CUDA_ZC=3"}
-                        class="w-full rounded border {envIssues.length ? 'border-error' : 'border-card-border'} bg-surface px-2 py-1 font-mono text-xs text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
-                      ></textarea>
-                      {#each envIssues as issue}
-                        <p class="text-micro text-error">{issue}</p>
-                      {/each}
-                      <p class="text-micro text-txtsecondary">A model's own variables (model editor) win over these on a shared name.</p>
-                    </div>
-                  {/if}
-                  </div>
-                {/each}
+  {:else if cat === "system"}
+    <div class="cfg-cols">
+      <SoftwareUpdate />
+      <SettingGroup title="This computer" error={autostartErr}>
+        {#if autostart?.supported}
+          <SettingRow label="Start with system" help="Start in the tray when you sign in to Windows. All Quartermaster installs on this machine share one startup entry, so only one can start with the system: if another install owns it, take it over from here.">
+            <Toggle size="sm" disabled={autostartBusy} checked={autostart.enabled && autostart.ownedByUs} onchange={(on) => toggleAutostart(on)} />
+          </SettingRow>
+          {#if autostart.enabled && !autostart.ownedByUs}
+            <div class="cfg-warn">
+              <div class="flex items-center justify-between gap-2">
+                Another install starts instead
+                <button class="btn btn--sm" disabled={autostartBusy} onclick={() => toggleAutostart(true, true)}>{autostartBusy ? "Working…" : "Take over"}</button>
               </div>
-            {/if}
-          </section>
-        {/each}
-      </div>
-
-      <div class="mt-3 flex items-center gap-3">
-        <span class="text-micro text-txtsecondary">
-          {savingBackends ? "Saving…" : backendsSaved ? "Saved - config regenerated; new paths apply on each model's next load." : "Autosaves on change; regenerates the config and hot-reloads."}
-        </span>
-        {#if backendsErr}
-          <span class="text-micro text-error">{backendsErr}</span>
-        {/if}
-      </div>
-      {/if}
-
-      <!-- Prompt enhancers: the settings-wide rewrite models the image pipeline
-           can delegate to. Collapsed by default like the registry above; one
-           explicit Save because each write regenerates the config. -->
-      <div class="mt-6">
-        <div class="flex items-baseline gap-2 mb-1">
-          <button
-            class="flex items-baseline gap-2 text-txtsecondary hover:text-txtmain"
-            onclick={() => (enhancersOpen = !enhancersOpen)}
-            aria-expanded={enhancersOpen}
-          >
-            <h6 class="!m-0">Prompt enhancers</h6>
-            <span class="text-micro">{enhancersOpen ? "▾" : "▸"}</span>
-            <span class="text-micro font-mono text-txtsecondary">{enhancers.length}</span>
-          </button>
-          {@render hint("A prompt enhancer is a chat model that rewrites an image prompt into a more precise one before rendering. Configure it once here, then pick it per image model in that model's config editor. The playground Images tab shows an Enhance button for models that have one.")}
-          <button
-            type="button"
-            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1"
-            onclick={addEnhancer}
-          ><Plus size={12} /> Add</button>
-        </div>
-
-        {#if enhancersOpen}
-        <p class="text-[0.7rem] text-txtsecondary mb-4">
-          Rows with a blank model id are dropped on save. A vision enhancer needs no separate
-          projector entry: Quartermaster wires a model's mmproj on every profile of that model, so
-          naming the model is enough. Its <span class="font-mono">-vision</span> id is the same
-          pair with the projector held in VRAM, which encodes faster but costs the VRAM.
-        </p>
-
-        {#if enhancers.length === 0}
-          <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None configured.</p>
+              <p class="mt-1 truncate font-mono text-label text-txtsecondary" use:tip={autostart.ownerExe}>{autostart.ownerExe}</p>
+            </div>
+          {/if}
         {:else}
-          <div class="flex flex-col gap-3">
-            {#each enhancers as e, i (i)}
-              <section class="rounded-md border border-card-border bg-surface/40 p-3 flex flex-col gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <Combobox
-                    bind:value={e.model} options={enhancerIdOptions} mono
-                    placeholder="model id, e.g. qwen-image-2.1-pe-i2i"
-                    ariaLabel="Enhancer model id"
-                    class="flex-1 min-w-[16rem]"
-                    inputClass="w-full text-label rounded border border-card-border bg-surface pl-2 pr-6 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                  <input
-                    type="text" bind:value={e.name} placeholder="label (optional)"
-                    class="w-44 shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                  <label class="flex items-center gap-2 shrink-0 text-txtsecondary" use:tip={"Turn on when the enhancer should also see the reference image(s) it is rewriting."}>
-                    <input type="checkbox" class="accent-primary" bind:checked={e.vision} />
-                    <span class="text-micro uppercase tracking-wide">vision</span>
-                  </label>
-                  {#if visionMismatch(e)}
-                    <span class="text-micro text-warning shrink-0" use:tip={"This model has no mmproj projector wired, so the images will be ignored. Quartermaster pairs a projector automatically when it sits beside the weights; otherwise point the model's own config editor at one."}>
-                      no projector
-                    </span>
-                  {/if}
-                  <button
-                    type="button" use:tip={"Remove enhancer"} aria-label="Remove enhancer"
-                    class="ml-auto shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
-                    onclick={() => removeEnhancer(i)}
-                  ><Trash2 size={14} /></button>
-                </div>
-                <textarea
-                  bind:value={e.systemPrompt} rows={6} spellcheck="false" placeholder="fixed system prompt"
-                  class="w-full font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
-                ></textarea>
-              </section>
-            {/each}
-          </div>
+          <p class="cfg-note">Starting with the system is a Windows-only option.</p>
         {/if}
+        <QuitApp />
+      </SettingGroup>
+    </div>
 
-        <div class="mt-3 flex items-center justify-between gap-3">
-          <span class="text-micro text-txtsecondary">Saves the whole table; regenerates the config and hot-reloads.</span>
-          <span class="flex items-center gap-3">
-            <span class="text-micro">
-              {#if enhancersErr}
-                <span class="text-error">{enhancersErr}</span>
-              {:else if savingEnhancers}
-                <span class="text-txtsecondary">Saving…</span>
-              {:else if enhancersSaved}
-                <span class="text-primary">Saved!</span>
-              {/if}
-            </span>
-            <button class="btn btn--sm" disabled={savingEnhancers} onclick={saveEnhancers}>
-              Save
-            </button>
-          </span>
-        </div>
-        {/if}
+    <!-- What a packaged install has no command line to pass. Kept beside the config,
+         read at the next start. -->
+    <div class="cfg-cols">
+      <SettingGroup title="Network" help={'host:port, where an empty host (":1250") or 0.0.0.0 means every interface and 127.0.0.1 this machine only. Blank uses the built-in default. Bound once at launch, so a change applies after a restart.'}>
+        <SettingRow wide label="API address" flag="-listen" help="The main listener: the OpenAI-compatible API, the dashboard and this settings page." foot={`Running: ${proc?.running.listen || "-"}`}>
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" placeholder={proc?.running.listen || "0.0.0.0:1250"} bind:value={pListen} />
+        </SettingRow>
+        <SettingRow wide label="Playground address" flag="-playground-port" help="The extra listener for the playground, which has its own login and chat history. Blank uses the default: 0.0.0.0:8081 on a packaged install, none on a dev build." foot={`Running: ${proc?.running.playgroundListen || "off"}`}>
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" placeholder="0.0.0.0:8081" bind:value={pPlayground} />
+        </SettingRow>
+        <SettingRow wide label="Dashboard hosts" help="When the API listens beyond this machine, the dashboard and admin endpoints stay restricted to localhost; the inference API is unaffected. List extra IPs or CIDR ranges to let them in too, comma-separated. A tailnet is the usual case: 100.64.0.0/10. Empty means this machine only.">
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" placeholder="this machine only" bind:value={pAdminAllow} />
+        </SettingRow>
+        <SettingRow label="Dashboard for every host" help="The dashboard has no password. This hands config editing, the model browser and the API keys page to anyone who can reach the port. Prefer the list of hosts above.">
+          <Toggle size="sm" checked={pAdminOpen} onchange={(v: boolean) => (pAdminOpen = v)} />
+        </SettingRow>
+        {#if pAdminOpen}{@render warn("The dashboard has no password: anyone who can reach the API address can change everything in it.")}{/if}
+      </SettingGroup>
+
+      <SettingGroup title="Models folder">
+        <SettingRow label="Watch for changes" help="Re-scan for added or removed GGUFs and reload the catalog automatically. Turn it off if the models live on a slow or sleeping drive that a poll keeps waking.">
+          <Toggle size="sm" checked={pWatch} onchange={(v: boolean) => (pWatch = v)} />
+        </SettingRow>
+        {@render num({ label: "Scan interval (s)", foot: "Default 5", help: "How often the models folder is looked at.", min: 1, disabled: !pWatch, get: () => pWatchInterval, set: (v) => (pWatchInterval = v) })}
+      </SettingGroup>
+
+      <SettingGroup title="Online">
+        <SettingRow label="Check for new versions" help="Looks at the Quartermaster releases page on GitHub now and then, so an upgrade of the app itself can be offered. Installing one is always your click. Nothing to do with your models, and never active in a dev build.">
+          <Toggle size="sm" checked={pUpdate} onchange={(v: boolean) => (pUpdate = v)} />
+        </SettingRow>
+        <SettingRow wide label="Hugging Face token" flag="HF_TOKEN" help="From huggingface.co/settings/tokens, read access is enough. The model browser searches and downloads with it, which gets you gated repositories (Llama, Gemma and friends) and a much higher rate limit. Kept in the overrides file next to your config and never shown again after saving. Applies from the next restart.">
+          <input type="password" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" autocomplete="off" placeholder={proc?.settings.hfTokenSet ? "stored, type to replace" : "hf_…"} bind:value={pHfToken} />
+          {#if proc?.settings.hfTokenSet}
+            <button class="btn btn--sm btn--danger-hover" disabled={savingProc} onclick={() => saveProc({ clearToken: true })}>Clear</button>
+          {/if}
+        </SettingRow>
+        {#if proc?.envToken}{@render warn("HF_TOKEN is set in this process's environment and always wins: a token saved here is ignored until that is unset.")}{/if}
+      </SettingGroup>
+    </div>
+
+    {#if restartNeeded.length > 0}{@render warn(`Saved, but not in force yet: ${restartNeeded.join(", ")}. Restart Quartermaster to apply.`)}{/if}
+    {#if procDirty || savingProc || procSaved || procErr}
+      <!-- For the three groups above; stays in view while there is something to save. -->
+      <div class="sticky -bottom-6 -mx-2 mt-1 flex items-center gap-3 bg-surface px-2 pb-6 pt-3">
+        <button class="btn btn--sm btn--primary" disabled={savingProc || !procDirty} onclick={() => saveProc()}>{savingProc ? "Saving…" : "Save"}</button>
+        <span class="min-w-0 text-label {procErr ? 'text-error' : 'text-txtsecondary'}">{procErr || (procSaved ? "Saved" : procDirty ? "Network, models folder and online settings have unsaved changes" : "")}</span>
       </div>
+    {/if}
+  {:else}
+    <!-- Managed installs first, then the registry they write into. -->
+    <ManagedBackends onchanged={loadSettings} />
 
-      <!-- Manual image models: hand-wired safetensors the scan cannot
-           classify. Collapsed by default like the tables above; rows the
-           generate file owns are shown read-only. -->
-      <div class="mt-6">
-        <div class="flex items-baseline gap-2 mb-1">
-          <button
-            class="flex items-baseline gap-2 text-txtsecondary hover:text-txtmain"
-            onclick={() => (extraOpen = !extraOpen)}
-            aria-expanded={extraOpen}
-          >
-            <h6 class="!m-0">Manual image models</h6>
-            <span class="text-micro">{extraOpen ? "▾" : "▸"}</span>
-            <span class="text-micro font-mono text-txtsecondary">{extraModels.length}</span>
-          </button>
-          {@render hint("For image models Quartermaster cannot detect on its own, typically single-file .safetensors diffusion models that need a separate VAE and text encoder. Each row becomes a normal model entry; tune cfg, steps and offload in that model's config editor.")}
-          <button
-            type="button"
-            class="btn btn--sm ml-auto shrink-0 inline-flex items-center gap-1 uppercase tracking-wide hover:border-primary hover:text-primary"
-            onclick={addExtraModel}
-          ><Plus size={12} /> Add</button>
-        </div>
-
-        {#if extraOpen}
-        <p class="text-[0.7rem] text-txtsecondary mb-4">
-          Use --diffusion-model for a bare DiT with separate encoders, -m for an all-in-one
-          checkpoint. Rows from the generate file are read-only here, but you can remove them.
-        </p>
-
-        {#if extraModels.length === 0}
-          <p class="px-3 py-2.5 text-[0.7rem] text-txtsecondary">None configured.</p>
-        {:else}
-          <div class="flex flex-col gap-3">
-            {#each extraModels as m, i (i)}
-              <section class="rounded-md border border-card-border bg-surface/40 p-3 flex flex-col gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text" bind:value={m.name} placeholder="served id, e.g. my-flux-dit"
-                    disabled={m.source === "file"}
-                    class="flex-1 min-w-[16rem] font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                  {#if m.source === "file"}
-                    <span class="shrink-0 text-micro text-txtsecondary">generate file</span>
-                  {/if}
-                  <select
-                    bind:value={m.modelFlag} disabled={m.source === "file"}
-                    aria-label="Model flag"
-                    class="shrink-0 rounded border border-card-border bg-surface px-2 py-1 text-label text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="--diffusion-model">--diffusion-model</option>
-                    <option value="-m">all-in-one (-m)</option>
-                  </select>
+    <details bind:open={backendRegOpen}>
+      {@render foldHead(
+        "Registered binaries",
+        "Every inference server binary Quartermaster can spawn, grouped by the kind of model it serves: the installs above plus any path you enter by hand. On AMD or Intel GPUs point a row at a Vulkan (or ROCm/HIP) build, since a CUDA build silently falls back to CPU. The starred entry of a group is the auto-pick; a model can be pinned to any other entry of its group on its Parameters page.",
+        backends.length,
+      )}
+      <p class="cfg-note">Saved as you go. An empty group uses the built-in default (llama-server on PATH, sd and tts beside it).</p>
+      <div class="flex flex-col gap-4 pb-4">
+        {#each backendGroups as g (g.cls.id)}
+          <section>
+            <div class="flex min-h-9 items-center gap-2">
+              <h4 class="text-sm font-medium" use:tip={g.cls.blurb}>{g.cls.label}</h4>
+              <button type="button" class="btn btn--sm ml-auto inline-flex shrink-0 items-center gap-1" onclick={() => addBackend(g.cls)}><Plus size={13} /> Add</button>
+            </div>
+            {#each g.rows as { be, i } (be.id)}
+              {@const showEnv = envOpen[be.id] ?? !!be.env?.trim()}
+              {@const envIssues = envTextIssues(be.env)}
+              <div class="flex items-center gap-1.5 py-1 narrow:flex-wrap">
+                {#if isStrataBackend(be.kind)}
+                  <span class="icon-btn opacity-40" use:tip={"Never the default: Strata serves only its own installed models (strata-<name>), never a gguf"}><Star size={14} fill="none" /></span>
+                {:else}
                   <button
                     type="button"
-                    use:tip={m.source === "file" ? "Remove model. It stays in quartermaster-generate.yaml but is no longer served; add a row with the same name to bring it back." : "Remove model"}
-                    aria-label="Remove model"
-                    class="ml-auto shrink-0 p-1.5 rounded border border-transparent text-txtsecondary hover:text-error hover:border-error transition-colors"
-                    onclick={() => removeExtraModel(i)}
-                  ><Trash2 size={14} /></button>
+                    class="icon-btn shrink-0"
+                    use:tip={be.default ? `Default ${g.cls.label.toLowerCase()} backend` : "Make the default for this group"}
+                    aria-label="Default for this group"
+                    aria-pressed={be.default}
+                    onclick={() => setDefaultBackend(i)}><Star size={14} fill={be.default ? "currentColor" : "none"} /></button
+                  >
+                {/if}
+                {#if g.cls.engines.length > 1}
+                  <span class="cfg-row !min-h-0 w-28 shrink-0"
+                    ><Select
+                      bind:value={be.kind}
+                      onchange={saveBackendsNow}
+                      options={g.cls.engines.map((e) => ({ value: e.kind, label: e.label, detail: e.hint }))}
+                      tooltip="Engine: decides which arguments are generated"
+                      ariaLabel="Engine"
+                      class="!flex-1"
+                    /></span
+                  >
+                {:else}
+                  <span class="w-28 shrink-0 truncate px-2 text-label text-txtsecondary" use:tip={g.cls.engines[0]?.hint ?? ""}>{g.cls.engines[0]?.label ?? be.kind}</span>
+                {/if}
+                <input type="text" class="cfg-input w-32 shrink-0 narrow:min-w-0 narrow:flex-1" bind:value={be.name} placeholder="label" aria-label="Label" onblur={saveBackendsNow} />
+                <input
+                  type="text"
+                  class="cfg-input min-w-0 flex-1 font-mono narrow:order-last narrow:ml-10 narrow:basis-[calc(100%-2.5rem)] {be.managed ? 'opacity-60' : ''}"
+                  bind:value={be.path}
+                  placeholder="path to executable"
+                  aria-label="Path"
+                  onblur={saveBackendsNow}
+                  readonly={be.managed}
+                  use:tip={be.managed ? `${be.path}\nInstalled build ${be.version} (${be.variant}): change it above` : be.path}
+                />
+                {#if !be.managed}
+                  <button type="button" class="icon-btn shrink-0" use:tip={"Browse"} aria-label="Browse for executable" onclick={() => browseBackend(i)}><FolderOpen size={15} /></button>
+                {/if}
+                <button
+                  type="button"
+                  class="icon-btn shrink-0 {be.env?.trim() ? '!text-primary' : ''}"
+                  use:tip={"Environment variables for every model launched with this backend"}
+                  aria-label="Environment variables"
+                  aria-expanded={showEnv}
+                  onclick={() => (envOpen[be.id] = !showEnv)}><Variable size={15} /></button
+                >
+                <button type="button" class="icon-btn shrink-0 hover:!text-error" use:tip={"Remove backend"} aria-label="Remove backend" onclick={() => removeBackend(i)}><Trash2 size={15} /></button>
+              </div>
+              {#if showEnv}
+                <div class="pb-2 pl-10">
+                  <textarea
+                    bind:value={be.env}
+                    onblur={saveBackendsNow}
+                    rows="3"
+                    spellcheck="false"
+                    aria-label="Environment variables"
+                    placeholder={"NAME=VALUE per line, set on every model launched with this backend\ne.g. GGML_CUDA_ZC=3"}
+                    class="cfg-input w-full resize-y !py-1.5 font-mono {envIssues.length ? '!border-error' : ''}"
+                  ></textarea>
+                  {#each envIssues as issue}<p class="text-label text-error">{issue}</p>{/each}
+                  <p class="text-label text-txtsecondary">A model's own variables win over these on a shared name.</p>
                 </div>
-
-                <div class="grid grid-cols-[6rem_1fr_auto] gap-2 items-center">
-                  {#each EXTRA_PATH_FIELDS as [field, label] (field)}
-                    <span class="text-micro text-txtsecondary">{label}</span>
-                    <input
-                      type="text" bind:value={m[field]} disabled={m.source === "file"} aria-label={label}
-                      class="w-full font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                    {#if m.source === "file"}
-                      <span></span>
-                    {:else}
-                      <button type="button" class="btn btn--sm" onclick={() => browse(i, field)}>Browse</button>
-                    {/if}
-                  {/each}
-                </div>
-              </section>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="mt-3 flex items-center justify-between gap-3">
-          <span class="text-micro text-txtsecondary">Saves the whole table; regenerates the config and hot-reloads.</span>
-          <span class="flex items-center gap-3">
-            <span class="text-micro">
-              {#if extraErr}
-                <span class="text-error">{extraErr}</span>
-              {:else if savingExtra}
-                <span class="text-txtsecondary">Saving…</span>
-              {:else if extraSaved}
-                <span class="text-primary">Saved!</span>
               {/if}
-            </span>
-            <button class="btn btn--sm" disabled={savingExtra} onclick={saveExtra}>
-              Save
-            </button>
-          </span>
-        </div>
-        {/if}
+            {:else}
+              <p class="text-label text-txtsecondary">None registered.</p>
+            {/each}
+          </section>
+        {/each}
+        <p class="text-label {backendsErr ? 'text-error' : 'text-txtsecondary'}">{backendsErr || (savingBackends ? "Saving…" : backendsSaved ? "Saved. New paths apply on each model's next load." : "")}</p>
       </div>
+    </details>
 
-      <div class="mt-6">
-        <div class="flex items-baseline gap-2 mb-1">
-          <h6>LoRA folder</h6>
-          {@render hint("The fallback LoRA folder for every category that has no folder of its own on the Models page. For image and video it is handed to the backend as --lora-model-dir, the folder it lists and each request picks from. For text models it is only a base path: llama.cpp names each adapter at launch, so the adapters themselves are attached per model in the config editor, and a bare filename there resolves against this folder. Highest wins: a per-model LoRA folder in the model config editor, then the per-category folder on the Models page, then this value, then each model's own folder, which is the default.")}
-        </div>
-        <div class="flex items-center gap-2 max-w-2xl">
-          <input
-            type="text" bind:value={aLora} spellcheck="false" placeholder="each model's own folder"
-            onblur={saveAdvanced}
-            class="flex-1 font-mono text-label rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-          <button class="btn btn--sm" onclick={browseLoraDir} use:tip={"Choose a folder"} aria-label="Browse for LoRA folder">
-            <FolderOpen size={14} />
-          </button>
-        </div>
-      </div>
+    <!-- One Save for the whole table, because each write regenerates the config. -->
+    <details bind:open={enhancersOpen}>
+      {@render foldHead(
+        "Prompt enhancers",
+        "A prompt enhancer is a chat model that rewrites an image prompt into a more precise one before rendering. Set it up once here, then pick it per image model on that model's Parameters page. The playground shows an Enhance button for models that have one.",
+        enhancers.length,
+        addEnhancer,
+      )}
+      <p class="cfg-note max-w-[42rem]">
+        A row without a model id is dropped on save. A vision enhancer needs no projector of its own: naming the model is enough. Its <span class="font-mono">-vision</span> id is the same pair with the projector
+        held in VRAM, which encodes faster but costs the VRAM.
+      </p>
+      {#each enhancers as e, i (i)}
+        <section class="mt-2 flex flex-col gap-2 rounded-2xl bg-field p-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <Combobox
+              bind:value={e.model}
+              options={enhancerIdOptions}
+              mono
+              placeholder="model id, e.g. qwen-image-2.1-pe-i2i"
+              ariaLabel="Enhancer model id"
+              class="min-w-[14rem] flex-1"
+              inputClass="cfg-input w-full !pr-7"
+            />
+            <input type="text" class="cfg-input w-40 shrink-0" bind:value={e.name} placeholder="label" aria-label="Label" />
+            <label class="flex shrink-0 items-center gap-2 text-label text-txtsecondary" use:tip={"On when the enhancer should also see the pictures the prompt is about."}>Vision <Toggle size="sm" bind:checked={e.vision} /></label>
+            {#if visionMismatch(e)}
+              <span
+                class="shrink-0 text-label text-warning"
+                use:tip={"This model has no mmproj projector wired, so the images will be ignored. Quartermaster pairs a projector automatically when it sits beside the weights; otherwise set one on the model's Parameters page."}>no projector</span
+              >
+            {/if}
+            <button type="button" class="icon-btn shrink-0 hover:!text-error" use:tip={"Remove enhancer"} aria-label="Remove enhancer" onclick={() => removeEnhancer(i)}><Trash2 size={15} /></button>
+          </div>
+          <textarea class="cfg-input w-full resize-y !py-1.5 font-mono" bind:value={e.systemPrompt} rows={6} spellcheck="false" placeholder="fixed system prompt" aria-label="System prompt"></textarea>
+        </section>
+      {:else}
+        <p class="text-label text-txtsecondary">None configured.</p>
+      {/each}
+      <div class="pb-4">{@render saveBar(saveEnhancers, savingEnhancers, enhancersSaved, enhancersErr)}</div>
+    </details>
+
+    <!-- Safetensors the scan cannot classify. Rows of the generate file are read-only. -->
+    <details bind:open={extraOpen}>
+      {@render foldHead(
+        "Manual image models",
+        "For image models Quartermaster cannot detect on its own, typically single-file .safetensors diffusion models that need a separate VAE and text encoder. Each row becomes a normal model; tune cfg, steps and offload on its Parameters page.",
+        extraModels.length,
+        addExtraModel,
+      )}
+      <p class="cfg-note max-w-[42rem]">
+        <span class="font-mono">--diffusion-model</span> is for a bare DiT with separate encoders, <span class="font-mono">-m</span> for an all-in-one checkpoint. Rows from the generate file are read-only here, but you can
+        remove them.
+      </p>
+      {#each extraModels as m, i (i)}
+        <section class="mt-2 rounded-2xl bg-field p-3">
+          <div class="mb-1 flex flex-wrap items-center gap-2">
+            <input type="text" class="cfg-input min-w-[14rem] flex-1 font-mono" bind:value={m.name} placeholder="served id, e.g. my-flux-dit" aria-label="Served id" disabled={m.source === "file"} />
+            {#if m.source === "file"}<span class="shrink-0 text-label text-txtsecondary">generate file</span>{/if}
+            <span class="cfg-row !min-h-0 w-44 shrink-0"
+              ><Select
+                bind:value={m.modelFlag}
+                disabled={m.source === "file"}
+                ariaLabel="Model flag"
+                class="!flex-1"
+                options={[
+                  { value: "--diffusion-model", label: "--diffusion-model" },
+                  { value: "-m", label: "all-in-one (-m)" },
+                ]}
+              /></span
+            >
+            <button
+              type="button"
+              class="icon-btn shrink-0 hover:!text-error"
+              use:tip={m.source === "file" ? "Remove model. It stays in quartermaster-generate.yaml but is no longer served; add a row with the same name to bring it back." : "Remove model"}
+              aria-label="Remove model"
+              onclick={() => removeExtraModel(i)}><Trash2 size={15} /></button
+            >
+          </div>
+          {#each EXTRA_PATH_FIELDS as [field, label] (field)}
+            <div class="flex items-center gap-2 py-0.5">
+              <span class="w-24 shrink-0 text-label text-txtsecondary">{label}</span>
+              <input type="text" class="cfg-input min-w-0 flex-1 font-mono" bind:value={m[field]} disabled={m.source === "file"} aria-label={label} />
+              {#if m.source !== "file"}
+                <button type="button" class="icon-btn shrink-0" aria-label="Browse for {label}" use:tip={"Browse"} onclick={() => browse(i, field)}><FolderOpen size={15} /></button>
+              {/if}
+            </div>
+          {/each}
+        </section>
+      {:else}
+        <p class="text-label text-txtsecondary">None configured.</p>
+      {/each}
+      <div class="pb-4">{@render saveBar(saveExtra, savingExtra, extraSaved, extraErr)}</div>
+    </details>
+
+    <div class="mt-1 max-w-[34rem]">
+      <SettingRow
+        wide
+        label="LoRA folder"
+        flag="--lora-model-dir"
+        help="For every category without a folder of its own on the Models page. Image and video backends list this folder and each request picks from it. For text models it is only a base path: llama.cpp names each adapter at launch, so adapters are attached per model on its Parameters page, and a bare filename there is looked up here. A model's own LoRA folder wins, then the category's, then this one."
+        foot="Default: each model's own folder"
+      >
+        <input type="text" class="cfg-input min-w-0 flex-1 font-mono" bind:value={aLora} spellcheck="false" placeholder="each model's own folder" onblur={saveAdvanced} />
+        <button type="button" class="icon-btn" onclick={browseLoraDir} use:tip={"Choose a folder"} aria-label="Browse for LoRA folder"><FolderOpen size={15} /></button>
+      </SettingRow>
+      {#if advErr}<p class="cfg-note !text-error">{advErr}</p>{/if}
     </div>
-    {/if}
-    </div>
+  {/if}
 </div>

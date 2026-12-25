@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tip } from "../../lib/tooltip";
   import Toggle from "../Toggle.svelte";
+  import Dialog from "../Dialog.svelte";
   import Select from "../Select.svelte";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
@@ -52,6 +53,7 @@
   import { scrollFade } from "../../lib/scrollFade";
   import AudioPlayer from "./AudioPlayer.svelte";
   import PaneHeader from "./PaneHeader.svelte";
+  import LedChase from "../LedChase.svelte";
   import { newMusicChat } from "../../lib/playgroundThreads";
 
   // Music studio, laid out like the Speech studio: a settings panel on the left,
@@ -858,7 +860,7 @@
     if (t.seed !== undefined) rows.push(["Seed", String(t.seed)]);
     if (t.duration !== undefined) rows.push(["Length", `${t.duration} s`]);
     if (t.steps !== undefined) rows.push(["Steps", String(t.steps)]);
-    if (t.guidance !== undefined) rows.push(["Guidance", String(t.guidance)]);
+    if (t.guidance !== undefined) rows.push(["Guidance scale", String(t.guidance)]);
     if (t.task === "repaint" && t.start !== undefined) rows.push(["Window", `${t.start} to ${t.end === -1 ? "end" : t.end} s`]);
     if (t.repaintMode && t.task === "repaint") rows.push(["Blend", t.repaintMode]);
     if (t.strength !== undefined && (t.task === "repaint" || t.task === "cover")) rows.push(["Strength", String(t.strength)]);
@@ -908,8 +910,8 @@
     }
   }
 
-  const inputCls = "w-full rounded border border-card-border bg-background px-2 py-1 text-xs focus:outline-none focus:border-primary";
-  const labelCls = "text-micro font-medium uppercase tracking-wide text-txtsecondary";
+  const inputCls = "w-full rounded-xl border border-transparent bg-field px-2 py-1 text-xs focus:outline-none focus:border-primary";
+  const labelCls = "text-micro font-medium text-txtsecondary";
 </script>
 
 <div class="flex flex-col h-full">
@@ -929,8 +931,8 @@
   {:else}
     <div bind:this={rootEl} class="flex-1 min-h-0 flex max-md:flex-col">
       <!-- LEFT: mode + settings. -->
-      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
-        <div class="flex items-center gap-2 px-3 h-10 border-b border-card-border-inner shrink-0">
+      <aside class="w-[19.375rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail max-md:border-b border-card-border-inner">
+        <div class="flex items-center gap-2 px-3 h-10 shrink-0">
           <div class="seg w-full" role="group" aria-label="Mode">
             {#each modes as m (m)}
               <button class="flex-1" aria-pressed={mode === m} onclick={() => modeStore.set(m)}>
@@ -989,7 +991,7 @@
                   <button type="submit" class="btn btn--sm shrink-0" disabled={!linkText.trim() || sourceBusy}>Fetch</button>
                 {/if}
               </form>
-              {#if linkBusy}<span class="reason-shimmer-white text-micro">Downloading the audio…</span>{/if}
+              {#if linkBusy}<span class="text-label text-txtsecondary">Downloading the audio…</span>{/if}
               {#if source?.link}
                 <a href={source.link} target="_blank" rel="noopener noreferrer" class="truncate text-micro text-txtsecondary hover:text-txtmain underline">{source.link}</a>
               {/if}
@@ -1055,14 +1057,14 @@
                 <label class="flex items-center gap-2 text-micro text-txtsecondary">
                   Strength
                   <input type="range" min="0" max="1" step="0.05" bind:value={repaintStrength} class="flex-1 accent-primary" />
-                  <span class="font-mono tabular-nums w-8 text-right">{repaintStrength.toFixed(2)}</span>
+                  <span class="tabular-nums w-8 text-right">{repaintStrength.toFixed(2)}</span>
                 </label>
               </div>
             {:else if editTask === "cover"}
               <label class="flex items-center gap-2 text-micro text-txtsecondary" use:tip={"How much of the source's structure the cover keeps"}>
                 Source strength
                 <input type="range" min="0" max="1" step="0.05" bind:value={coverStrength} class="flex-1 accent-primary" />
-                <span class="font-mono tabular-nums w-8 text-right">{coverStrength.toFixed(2)}</span>
+                <span class="tabular-nums w-8 text-right">{coverStrength.toFixed(2)}</span>
               </label>
             {/if}
           {/if}
@@ -1077,7 +1079,7 @@
                 bind:value={$lyricsStore}
                 rows="7"
                 placeholder={"[verse]\nWe rise with the morning light\n\n[chorus]\n…"}
-                class="{inputCls} resize-y font-mono leading-relaxed min-h-[6rem]"
+                class="{inputCls} resize-y tabular-nums leading-relaxed min-h-[6rem]"
               ></textarea>
             </div>
 
@@ -1096,7 +1098,7 @@
                     inputmode="numeric"
                     bind:value={seedText}
                     placeholder="random"
-                    class="{inputCls} font-mono {seedInvalid ? '!border-error' : ''}"
+                    class="{inputCls} tabular-nums {seedInvalid ? '!border-error' : ''}"
                   />
                   <button
                     class="icon-btn shrink-0"
@@ -1122,7 +1124,7 @@
                     <input type="number" min="1" step="1" bind:value={$stepsStore} placeholder="model" class={inputCls} />
                   </label>
                   <label class="flex flex-col gap-0.5 text-micro text-txtsecondary">
-                    Guidance
+                    Guidance scale
                     <input type="number" min="0" step="0.1" bind:value={$guidanceStore} placeholder="model" class={inputCls} />
                   </label>
                   <label class="flex flex-col gap-0.5 text-micro text-txtsecondary">
@@ -1167,12 +1169,12 @@
         {/if}
         <!-- One volume for every player on the page, the source clip included. It
              lives here, apart from the takes, so it reads as the page's volume. -->
-        <div class="shrink-0 flex items-center gap-2 px-3 h-10 border-t border-card-border-inner" use:tip={"Playback volume for every player: the source clip and all takes"}>
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0">Volume</span>
+        <div class="shrink-0 flex items-center gap-2 px-3 h-10" use:tip={"Playback volume for every player: the source clip and all takes"}>
+          <span class="text-micro font-medium text-txtsecondary shrink-0">Volume</span>
           <VolumeX class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
           <input type="range" min="0" max="1" step="0.01" bind:value={$volumeStore} class="flex-1 min-w-0 accent-primary" aria-label="Playback volume, all players" />
           <Volume2 class="w-3.5 h-3.5 text-txtsecondary shrink-0" />
-          <span class="font-mono text-micro text-txtsecondary tabular-nums w-9 text-right shrink-0">{Math.round($volumeStore * 100)}%</span>
+          <span class="text-label text-txtsecondary tabular-nums w-9 text-right shrink-0">{Math.round($volumeStore * 100)}%</span>
         </div>
       </aside>
 
@@ -1198,10 +1200,10 @@
       <!-- RIGHT: takes grid over the composer. -->
       <div class="flex-1 min-w-0 flex flex-col min-h-0 px-6 max-md:px-3">
         <div class="flex items-center gap-2.5 h-10 shrink-0">
-          <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Takes</span>
-          <span class="font-mono text-micro text-txtsecondary tabular-nums">{turns.length}</span>
+          <span class="text-micro font-medium text-txtsecondary">Takes</span>
+          <span class="text-label text-txtsecondary tabular-nums">{turns.length}</span>
           <div class="ml-auto flex items-center gap-2">
-            <label class="shrink-0 flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary cursor-pointer" use:tip={"Auto-play new takes"}>
+            <label class="shrink-0 flex items-center gap-1.5 text-micro font-medium text-txtsecondary cursor-pointer" use:tip={"Auto-play new takes"}>
               <Toggle size="sm" bind:checked={$autoPlayStore} />
               Auto-play
             </label>
@@ -1224,7 +1226,7 @@
                 {@const ti = item.ti}
                 {@const done = !!(t.audio || t.stems || (t.task === "transcribe" && t.score))}
                 {@const pending = !done && !t.error && gen?.id === $activeMusicChatId && gen?.ti === ti}
-                <div class="relative min-w-0 rounded-[0.625rem] border border-card-border bg-surface p-3 flex flex-col gap-2 {t.stems ? 'xl:col-span-2' : ''} {menuIdx === ti ? 'z-30' : ''}">
+                <div class="relative min-w-0 rounded-[1.125rem] bg-surface p-3 flex flex-col gap-2 {t.stems ? 'xl:col-span-2' : ''} {menuIdx === ti ? 'z-30' : ''}">
                   <p class="text-[0.8125rem] leading-snug text-txtmain whitespace-pre-wrap line-clamp-2 min-h-[2.25rem] pr-6">
                     {#if t.task === "separate"}
                       <span class="text-txtsecondary">Stems of</span> {t.sourceLabel || "a clip"}
@@ -1251,7 +1253,7 @@
                       {/each}
                     </div>
                   {:else if t.task === "transcribe" && t.score}
-                    <pre class="max-h-40 overflow-auto pretty-scroll rounded bg-background border border-card-border-inner p-2 font-mono text-micro leading-relaxed text-txtmain whitespace-pre">{t.score}</pre>
+                    <pre class="max-h-40 overflow-auto pretty-scroll rounded bg-field p-2 font-mono text-micro leading-relaxed text-txtmain whitespace-pre">{t.score}</pre>
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <button class="btn btn--sm btn--primary inline-flex items-center gap-1.5" onclick={() => useScore(t)} disabled={isGenerating || !modelsFor.create.some((m) => !!m.capabilities?.music_score)} use:tip={"Put this score in the Create form"}>
                         <FileText class="w-3.5 h-3.5" /> Use this score
@@ -1269,27 +1271,27 @@
                   {:else if pending}
                     <div class="flex items-center justify-between gap-2 h-8">
                       <div class="flex items-center gap-2 text-txtsecondary">
-                        <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                        <span class="reason-shimmer-white font-medium text-xs">{t.task === "separate" ? "Separating…" : t.task === "transcribe" ? "Transcribing…" : t.task === "generate" ? "Composing…" : "Editing…"}</span>
+                        <LedChase />
+                        <span class="text-label font-medium text-txtmain">{t.task === "separate" ? "Separating…" : t.task === "transcribe" ? "Transcribing…" : t.task === "generate" ? "Composing…" : "Editing…"}</span>
                       </div>
-                      <span class="font-mono text-micro text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
+                      <span class="text-label text-txtsecondary tabular-nums">{fmtDur(elapsed)}</span>
                     </div>
                   {:else}
                     <div class="text-error text-xs">{t.task === "transcribe" ? "No score returned." : "No audio returned."}</div>
                   {/if}
 
                   <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                    <span class="shrink-0 rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary">{TASK_LABEL[t.task]}</span>
+                    <span class="shrink-0 text-label text-txtsecondary">{TASK_LABEL[t.task]}</span>
                     {#if t.task === "repaint" && t.start !== undefined}
-                      <span class="shrink-0 font-mono text-micro text-txtsecondary tabular-nums">{t.start}-{t.end === -1 ? "end" : t.end}s</span>
+                      <span class="shrink-0 text-label text-txtsecondary tabular-nums">{t.start}-{t.end === -1 ? "end" : t.end}s</span>
                     {/if}
                     {#if t.sourceLabel && t.task !== "separate" && t.task !== "transcribe" && t.task !== "generate"}
-                      <span class="truncate max-w-[8rem] font-mono text-micro text-txtsecondary" use:tip={`Source: ${t.sourceLabel}`}>← {t.sourceLabel}</span>
+                      <span class="truncate max-w-[8rem] tabular-nums text-label text-txtsecondary" use:tip={`Source: ${t.sourceLabel}`}>← {t.sourceLabel}</span>
                     {/if}
-                    <span class="truncate min-w-0 max-w-[12rem] rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary" use:tip={t.model}>{t.model}</span>
+                    <span class="truncate min-w-0 max-w-[12rem] text-label text-txtsecondary" use:tip={t.model}>{t.model}</span>
                     {#if t.seed !== undefined}
                       <button
-                        class="shrink-0 rounded border border-card-border px-1.5 py-px font-mono text-micro text-txtsecondary hover:text-txtmain hover:border-primary/50"
+                        class="shrink-0 text-label text-txtsecondary hover:text-txtmain"
                         onclick={() => (seedText = String(t.seed))}
                         use:tip={"Pin this seed for the next take"}
                       >
@@ -1297,7 +1299,7 @@
                       </button>
                     {/if}
                     {#if t.secs}
-                      <span class="shrink-0 font-mono text-micro text-txtsecondary tabular-nums" use:tip={"Generation time"}>{fmtDur(Math.round(t.secs))}</span>
+                      <span class="shrink-0 text-label text-txtsecondary tabular-nums" use:tip={"Generation time"}>{fmtDur(Math.round(t.secs))}</span>
                     {/if}
                     <div class="ml-auto flex items-center shrink-0">
                       {#if t.task !== "separate" && t.task !== "transcribe"}
@@ -1381,7 +1383,7 @@
         {#if pageCount > 1}
           <div class="shrink-0 flex items-center justify-center gap-3 pt-2">
             <button class="btn btn--sm" onclick={() => (page = Math.max(1, page - 1))} disabled={page <= 1}>Prev</button>
-            <span class="font-mono text-micro text-txtsecondary tabular-nums">{page} / {pageCount}</span>
+            <span class="text-label text-txtsecondary tabular-nums">{page} / {pageCount}</span>
             <button class="btn btn--sm" onclick={() => (page = Math.min(pageCount, page + 1))} disabled={page >= pageCount}>Next</button>
           </div>
         {/if}
@@ -1411,7 +1413,7 @@
                   {#if scoreJob.error}
                     <span class="truncate min-w-0 text-error" use:tip={scoreJob.error}>{scoreJob.error}</span>
                   {:else}
-                    <span class="reason-shimmer-white text-micro shrink-0">{scoreJob.stage}</span>
+                    <span class="text-label text-txtsecondary shrink-0">{scoreJob.stage}</span>
                   {/if}
                 {:else if scoreError}
                   <span class="truncate min-w-0 text-error">{scoreError}</span>
@@ -1439,7 +1441,7 @@
               </div>
             </div>
           {/if}
-          <div class="rounded-[1.125rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
+          <div class="rounded-[1.75rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-all">
             <textarea
               bind:this={promptEl}
               class="block w-full bg-transparent px-4 pt-3.5 pb-1.5 text-sm leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary pretty-scroll min-h-[3rem] max-h-[calc(40vh/var(--qm-scale))] disabled:opacity-50"
@@ -1489,11 +1491,11 @@
                       {:else}
                         <span class="px-3 py-1.5 text-xs text-txtsecondary leading-snug">Download SheetSage2 to use a song as a reference.</span>
                       {/if}
-                      <div class="my-1 border-t border-card-border-inner"></div>
+                      <div class="my-1"></div>
                       {#if scoreFormat === "abc"}
                         <button class="flex items-center gap-2 px-3 py-1.5 text-left text-txtmain hover:bg-secondary disabled:opacity-50" role="menuitem" disabled={!$scoreLibrary.length} onclick={() => { attachOpen = false; libraryOpen = true; }}>
                           <Library class="w-3.5 h-3.5" /> From the library…
-                          <span class="ml-auto font-mono text-micro text-txtsecondary tabular-nums">{$scoreLibrary.length}</span>
+                          <span class="ml-auto text-label text-txtsecondary tabular-nums">{$scoreLibrary.length}</span>
                         </button>
                       {/if}
                       <label class="flex items-center gap-2 px-3 py-1.5 text-txtmain hover:bg-secondary cursor-pointer">
@@ -1512,8 +1514,6 @@
                     disabled={isGenerating}
                     capabilities={CAP[runMode]}
                     matchAny
-                    ghost
-                    dropUp
                   />
                 {/key}
               </div>
@@ -1539,10 +1539,6 @@
               {/if}
             </div>
           </div>
-          <div class="hidden sm:flex justify-center gap-4 mt-2 text-micro text-txtsecondary select-none">
-            <span><kbd class="font-mono">Enter</kbd> run</span>
-            <span><kbd class="font-mono">Shift+Enter</kbd> new line</span>
-          </div>
         </div>
       </div>
       {/if}
@@ -1561,30 +1557,14 @@
 />
 
 {#if libraryOpen}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) libraryOpen = false; }}>
-    <div class="w-full max-w-md rounded-2xl border border-card-border bg-surface p-5 shadow-xl max-h-[calc(80vh/var(--qm-scale))] flex flex-col gap-3" role="dialog" aria-modal="true" aria-label="Score library">
-      <div class="flex items-center gap-2">
-        <Library class="w-4 h-4 text-txtsecondary" />
-        <span class="font-medium">Sing over a library score</span>
-        <button class="icon-btn ml-auto" onclick={() => (libraryOpen = false)} aria-label="Close"><X class="w-4 h-4" /></button>
-      </div>
-      <div class="min-h-0 overflow-y-auto pretty-scroll -mx-1 px-1">
-        <ScoreList dense onselect={useLibraryScore} />
-      </div>
-    </div>
-  </div>
+  <Dialog title="Sing over a library score" width={30} onclose={() => (libraryOpen = false)}><ScoreList dense onselect={useLibraryScore} /></Dialog>
 {/if}
 
 {#if refsOf}
   {@const rt = refsOf.t}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) refsOf = null; }}>
-    <div class="w-full max-w-lg rounded-2xl border border-card-border bg-surface p-5 shadow-xl max-h-[calc(80vh/var(--qm-scale))] overflow-y-auto pretty-scroll flex flex-col gap-3.5" role="dialog" aria-modal="true" aria-label="References">
-      <div class="flex items-center gap-2">
-        <ScrollText class="w-4 h-4 text-txtsecondary" />
-        <span class="font-medium">References</span>
-        <span class="font-mono text-micro text-txtsecondary">{TASK_LABEL[rt.task]} · {takeLabel(refsOf.ti)}</span>
-        <button class="icon-btn ml-auto" onclick={() => (refsOf = null)} aria-label="Close"><X class="w-4 h-4" /></button>
-      </div>
+  <Dialog title="References" width={34} onclose={() => (refsOf = null)}>
+    {#snippet head()}<span class="truncate text-label text-txtsecondary">{TASK_LABEL[rt.task]}, {takeLabel(refsOf?.ti ?? 0)}</span>{/snippet}
+    <div class="flex flex-col gap-3.5">
 
       {#if rt.prompt}
         <div class="flex flex-col gap-1">
@@ -1607,7 +1587,7 @@
         <div class="flex flex-col gap-1">
           <span class={labelCls}>Lyrics</span>
           {#if rt.lyrics.trim()}
-            <pre class="max-h-48 overflow-auto pretty-scroll rounded bg-background border border-card-border-inner p-2 font-mono text-micro leading-relaxed whitespace-pre-wrap">{rt.lyrics}</pre>
+            <pre class="max-h-48 overflow-auto pretty-scroll rounded bg-field p-2 font-mono text-micro leading-relaxed whitespace-pre-wrap">{rt.lyrics}</pre>
           {:else}
             <span class="text-xs text-txtsecondary">None</span>
           {/if}
@@ -1620,7 +1600,7 @@
             <span class={labelCls}>Score</span>
             <button class="icon-btn ml-auto !w-6 !h-6" onclick={() => copyText(rt.score!)} use:tip={"Copy"} aria-label="Copy score"><Copy class="w-3.5 h-3.5" /></button>
           </div>
-          <pre class="max-h-48 overflow-auto pretty-scroll rounded bg-background border border-card-border-inner p-2 font-mono text-micro leading-relaxed whitespace-pre">{rt.score}</pre>
+          <pre class="max-h-48 overflow-auto pretty-scroll rounded bg-field p-2 font-mono text-micro leading-relaxed whitespace-pre">{rt.score}</pre>
           {#if rt.scoreOrigin}
             <span class="text-micro text-txtsecondary">
               Extracted from
@@ -1648,7 +1628,7 @@
         <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           {#each settingsRows(rt) as [k, v] (k)}
             <span class="text-txtsecondary">{k}</span>
-            <span class="font-mono break-all">{v}</span>
+            <span class="tabular-nums break-all">{v}</span>
           {/each}
         </div>
       </div>
@@ -1657,5 +1637,5 @@
         <p class="text-micro text-txtsecondary leading-snug opacity-80">{DISCLAIMER}</p>
       {/if}
     </div>
-  </div>
+  </Dialog>
 {/if}

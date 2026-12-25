@@ -9,174 +9,151 @@ Implementation gotchas (zoom, `h-screen`, popups) live in `ui-svelte/CLAUDE.md`.
 
 A local inference engine with two faces, one bundle:
 
-- **Operator dashboard**: a dense instrument panel for one person running models on their own GPU.
-  Model catalog, load/unload, per-model tuning, live VRAM / throughput / logs. Read at a glance,
-  often while something else is happening.
-- **Playground**: a per-user studio (chat, image, video, 3D, speech, transcription). Calmer, more
-  space around the content, same tokens and components.
+- **Dashboard**: one person running models on their own graphics card. What is running, what fits,
+  what a model will take, what was asked.
+- **Playground**: a chat with rooms beside it (pictures, video, voice, music, 3D, transcription,
+  decisions), one account per person.
 
-Both run in a browser tab and in a frameless native window (WebView2), at a user-chosen interface
-scale, in dark and light. Often on a LAN box with no internet: nothing may fetch at runtime (fonts
-are bundled).
+They are siblings: the same side menu, page header, tones and controls. Both run in a browser tab
+and in a frameless native window, at a user-chosen interface scale, in dark and light. Often on a
+LAN box with no internet: nothing may fetch at runtime (fonts are bundled).
 
 ## Principles
 
-1. **Density over air, on the dashboard.** This is an operator tool, not a landing page. Small type,
-   tight gaps, many readouts per screen. Do not "open up" a dashboard view by adding padding or
-   splitting it into more cards.
-2. **Data is mono, everything else is sans.** The type split carries meaning (see Typography).
-3. **Colour means state, never decoration.** The accent means "active / your attention". Status
-   colours mean status. Category hues identify model kinds. Nothing gets colour just to look lively.
-4. **Stable layout.** Nothing pops in, fades out or leaves a hole. Readouts render from the first
-   frame with a `-` placeholder and their label; widths are reserved (`min-w-[Nch]`). Signal state
-   with colour on the value, not opacity on the group. Panels that switch content keep a fixed
-   height so the page never jumps.
-5. **Labels stay.** A number without its label is unreadable. Never shed labels at narrow widths or
-   hide them behind hover.
-6. **Flat.** Hairline borders separate things; resting shadows do not. Shadows are only for things
-   that float (popups, menus, modals).
-7. **One component per job.** A shared class exists for buttons, segmented controls, chips, tiles,
-   cards, popups. Use it; do not hand-roll a lookalike with utilities.
+1. **Calm.** Two tones and space do the separating. No outline around a thing its tone already
+   shows, no rule between things a gap already splits, no box inside a box.
+2. **Bars show amounts, LEDs show activity.** Memory is always a segmented bar with its numbers. Lit
+   dots always mean "something is happening" (or, at rest, "this is where it happens"). Never dots
+   for an amount, never an animated bar for activity.
+3. **Every number carries its unit** (`17.6 GB`, `58 tokens/s`, `34k of 100k`), at every width.
+4. **The engine's own names.** A setting or a measurement is called what llama.cpp (or sd.cpp, Strata)
+   calls it: Parallel slots, KV cache, prompt processing. Whoever looks for it knows that word, and it
+   is what the documentation and the log use. What it means goes in the tooltip on the name, with the
+   flag and what happens when it is unset; never in a friendlier name, never in a line under the row.
+5. **Colour means state, never decoration.** Orange is "active, or yours to press". Everything else
+   is a neutral.
+6. **Details beside, not on top.** Picking a row fills the panel at the right. A dialog is for a
+   confirmation or a long text, not for looking at something.
+7. **Stable layout.** Readouts render from the first frame with a `-`; widths are reserved; signal
+   state with the value's colour, not with opacity on the group.
+8. **One component per job.** Shared classes and components exist for buttons, segmented controls,
+   selects, sliders, bars, page headers. Use them; do not hand-roll a lookalike.
 
 ## Themes
 
-Two themes, switched by `data-theme` on the root. Neither is a derived copy of the other.
+Switched by `data-theme` on the root; neither is a derived copy of the other.
 
-| | Dark (default feel) | Light ("paper") |
+| | Dark | Light |
 |---|---|---|
-| Ground | warm near-black `#22201e` | parchment `rgb(240 230 214)` |
-| Accent (`--color-primary`) | flame orange `rgb(255 106 43)` | roasted brown `rgb(120 72 40)` |
-| Text on accent | near-white | near-white |
+| Page and frame | `#1a1a1b` | white |
+| Block (`surface`) | `#242425` | `#f4f3f1` |
+| Accent (`primary`) | `#ff6a2b` | `#d04a08` |
 
-Both are **warm**. No cool greys, no pure `#000` / `#fff` surfaces. The flame/helm identity comes from
-the brand mark (orange helm on dark) and the fire-field activity strip.
+The frame (top row, side menu) is the page's own tone: one plane, nothing drawn between them in
+the playground, one hairline beside the menu on the dashboard.
 
 ## Colour tokens
 
-Always use tokens (Tailwind `bg-surface`, `text-txtsecondary`, `border-card-border`, ...), never
-Tailwind palette colours (`red-500`, `gray-900`): tokens are re-tuned per theme, the palette is not.
-
-**Surfaces, darkest to lightest (dark theme):**
+Always tokens (`bg-surface`, `text-txtsecondary`, ...), never Tailwind palette colours: tokens are
+re-tuned per theme, the palette is not.
 
 | Token | Use |
 |---|---|
-| `background` | the page |
-| `rail` | the status rail: one step BELOW surface, a readout strip, not a card |
-| `surface` / `chrome` | cards, inputs, the title bar and side rails (same tone: chrome reads as one raised plane with the page recessed into it) |
-| `surface-2` | a well nested INSIDE a card (`.well`, a `<pre>` in a card). Always raised above its parent, never sunk below it |
+| `background`, `chrome`, `rail` | the page and its frame, all one tone |
+| `surface` | a block standing on the page: composer, message, menu, card |
+| `surface-2` | a block inside a block, and popups |
+| `sel` | resting fill of a plain button, a chosen segment, an empty track |
+| `side`, `side-page` | the column down the side of a dialog; the variants beside a model's parameters. A list you pick from never shares the tone of what it opens |
+| `field` | a text field or dropdown. See-through, so it works on the page and on a block |
+| `secondary` | hover and chosen rows, see-through like `field` |
+| `txtmain` / `txtsecondary` | content / labels, units, second lines |
+| `primary` (+ `-hover`, `-active`) | the main action, a live thing |
+| `success`, `warning`, `error`, `info` | status only |
+| `seg-model`, `seg-talk`, `seg-work`, `seg-other` | the parts of a memory bar: model, conversation, working space, other |
+| `cat-*` | model kinds, for the few places that need to tell them apart |
+| `card-border`, `card-border-inner` | the edge of something that floats; a rule where a gap cannot do it |
 
-**Text:** `txtmain` for content, `txtsecondary` for labels, units, secondary lines.
-
-**Interactive:** `primary` / `-hover` / `-active` (filled accent); `secondary` / `-hover` / `-active`
-(neutral tinted fill for hover and pressed states); `focus-ring`.
-
-**Borders:** `card-border` (large panels, very faint), `card-border-inner` (rules inside a card),
-`border` (hover / emphasis), `btn-border`, `control-border` (16px ticks and radios, which a panel
-border would lose), `composer-border` / `composer-ring`.
-
-**Status:** `success` (ready / green), `warning` (starting, stopping, queued / amber), `error`
-(stopped, destructive / red), `info`.
-
-**Model categories:** `--color-cat-llm` (gold), `-image` (violet), `-video` (teal), `-3d` (blue),
-`-other` (grey). Five hues is the ceiling. Chat models are gold, deliberately NOT the orange accent:
-LLMs are most of any catalog, and orange there would paint the whole page as a call to action.
-
-**Special:** `speak` / `speak-bg` (read-aloud position), `cite-bg` / `cite-text` (citation chips),
-`dot` (dot-grid texture).
+`btn-border`, `composer-border` and `composer-ring` are transparent on purpose: the hooks stay, the
+lines are gone.
 
 ## Typography
 
-- **Sans (Inter)**: chrome and prose. Headings, labels, buttons, nav, body copy. The body default.
-- **Mono (JetBrains Mono)**: DATA. Model ids, quants, GB / token counts, flags, log lines, launch
-  commands: anything the operator reads as a value. Opt in with `font-mono` at the call site. Numbers
-  that update live also get `tabular-nums`.
-
-Scale, dense-tool sized:
+- **Figtree** for everything a person reads, numbers included (`body` sets `tabular-nums`).
+- **JetBrains Mono** only for text that is copied or compared character by character: launch
+  commands, flags, log lines, paths, addresses. Not a model's name, not `15.7 GB`.
 
 | Token | Size | Use |
 |---|---|---|
-| `text-micro` | 11px | the floor. Uppercase labels, badges, segmented controls, tile sub-lines. Nothing smaller |
-| `text-label` | 12px | section labels (`h6`), nav links |
-| `text-xs` / `text-sm` | 12 / 14px | the working sizes for most UI |
-| `text-lg` | 18px | a tile's big value |
-| `h1`...`h4` | 2xl / xl / lg / base, semibold, tight tracking | page and panel titles; rare |
+| `text-micro` | 12px | the floor |
+| `text-label` | 13px | labels, hints, second lines, small buttons |
+| `text-sm` | 14px | controls, table rows |
+| `text-[0.9375rem]` | 15px | chat text, live status lines |
+| `h1` | 18px | a page's name; `h2` 16px a section's |
 
-`h6` IS the section label: small, uppercase, wide tracking, secondary colour. Headings carry no
-built-in margin; pages space them with flex `gap`. Uppercase + `tracking-wide` is reserved for
-labels, badges and small command buttons, never body text.
+Sentence case everywhere. No uppercase labels, no letter spacing.
 
 ## Spacing and shape
 
-- Spacing is Tailwind's scale, used tightly: `gap-1` / `gap-2` everywhere, `gap-1.5` / `gap-3` for
-  groups, `p-3` / `p-4` for card bodies.
-- **`h-10` (40px) is the row unit.** A sidebar item, the status rail and each page's first toolbar
-  row share it, so chrome and content sit on one horizontal grid. Toolbars that can wrap use
-  `min-h-10`.
-- Radius: `rounded-md` is the default (cards, buttons, inputs, popups). `rounded-lg` for modals and
-  the chrome's inner corner. `rounded-full` for chips, pills, dots, sliders. The composer is the one
-  large-radius element (`rounded-3xl`).
-- **One hairline L separates chrome from page.** The rule sits on the elements below-right of the
-  chrome (`rounded-tl-lg border-t border-l`), never on the title bar or the rail itself, so it curves
-  into the corner. Tone-only separation was tried and rejected.
+- Radius: `rounded-md` 10px rows and small blocks, `rounded-xl` 20px fields, cards and popups,
+  1.375rem messages and dialogs, 1.75rem the composer. Buttons, chips and segments are pills.
+- Side menu rows are 35px (44px on a phone); a page's first row is `PageTop`, its tabs `PageTabs`,
+  its body `Split` (main column, details at the right, stacked when narrow).
 
 ## Components (shared classes in `index.css`)
 
-**Buttons: `.btn` plus modifiers.** Never hand-rolled hover or case utilities.
-
 | Class | When |
 |---|---|
-| `.btn` | the plain button. Hover lifts border and label to the accent |
-| `.btn--primary` | the one main action in a view (filled) |
-| `.btn--primary-outline` | the one affirmative verb in a row of plain buttons, where filled would be too loud |
-| `.btn--ghost` | low emphasis in a busy row; borderless until hovered |
-| `.btn--quiet` | per-row actions in a long list: muted, neutral hover, so N rows do not light up N accents |
-| `.btn--sm` | small command button; always uppercase |
-| `.btn--icon` | glyph-only, keeps the border to align with text buttons |
+| `.btn` | the plain button: a filled pill, no outline |
+| `.btn--primary` | the one main action in a view |
+| `.btn--primary-outline` | a tinted fill (the name is history): the one affirmative verb in a row of plain buttons |
+| `.btn--ghost`, `.btn--quiet` | no fill until hovered; quiet is for per-row actions in a long list |
+| `.btn--sm`, `.btn--icon` | small; glyph only |
 | `.btn--danger` | filled red: ONLY the confirm half of an irreversible pair |
-| `.btn--danger-outline` | a destructive action reachable from everywhere (Unload all) |
+| `.btn--danger-outline` | red text: a destructive action reachable from everywhere |
 | `.btn--danger-hover` | plain until hovered: removing one row's item |
 
-Destructive weight scales with how irreversible the action is. Variant hovers are written
-`:hover:not(:disabled)`.
+Variant hovers are written `:hover:not(:disabled)`.
 
-**Other controls:**
+- `.seg`: one of a few. `.chip-toggle`: any of several. `.icon-btn`: a glyph in a row.
+- `Toggle`: every yes/no. Tick boxes only for picking N of M.
+- `Select` (`bare` = a word with a chevron, for a row of buttons), `Combobox`, `MultiCombobox`: the
+  only dropdowns, sharing `.qm-popup*`. Never a native `<datalist>` (ignores theme and zoom).
+- `KnobSlider`: the number is the knob. A tick marks where the card is full; past it the track is red.
+- `MemoryBar`, `PlanBars`, `CardStage`: amounts, one bar per graphics card.
+- `Dialog`: the one dialog frame. `SettingGroup` + `SettingRow`: a setting is a name and its control on
+  one line, no card around it, the explanation in the name's tooltip. Used by both Settings windows and
+  a model's Parameters.
+- `Palette`: the Ctrl+K search, one per app.
+- `HubAvatar`, `Facts`, `Menu`, `Split`, `PageTop`, `PageTabs`: the rest of a page.
 
-- `.seg`: segmented control, mutually exclusive options, selected child carries `aria-pressed`.
-- `.chip-toggle`: independent multi-select pill; mono, normal case (its labels are flag names).
-- `.icon-btn`: icon-only toolbar affordance, borderless.
-- `Toggle.svelte`: every boolean setting. Checkboxes only for pick-N-of-M lists.
-- `Select.svelte` / `Combobox.svelte`: the only dropdowns. They share the `.qm-popup*` chrome, so a
-  closed list and a free-text-with-suggestions field cannot drift into looking like two widgets.
-  Never a native `<datalist>` (ignores theme and zoom).
-- Ticks, radios and range sliders are fully restyled in `index.css`; native `<select>` chrome is
-  stripped.
+**Icons:** `lucide-svelte`, sized to the text beside them. The brand mark is the rope Q
+(`src/assets/mark.png`); `LedMark` is the same Q in lit dots.
 
-**Containers and readouts:**
+## The LEDs
 
-- `.card`: flat surface, hairline border, no resting shadow; border strengthens on hover.
-- `.well`: raised nested block inside a card.
-- `.tile`: one KPI. Uppercase micro label, big mono value, optional mono sub-line.
-- `.status--{ready,starting,stopping,queued,stopped}`: tinted status badge.
-- `table` (gridded) vs `.data-table` (grid-free, for long scannable catalogues: rows told apart by
-  opt-in hairlines `tr.rule` or alternating bands, because a border on every cell is the
-  spreadsheet tell and competes with the vertical rules that carry meaning).
+One host (`lib/ledCanvas.ts`), only lit dots, **never a dark plate behind them**.
 
-**Icons:** `lucide-svelte`, stroke icons, sized to the text beside them.
+| Component | Says |
+|---|---|
+| `FireField` / `BusyStrip` / `CardStage` | a model working, and when it worked |
+| `LedScene` | the chat is thinking: seven little films, 22x14 dots, a new one every 3 s |
+| `PaintingFire` | a picture being made; the height of the fire is what is left to do |
+| `LedChase` | a small wait inside a row, and the answer still being written |
+| `LedMark` | the Q on an empty chat or a page with nothing running: one run of light on appearing, then one every 30 s |
+| the audio player's waveform | how far a recording has played |
+
+`LiveLine` is the one way to say "wait": a scene and what is being waited for, in words. The fire is
+for models and pictures; it is not a thinking animation.
 
 ## Motion
 
-- Short and functional: colour transitions ~120-200ms, nothing bouncy.
-- **Live-state feedback** (reasoning, generating, loading, searching): `.reason-shimmer` sweeps a
-  brighter band across the label; `.reason-glow` pulses the leading icon; `.thinking-dots` grows
-  `.` `..` `...` in a fixed-width box so the word never shifts.
-- The **fire field** (dashboard activity strip) is the one expressive animation: its intensity is
-  driven by real load / prefill progress and tok/s, not decoration.
-- Every animation honours `prefers-reduced-motion` (stopped or slowed).
+Colour changes 120-200ms, nothing bouncy outside the LEDs. Every animation honours
+`prefers-reduced-motion` (the LED host drops to 6 Hz and tells the drawing to hold still).
 
 ## Accessibility and platform
 
-- Visible `:focus-visible` ring on every control (`--color-focus-ring`), hidden for pointer users.
-- `text-micro` (11px) is the minimum size.
+- Visible `:focus-visible` ring on every control, hidden for pointer users. Text contrast 4.5:1.
+- `text-micro` (12px) is the minimum size.
 - Interface scale is CSS `zoom` on `:root`. Viewport units are always divided by `--qm-scale`, and
   anything positioned from a `getBoundingClientRect()` goes through `lib/uiZoom.ts`.
 - No `-webkit-font-smoothing` override (it thins every glyph on macOS).
@@ -184,26 +161,22 @@ Destructive weight scales with how irreversible the action is. Variant hovers ar
 ## Writing (UI copy and docs)
 
 - No em dashes. Use a colon, comma or parentheses.
-- Labels are nouns, buttons are verbs. Small command buttons are uppercase via `.btn--sm`, not typed
-  in caps.
-- Say what the number is and its unit; prefer `-` over an empty cell or a spinner for "no data yet".
+- Labels are nouns, buttons are verbs, both in sentence case.
+- "picture" and "recording", not "output"; "unload", not "evict"; "main memory", not "host RAM".
+- `-` for "no data yet", never an empty cell.
 
 ## Anti-patterns (reject these)
 
-- Palette colours instead of tokens (`bg-gray-900`, `text-red-500`).
-- Resting drop shadows on cards; glassmorphism; gradients as decoration.
-- Cool grey or pure black/white surfaces; any non-warm neutral.
-- Using the orange accent for categories, emphasis or decoration: it means "active".
-- Cards nested in cards to group things; use a `.well` or a rule.
-- Status-chip soup: one badge per row at most, and only for real state.
-- Labels that disappear at small widths, readouts that mount late, `invisible` placeholders
-  leaving holes.
+- A coloured edge on a chosen row, uppercase kicker labels, a chip around plain metadata.
+- Cards in cards, resting shadows, gradients, glass, a plate behind LEDs.
+- A status dot beside every row. One live thing lights up; the rest is quiet.
+- A slider whose knob is a blank circle, or a memory number without `GB`.
+- Palette colours instead of tokens; orange for categories or decoration.
 - A custom class named after a Tailwind utility (`collapse`, `hidden`, `grid`, ...).
-- A new dropdown, button or toggle style when a shared class exists.
-- Mono for prose, or sans for values.
+- A new dropdown, button or toggle style when a shared one exists.
 
-## Known deviations (debt, not precedent)
+## Known debt
 
-- `MetadataTooltip.svelte` uses `bg-gray-900 text-white`, a palette colour, in both themes.
+- The playground below 768px keeps its older arrangement; its layout was not part of the redesign.
 - `.chat-prose code` names its own mono stack instead of `--font-mono`.
-- Some modals and menus mix `rounded-lg` / `rounded-xl`; `rounded-md` / `rounded-lg` is the intent.
+- Settings keeps its technical wording (Target VRAM, OOM guard).

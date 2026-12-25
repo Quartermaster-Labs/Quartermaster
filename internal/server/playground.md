@@ -117,6 +117,27 @@ the titler spawns the GPU-linked llama binary (CPU-only, but it still enumerates
 router may be swapping a model in for someone else. So the pass gets **one** deadline for the whole
 list, `titlegenMopupBudget` (2.5s); spans it doesn't reach keep the UI's local heuristic.
 
+- A **`paint` delta** (`{prompt,width,height,done,total,left,wait}` or null) is a picture being made; also
+  replayed in the snapshot.
+
+### `turnsmedia.go`: pictures and recordings inside a turn
+
+`create_picture` and `read_aloud`, called by the model or by the composer itself (`turnStart.direct`: the
+turn runs that one tool and never asks the chat model). The client sends which model and which settings
+(`turnPicture`, `turnSpeech`), because the per-model picture table lives in the UI.
+
+- **The tool ends the turn.** The history gets `mediaDoneText` as its result, and nothing is generated
+  after it. Letting the model add a closing line would load it again, evicting the picture model, for one
+  sentence.
+- **Never pushes anyone out.** The requests go through the ordinary scheduler with the turn's
+  `X-Conversation-Id` and patience. While they wait, `waitText` says in words what for (another person's
+  answer, or a model being loaded), read from `modelStateHooks`.
+- Progress is `paintWatch` over sd-server's log, since `/v1/images` has no progress field; the time left
+  is steps left times the pace so far.
+- `read_aloud` splits at sentences (240 chars) and joins the WAVs (`joinWAV`), so a long text neither
+  times out nor degrades. Files go through `storeMedia` like every other upload.
+- `turnsreplay.go` replays both as ordinary tool calls; the replayed text must stay byte-stable (KV prefix).
+
 ### Scheduler hold headers
 
 `streamSSE` stamps two headers the router's scheduler reads (see

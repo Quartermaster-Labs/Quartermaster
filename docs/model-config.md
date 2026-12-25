@@ -1,18 +1,28 @@
 <!-- Generated from internal/server/wiki_articles.json by ui-svelte/scripts/wiki-docs.mjs. Edit the JSON, not this file. -->
 
-# Per-model configuration (the cogwheel editor)
+# Per-model configuration (the Parameters tab)
 
-On the Models page, the cogwheel opens the per-model config editor. It shows the exact launch command and lets you tune **every parameter the backend supports for that model** - the sizer's defaults are just a starting point, and anything you touch becomes a per-model override.
+Every model has its own page. On **Models**, pick a model and press **Adjust** (or double-click its row), or open it from the side menu while it runs. The **Parameters** tab lets you tune **every parameter the backend supports for that model**. What Quartermaster worked out by itself is the starting point, and anything you touch becomes a per-model override.
 
-The knobs are grouped by how often they're needed. The ones you'll reach for first:
+The list at the left holds the model's **variants**: **Default**, which the others follow, and other profiles of the same model that apps can pick per request. Each shows its size and what sets it apart. Pick one to edit it, or press **+** to add one. On a variant, the parameters it sets itself are marked with an orange dot and have an arrow back to Default; **Only its own** hides the rest. See **Config variants (normal vs fleet-wide)**.
 
-- **Context size (ctx)**: how many tokens the model can hold. Bigger ctx uses more KV-cache VRAM.
-- **Target VRAM**: a budget; Quartermaster computes GPU offload (`-ngl` / `--n-cpu-moe`) to fit. Lower target = more layers on CPU = slower but fits smaller cards.
-- **Backend**: which engine runs this model (llama.cpp, vLLM, ...). Leave on auto or pin one; see the Backends article. Config is stored per-backend.
+The two bars at the top show what the model will take with the settings as they stand. They are worked out again while you edit, before anything is saved.
 
-Under **Launch parameters** and **Advanced** you get the rest, and which ones appear depends on what kind of model it is (text, image, speech, embedding...): KV cache quantisation and whether KV lives in RAM, flash attention, speculative decoding, reasoning on/off and its budget, context checkpoints, threads, parallel slots, batch/ubatch sizes, mmap / mlock, a custom chat template, and more. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
+- **VRAM**: **Weights**, **KV cache**, **Compute buffer** and **Other** (drafter, projector and a safety margin).
+- **RAM**: layers or experts that run on the CPU, a KV cache or projector kept in RAM, and llama.cpp's own **host buffers**, which every load has. Host buffers are measured once the model has been loaded, and an upper bound before that. **Prompt cache** is not counted: it starts empty and grows up to its limit (`--cache-ram`, 8 GB unless you set it).
 
-- **Extra args**: a raw passthrough appended to the launch command, for any flag the editor doesn't model. Nothing is off-limits - if the backend accepts it, you can set it here.
-- **Variants**: alternate profiles of the same model (e.g. different ctx tiers) selectable per request, each able to override any of the above.
+Parameters have the names their engine uses. Point at a name for the flag it sets, what it does, and what happens when it is left empty. The ones you will reach for first:
 
-**Save & reload** applies changes live - a running model keeps serving under its old settings and the new ones take effect on its next load. The staging card shows what a running model is *actually* loaded with, which can differ from the pending config until it reloads.
+- **Context size** (`-c`): how many tokens one conversation can hold. More context needs more memory. The slider says up to where it still fits on the card, and its red part does not fit.
+- **CPU MoE layers** (`--n-cpu-moe`, mixture-of-experts models) or **GPU layers** (`-ngl`, others): how the model is divided between VRAM and RAM.
+- **Target VRAM**: a budget for this model; Quartermaster places the model to fit it. Lower means more in RAM, so slower, but it leaves room for a game or another model.
+
+The number on a slider is its knob: drag it, or use the arrow keys. **Automatic** above a slider hands the choice back to Quartermaster.
+
+The rest is grouped under **Context**, **Speed**, **Reasoning and sampling**, **Placement** and **Name and files**, with rarely used ones folded under **Advanced**. Which ones appear depends on the kind of model and its **Backend**, the program that runs it (llama.cpp, vLLM, ...). Settings are stored per backend. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
+
+- **Custom launch arguments**: your own flags, for anything the page does not model. If the backend accepts it, you can set it here. A flag typed here wins over the control for the same thing, which is then dimmed and shows the flag. **Final launch arguments** shows the complete command.
+
+**Save** applies the changes. A running model keeps answering with its old settings, and the new ones are used from its next load. **Reset** removes everything set by hand. Leaving with unsaved changes asks whether to save or discard them.
+
+The other tabs of the page are **Now** (what the model is doing, its speed, how full its context is, and the command it was started with), **Requests** and **Log**.

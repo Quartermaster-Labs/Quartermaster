@@ -14,13 +14,14 @@
    * The download is the ordinary one too: a package's files go to
    * startHubDownload, so resume, pause and the Downloads rail work unchanged.
    */
-  import { Download, Check, AlertTriangle, ExternalLink, Lock, RefreshCw } from "lucide-svelte";
+  import { AlertTriangle, Check, Download, X } from "lucide-svelte";
   import HubAvatar from "./HubAvatar.svelte";
-  import { startHubDownload, humanBytes, type AudioCppFamily, type AudioCppPackage } from "../lib/hubApi";
+  import { gbText } from "../lib/cards";
+  import { startHubDownload, type AudioCppFamily, type AudioCppPackage } from "../lib/hubApi";
   import { hubJobs, refreshHubJobs, isRunningJob } from "../stores/hubJobs";
   import { tip } from "../lib/tooltip";
 
-  let { family }: { family: AudioCppFamily } = $props();
+  let { family, onclose }: { family: AudioCppFamily; onclose: () => void } = $props();
 
   let err = $state<string | null>(null);
 
@@ -49,115 +50,40 @@
   }
 </script>
 
-<!-- Repo header, same shape as the hub's own -->
-<div class="p-4 border-b border-card-border flex items-start gap-3">
-  <HubAvatar {author} source="hf" size="w-11 h-11" />
+<div class="flex items-start gap-4">
+  <HubAvatar {author} source="hf" size="w-12 h-12" />
   <div class="min-w-0 flex-1">
-    <div class="flex items-center gap-2 flex-wrap">
-      <h3 class="font-mono text-sm text-txtmain truncate">{family.displayName}</h3>
-      {#if family.packages[0]?.repo}
-        <a
-          class="text-txtsecondary hover:text-primary transition-colors"
-          href={`https://huggingface.co/${family.packages[0].repo}`}
-          target="_blank"
-          rel="noreferrer"
-          use:tip={"Open on Hugging Face"}
-        >
-          <ExternalLink class="w-3.5 h-3.5" />
-        </a>
-      {/if}
-      {#if family.packages.some((p) => p.gated)}
-        <span class="status status--starting"><Lock class="w-3 h-3" /> gated: accept the license first</span>
-      {/if}
-      {#if family.status && family.status !== "supported"}
-        <!-- Upstream's own confidence in the family, passed through verbatim:
-             "experimental" there means the same here. -->
-        <span class="font-mono text-[0.6rem] uppercase tracking-wide text-warning">{family.status}</span>
-      {/if}
-    </div>
-    <div class="text-[0.7rem] text-txtsecondary">{author}</div>
-    <div class="mt-1.5 flex items-center gap-3 text-[0.65rem] text-txtsecondary tabular-nums">
-      <span class="font-mono px-1.5 py-px rounded bg-secondary/70 text-txtmain">{family.task || family.category || "audio"}</span>
-      <span>{family.family}</span>
-      {#if family.languages?.length}
-        <span class="truncate">{family.languages.join(", ")}</span>
-      {/if}
-    </div>
-    {#if family.description}
-      <p class="mt-2 text-xs text-txtsecondary">{family.description}</p>
-    {/if}
-    {#if !family.supported}
-      <!-- Listed rather than hidden: "the engine can run this, the app cannot
-           serve it yet" is information, and the two causes need different fixes. -->
-      <p class="mt-2 inline-flex items-start gap-1 text-[0.7rem] text-warning">
-        <AlertTriangle class="w-3 h-3 shrink-0 mt-0.5" />
-        {family.reason}
-      </p>
-    {/if}
+    <h2 class="truncate">{family.displayName}</h2>
+    <p class="mt-0.5 flex flex-wrap gap-x-3 text-sm text-txtsecondary">
+      <span>{author}</span>
+      {#if family.languages?.length}<span class="truncate">{family.languages.join(", ")}</span>{/if}
+      <!-- Upstream's own confidence in the family, word for word. -->
+      {#if family.status && family.status !== "supported"}<span class="text-warning">{family.status}</span>{/if}
+    </p>
+    {#if family.packages.some((p) => p.gated)}<p class="mt-1 text-sm text-warning">Its makers ask you to accept their terms on Hugging Face first.</p>{/if}
   </div>
+  {#if family.packages[0]?.repo}<a class="btn shrink-0" href={`https://huggingface.co/${family.packages[0].repo}`} target="_blank" rel="noreferrer">Hugging Face</a>{/if}
+  <button class="icon-btn shrink-0" aria-label="Close" onclick={onclose}><X size={18} /></button>
 </div>
+{#if family.description}<p class="mt-5 max-w-[46rem] text-sm text-txtsecondary">{family.description}</p>{/if}
+<!-- Listed rather than hidden: "the engine runs this, the app cannot serve it yet" is
+     information, and the two causes need different fixes. -->
+{#if !family.supported}<p class="mt-3 flex items-start gap-2 text-sm text-warning"><AlertTriangle size={16} class="mt-0.5 shrink-0" />{family.reason}</p>{/if}
+{#if err}<p class="mt-4 rounded-lg bg-error/10 px-4 py-3 text-sm text-error">{err}</p>{/if}
 
-<!-- File picker: the same data-table the repo page uses, minus the Estimate
-     column. The planner behind it is LLM-shaped (layers, KV, expert share); a
-     TTS or ASR gguf has none of that, so a verdict there would be a confident
-     wrong number. -->
-<div class="p-4 border-b border-card-border">
-  {#if err}
-    <div class="mb-3 text-xs text-danger">{err}</div>
-  {/if}
-  <table class="data-table -mx-2 w-[calc(100%+1rem)] text-xs">
-    <thead>
-      <tr class="rule text-txtsecondary text-left">
-        <th class="text-micro font-medium uppercase tracking-wide pb-1.5 pl-2 pr-3">Build</th>
-        <th class="text-micro font-medium uppercase tracking-wide pb-1.5 px-3 whitespace-nowrap">Size</th>
-        <th class="pr-2"></th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each family.packages as p (p.id)}
-        {@const st = pkgState(p)}
-        <tr class="rule hover:bg-secondary/30 transition-colors">
-          <td class="py-2.5 pl-2 pr-3 align-top font-mono text-txtmain">
-            <span class="break-all">{p.displayName}</span>
-            {#if p.default}
-              <span class="ml-1 rounded bg-secondary px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-txtsecondary" use:tip={"Upstream's recommended build for this model"}>
-                recommended
-              </span>
-            {/if}
-            {#if p.files.length > 1}
-              <!-- Not "parts" like a sharded gguf: these are a model and the
-                   sidecars it cannot load without, downloaded as one job. -->
-              <span class="text-[0.65rem] text-txtsecondary" use:tip={p.files.join("\n")}>· {p.files.length} files</span>
-            {/if}
-            {#if p.local}
-              <span
-                class="ml-1 inline-flex items-center gap-0.5 rounded bg-success/15 px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-success"
-                use:tip={"Already in your models folder, nothing to download"}
-              >
-                <Check class="w-2.5 h-2.5" /> downloaded
-              </span>
-            {/if}
-          </td>
-          <td class="py-2.5 px-3 align-top tabular-nums text-txtsecondary whitespace-nowrap">
-            {p.sizeBytes ? humanBytes(p.sizeBytes) : "—"}
-          </td>
-          <td class="py-2.5 pl-3 pr-2 align-top text-right whitespace-nowrap">
-            {#if st === "downloading"}
-              <RefreshCw class="w-3.5 h-3.5 animate-spin text-txtsecondary inline-block" />
-            {:else}
-              <button
-                class="icon-btn"
-                disabled={st === "local"}
-                use:tip={st === "local" ? "Already in your models folder" : `Download ${p.displayName}`}
-                aria-label={`Download ${p.displayName}`}
-                onclick={() => download(p)}
-              >
-                <Download class="w-3.5 h-3.5" />
-              </button>
-            {/if}
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+<!-- No fit column: the planner behind it is made for chat models. -->
+<h3 class="mt-7 text-base">Files</h3>
+<div class="mt-1">
+  {#each family.packages as p (p.id)}
+    {@const st = pkgState(p)}
+    <div class="grid min-h-11 grid-cols-[minmax(0,1fr)_auto_5rem_2.5rem] items-center gap-4 border-b border-border/60 text-sm last:border-b-0">
+      <span class="truncate" use:tip={p.files.join("\n")}>{p.displayName}</span>
+      <span class="text-txtsecondary">{p.default ? "Recommended" : ""}</span>
+      <span class="text-right tabular-nums">{p.sizeBytes ? gbText(p.sizeBytes / 2 ** 30) : "-"}</span>
+      <span class="flex justify-end">
+        {#if st === "local"}<span class="grid h-8 w-8 place-items-center" use:tip={"In your models folder"}><Check size={16} class="text-success" /></span>
+        {:else}<button class="icon-btn" disabled={st === "downloading"} use:tip={st === "downloading" ? "Downloading" : "Download"} aria-label={`Download ${p.displayName}`} onclick={() => download(p)}><Download size={16} /></button>{/if}
+      </span>
+    </div>
+  {/each}
 </div>

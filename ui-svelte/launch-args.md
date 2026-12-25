@@ -3,7 +3,7 @@
 Status: **implemented** (phases 1-6, see Phases below); the editor half covers llama-server and
 sd-server, and only the audio and SAM forms are still on the old box. Supersedes the two-way
 launch-parameters box in
-`ModelConfigModal.svelte`. Issue #38 (mmap flipping back on, `-cram` duplicating on each save) is one
+`ModelParameters.svelte`. Issue #38 (mmap flipping back on, `-cram` duplicating on each save) is one
 of the symptoms this shape removes.
 
 Goal: the user can write any backend flag, in their own order and spelling, and it is applied exactly
@@ -23,7 +23,7 @@ quartermaster would spawn, not an independent store.
 - **Emitter** (`internal/autogen/generate_cmd.go`, `buildCmdLines` / `RenderSoloCmd`): turns the
   override plus model metadata into the argv stored as `cmd:` in the generated `config.yaml`.
   `internal/process/process_command.go` shlex-splits it at spawn; there is no shell.
-- **Editor** (`ui-svelte/src/components/ModelConfigModal.svelte`): `onCmdBlur` parses the visible
+- **Editor** (`ui-svelte/src/components/ModelParameters.svelte`): `onCmdBlur` parses the visible
   text back into fields with `parseCmdFields` (`ui-svelte/src/components/modelCmdForm.ts`); field
   changes re-render the box through `POST /api/models/{id}/preview` (`handleAPIModelCmdPreview`,
   debounced 150 ms); Save writes the override, regenerates the config and reloads.
@@ -43,10 +43,10 @@ Five mechanisms exist whose whole job is to paper over the round trip:
 | Mechanism | Where | Papers over |
 |---|---|---|
 | `IGNORE_VALUE` / `IGNORE_BOOL` | `modelCmdForm.ts` | flags that legalise a text edit without pinning a field (and are silently dropped otherwise) |
-| delta helpers (`cmsEdit`, `ckptEdit`, `samplerDelta`, `genDefaultKv`, `genDefaultNum`) | `ModelConfigModal.svelte` | "did the user write this, or is it just the rendered default?" |
+| delta helpers (`cmsEdit`, `ckptEdit`, `samplerDelta`, `genDefaultKv`, `genDefaultNum`) | `ModelParameters.svelte` | "did the user write this, or is it just the rendered default?" |
 | hoists (`hoistChatTemplate`, `hoistCms`) plus `hoistCmsFromExtra` | `modelCmdForm.ts`, `generate_cmd.go` | recover a flag the parser moved into `extraArgs` |
-| tri-state inference (`mmapInheritOn`, `variantMmapInherit`) | `ModelConfigModal.svelte` | whether a boolean was pinned, guessed by reading the effective command |
-| per-variant command fetches | `ModelConfigModal.svelte` | keep a variant pane from rendering the base model's command |
+| tri-state inference (`mmapInheritOn`, `variantMmapInherit`) | `ModelParameters.svelte` | whether a boolean was pinned, guessed by reading the effective command |
+| per-variant command fetches | `ModelParameters.svelte` | keep a variant pane from rendering the base model's command |
 
 Each one answers that question differently, so each has a failure mode. The bug classes:
 
@@ -244,7 +244,7 @@ never a confirm. Rationale: the text is the user's, the API is used by qm-tools 
 and a hard reject would trap a real flag the checked-in table has not learned yet.
 
 Implemented (`internal/autogen/validate.go`, `RenderSoloCmdLayers`; pane + save guard in
-`LaunchArgsPanes.svelte` / `ModelConfigModal.svelte`). The startup check landed 2026-09-13
+`LaunchArgsPanes.svelte` / `ModelParameters.svelte`). The startup check landed 2026-09-13
 (`internal/server/flagcheck.go`): at boot every llama-server command in the running config is
 validated against the installed binary's `--help`, and a flag the emitter writes that this build
 dropped (or a typo that got saved anyway) is logged as a warning naming the model, so the failure is
@@ -286,7 +286,7 @@ the new meaning.
    (`LaunchArgsPanes.svelte`; `parseCmdFields`, `IGNORE_VALUE`/`IGNORE_BOOL` and their tests deleted).
 3. **Controls**: write tokens, presence-based pins, reset to auto, plumbing confirmations. The
    read-only half landed 2026-09-13 (`knobTokens`/`lockedBool` in `modelCmdForm.ts`, `knobBadge` in
-   `ModelConfigModal.svelte`): an owned control is disabled, dimmed and badged with the flag, and a
+   `ModelParameters.svelte`): an owned control is disabled, dimmed and badged with the flag, and a
    toggle follows the token's on/off. Default tab including Advanced is covered; the variant tab is
    not.
 4. **Validation UI**: inline issues + save confirm done (2026-09-13); the startup check landed the

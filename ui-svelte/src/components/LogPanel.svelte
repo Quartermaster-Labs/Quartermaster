@@ -166,13 +166,13 @@
 
 <!-- No card: the Observe page is full-bleed, so the panel IS the surface -
      one or two of them tiling the whole area, split by the resizer. -->
-<div class="bg-surface flex flex-col h-full w-full">
+<div class="flex flex-col h-full w-full">
   <!-- Toolbar -->
-  <div class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-card-border-inner">
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-7 pr-5 min-h-12 shrink-0 snug:px-4">
     {#if header}
       {@render header()}
     {:else}
-      <h6 class="truncate">{title}</h6>
+      <h6 class="shrink-0">{title}</h6>
     {/if}
     {#if subtitle}
       <span
@@ -180,7 +180,7 @@
         use:tip={subtitle}
         aria-label={subtitle}><HelpCircle size={12} /></span>
     {/if}
-    <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary shrink-0">
+    <span class="text-micro font-medium text-txtsecondary shrink-0">
       {lineCount.toLocaleString()} lines{#if filterRegex && lineCount !== totalLines}<span class="text-primary"> / {totalLines.toLocaleString()}</span>{/if}
     </span>
 
@@ -220,7 +220,7 @@
                 </button>
               {/if}
             </div>
-            {#if badRegex}<span class="font-mono text-[0.6rem] text-error shrink-0">bad re</span>{/if}
+            {#if badRegex}<span class="font-mono text-micro text-error shrink-0">bad re</span>{/if}
             <button class="icon-btn shrink-0" onclick={closeFilter} aria-label="Close filter"><X size={14} /></button>
           </div>
         {/if}
@@ -242,7 +242,7 @@
     <!-- Auto-follow is suspended while scrolled up; this jumps back and resumes. -->
     {#if userScrolledUp}
       <button
-        class="absolute bottom-3 right-4 inline-flex items-center gap-1 rounded-full border border-card-border bg-surface px-2.5 py-1 font-mono text-[0.65rem] uppercase tracking-wide text-txtsecondary shadow-sm hover:text-primary hover:border-primary transition-colors"
+        class="absolute bottom-3 right-4 inline-flex items-center gap-1 rounded-full border border-card-border bg-surface px-2.5 py-1 font-mono text-micro text-txtsecondary shadow-sm hover:text-primary hover:border-primary transition-colors"
         onclick={jumpToBottom}
       ><ArrowDown size={12} /> Live</button>
     {/if}

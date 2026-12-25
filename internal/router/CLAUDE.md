@@ -44,6 +44,10 @@ two knobs that belong to opposite sides of the trade:
   in-flight request drains, `OnServeDone` marks it un-evictable for one window. Sized to a *tool
   call*, not a model load: a window shorter than the real gap never fires at all, because the next
   round always arrives after it lapsed.
+- **A hold does not block its own conversation** (`holdConv`, from `X-Conversation-Id`). A chat turn that
+  makes a picture asks for another model while its own hold protects the chat model; without this it
+  waited out its own hold. Someone else's hold, and any request still running, count as before. A hold
+  armed by a second conversation, or by a lease, belongs to nobody and blocks everyone.
 - **Waiter patience** (`patienceDefault`, 5min; `fifo.patienceMs`, `X-QM-Patience-Ms`). A hold is
   renewed by every round, so on its own it would let one loop keep the GPU forever. A queued request
   stops honouring holds once it has waited out its patience, preempts the incumbent, and becomes the

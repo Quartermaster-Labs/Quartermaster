@@ -14,6 +14,7 @@
   import { selectedTabStore, selectedModelStore, type PlaygroundTab } from "../stores/playground";
   import { userPref } from "../stores/prefs";
   import { isEmbedded, embedTabId, postToShell } from "../lib/embed";
+  import { noMenu } from "../lib/windowRow";
   import { guardWindowDrop } from "../lib/dropZone";
   import Login from "./Login.svelte";
   import PlaygroundShell from "./PlaygroundShell.svelte";
@@ -58,10 +59,16 @@
         startChat(model);
       }
     }
+    // The window's "New chat" button: a tab of its own, on a chat of its own.
+    const fresh = p.has("new");
+    if (fresh) {
+      selectedTabStore.set("chat");
+      startChat(undefined, true);
+    }
     // The embed params survive the strip: they are what makes this document a
     // tab, and a frame that reloads without them comes back as a stray copy of
     // the playground with a title bar of its own.
-    if (model || tab) {
+    if (model || tab || fresh) {
       const keep = new URLSearchParams();
       for (const k of ["qmtab", "qmshell"]) {
         const v = p.get(k);
@@ -146,6 +153,11 @@
     postToShell({ type: "qm-tab-state", tab: embedTabId, label: threadTitle || "Playground", busy });
   });
 
+  // Sign-in and loading have no side menu for the window's tabs to start beside.
+  $effect(() => {
+    if (!$me || !chatsLoaded) noMenu();
+  });
+
   $effect(() => {
     const state = busy ? "\u26A1" : "\u2705";
     // Empty segments drop out, so the login screen and the audio tab get a clean
@@ -159,8 +171,8 @@
 {:else if !$me}
   <Login />
 {:else if !chatsLoaded}
-  <div class="h-screen flex items-center justify-center bg-background text-txtsecondary font-mono text-sm">
-    Loading…
+  <div class="h-screen flex items-center justify-center bg-background text-sm text-txtsecondary">
+    Reading your chats
   </div>
 {:else}
   <PlaygroundShell />

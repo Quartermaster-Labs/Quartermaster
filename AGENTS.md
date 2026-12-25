@@ -38,6 +38,7 @@ Logic under `internal/`. Each subsystem has its own `CLAUDE.md` — read that fo
 | audio.cpp catalog | `internal/audiocpp/specs.go` (package doc) | Reads the `model_specs/` catalog that ships INSIDE an installed audio.cpp, so the browser can offer its ~70 families as downloads |
 | Document render | `internal/docrender/docrender.go` (package doc) | Markdown to a styled HTML page, HTML to PDF through headless Edge/Chromium, and the CSP that model-written HTML is opened with. Backs the chat's `create_file` tool |
 | PE imports | `internal/peimports/peimports.go` (package doc) | Walks a Windows binary's import graph to name the DLL it is missing — turns a silent `0xC0000135` exit into "needs the AMD ROCm/HIP runtime" |
+| Linux app icon | `internal/appicon/appicon.go` (package doc) | The menu and taskbar icon: written by setup, brought up to date by the server after an update |
 | Process priority | `internal/priority/priority.go` (package doc) | Lifts a server started at below-normal priority back to normal (Windows) before it launches any engine, because low priority throttles disk reads |
 | App paths | `internal/apppaths/apppaths.go` (package doc) | The one answer to "where does state live": install-relative for a packaged install, per-user config/data/cache dirs for a bare binary |
 | Cache | [`internal/cache/CLAUDE.md`](internal/cache/CLAUDE.md) | FIFO byte cache |

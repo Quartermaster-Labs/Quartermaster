@@ -45,7 +45,7 @@ describe("fmtDur", () => {
 describe("parseSdProgress", () => {
   it("reports the preparing state with no markers", () => {
     expect(parseSdProgress("nothing here", 20)).toEqual({
-      label: "Preparing…",
+      label: "Getting ready",
       phase: null,
       step: 0,
       totalSteps: 0,

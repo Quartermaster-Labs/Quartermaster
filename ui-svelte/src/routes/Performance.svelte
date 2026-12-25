@@ -1,526 +1,159 @@
 <script lang="ts">
-  import { tip } from "../lib/tooltip";
+  // How hard the machine worked: one row per reading, all on one time axis, so a
+  // moment can be read across the card, its memory and the processor.
   import { onMount } from "svelte";
   import { fetchPerformance } from "../stores/api";
-  import { persistentStore } from "../stores/persistent";
+  import { cards } from "../stores/cards";
   import { observeWindowIdx, OBSERVE_WINDOWS } from "../stores/observe";
-  import { RefreshCw, Cpu, Gauge, MemoryStick } from "lucide-svelte";
-  import type { SysStat, GpuStat } from "../lib/types";
-  import PerformanceChart from "../components/PerformanceChart.svelte";
+  import { buckets, paths, type Point } from "../lib/trace";
+  import type { GpuStat, SysStat } from "../lib/types";
 
-  const COLORS = [
-    "#3b82f6",
-    "#ef4444",
-    "#10b981",
-    "#f59e0b",
-    "#8b5cf6",
-    "#ec4899",
-    "#06b6d4",
-    "#84cc16",
-    "#f97316",
-    "#14b8a6",
-    "#a855f7",
-    "#e11d48",
-    "#0ea5e9",
-    "#eab308",
-    "#d946ef",
-    "#22d3ee",
-  ];
+  const N = 240;
+  const POLL_MS = 5000;
+  const KEEP = 20_000;
 
-  const INTERVALS = [
-    { label: "Off", ms: 0 },
-    { label: "5s", ms: 5000 },
-    { label: "10s", ms: 10000 },
-    { label: "30s", ms: 30000 },
-    { label: "60s", ms: 60000 },
-  ] as const;
+  let sys = $state.raw<SysStat[]>([]);
+  let gpu = $state.raw<GpuStat[]>([]);
+  let now = $state(Date.now());
+  let loaded = $state(false);
 
-  let selectedInterval = persistentStore("perf-refresh-interval", 0);
-  let sysData = $state<SysStat[]>([]);
-  let gpuData = $state<GpuStat[]>([]);
-  let refreshing = $state(false);
-
-  let pollTimer: ReturnType<typeof setInterval> | null = null;
-  let visible = $state(true);
-  let mounted = $state(false);
-
-  function cutoffTime(): number {
-    const ms = OBSERVE_WINDOWS[$observeWindowIdx]?.ms ?? 0;
-    return ms <= 0 ? 0 : Date.now() - ms;
-  }
-
-  function formatDelta(ts: string, refTime: number): string {
-    const diffMs = new Date(ts).getTime() - refTime;
-    const diffSec = Math.round(diffMs / 1000);
-    const absSec = Math.abs(diffSec);
-    const sign = diffSec <= 0 ? "-" : "+";
-    if (absSec < 60) return `${sign}${absSec}s`;
-    const min = Math.floor(absSec / 60);
-    const sec = absSec % 60;
-    if (sec === 0) return `${sign}${min}m`;
-    return `${sign}${min}:${sec.toString().padStart(2, "0")}`;
-  }
-
-  const sysLabels = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return [];
-    const refTime = new Date(stats[stats.length - 1].timestamp).getTime();
-    return stats.map((s) => formatDelta(s.timestamp, refTime));
-  });
-
-  async function loadAll() {
-    const resp = await fetchPerformance();
-    if (resp) {
-      sysData = resp.sys_stats ?? [];
-      gpuData = resp.gpu_stats ?? [];
-    }
-  }
-
-  async function loadIncremental() {
-    const lastTs = sysData.length > 0 ? sysData[sysData.length - 1].timestamp : undefined;
-    const resp = await fetchPerformance(lastTs);
-    if (resp) {
-      const newSys = resp.sys_stats ?? [];
-      const newGpu = resp.gpu_stats ?? [];
-      if (newSys.length > 0) {
-        sysData = [...sysData, ...newSys];
-      }
-      if (newGpu.length > 0) {
-        gpuData = [...gpuData, ...newGpu];
-      }
-    }
-  }
-
-  function startPolling() {
-    stopPolling();
-    const ms = INTERVALS[$selectedInterval].ms;
-    if (ms <= 0) return;
-    pollTimer = setInterval(() => {
-      if (visible) {
-        loadIncremental();
-      }
-    }, ms);
-  }
-
-  function stopPolling() {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  function handleVisibility() {
-    visible = !document.hidden;
-    if (visible && mounted) {
-      loadAll().then(() => startPolling());
-    } else {
-      stopPolling();
-    }
-  }
-
-  function handleIntervalChange(i: number) {
-    $selectedInterval = i;
-    if (visible && mounted) {
-      startPolling();
-    }
-  }
-
-  async function manualRefresh() {
-    refreshing = true;
-    await loadIncremental();
-    refreshing = false;
-  }
-
-  $effect(() => {
-    return () => {
-      stopPolling();
+  async function load(): Promise<void> {
+    if (document.hidden) return;
+    const last = [sys.at(-1)?.timestamp, gpu.at(-1)?.timestamp].filter((t): t is string => !!t).sort()[0];
+    const r = await fetchPerformance(last);
+    now = Date.now();
+    loaded = true;
+    if (!r) return;
+    const after = <T extends { timestamp: string }>(old: T[], more: T[] | undefined): T[] => {
+      const end = old.at(-1)?.timestamp ?? "";
+      const add = (more ?? []).filter((x) => x.timestamp > end);
+      return add.length ? [...old, ...add].slice(-KEEP) : old;
     };
-  });
-
+    sys = after(sys, r.sys_stats);
+    gpu = after(gpu, r.gpu_stats);
+  }
   onMount(() => {
-    mounted = true;
-    document.addEventListener("visibilitychange", handleVisibility);
-    loadAll().then(() => startPolling());
-
+    void load();
+    const t = setInterval(() => void load(), POLL_MS);
+    const back = () => void load();
+    document.addEventListener("visibilitychange", back);
     return () => {
-      mounted = false;
-      stopPolling();
-      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", back);
     };
   });
 
-  // --- System charts (filtered by time window) ---
+  const reach = $derived(OBSERVE_WINDOWS[$observeWindowIdx]?.ms ?? 0);
+  const from = $derived(reach ? now - reach : Math.min(now - 60_000, ...[sys[0], gpu[0]].filter(Boolean).map((s) => Date.parse(s.timestamp))));
 
-  const filteredSysStats = $derived(sysData.filter((s) => new Date(s.timestamp).getTime() >= cutoffTime()));
+  interface Row {
+    name: string;
+    colour?: string;
+    values: (number | null)[];
+    max: number;
+    show: (v: number) => string;
+  }
+  function row(name: string, points: Point[], show: (v: number) => string, max = 0, colour?: string): Row | null {
+    const values = buckets(points, from, now, N);
+    // Never reported, or always zero where zero is no reading (a sensor that is absent).
+    const top = Math.max(0, ...values.map((v) => v ?? 0));
+    if (!max && top <= 0) return null;
+    return { name, values, show, colour, max: max || top * 1.15 };
+  }
+  const pct = (v: number) => `${Math.round(v)}%`;
+  const mean = (xs: readonly number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-  const cpuDatasets = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return [];
-    const coreCount = stats[0].cpu_util_per_core.length;
-    const datasets = [];
-    for (let i = 0; i < coreCount; i++) {
-      datasets.push({
-        label: `Core ${i}`,
-        data: stats.map((s) => s.cpu_util_per_core[i]),
-        borderColor: COLORS[i % COLORS.length],
-      });
-    }
-    return datasets;
-  });
-
-  const memSwapDatasets = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return [];
-    return [
-      {
-        label: "Memory Used %",
-        data: stats.map((s) => (s.mem_used_mb / s.mem_total_mb) * 100),
-        borderColor: "#3b82f6",
-      },
-      {
-        label: "Swap Used %",
-        data: stats.map((s) => (s.swap_total_mb > 0 ? (s.swap_used_mb / s.swap_total_mb) * 100 : 0)),
-        borderColor: "#8b5cf6",
-      },
-    ];
-  });
-
-  const latestMemSwap = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return null;
-    const s = stats[stats.length - 1];
-    return {
-      mem_total_mb: s.mem_total_mb,
-      mem_used_mb: s.mem_used_mb,
-      mem_used_pct: ((s.mem_used_mb / s.mem_total_mb) * 100).toFixed(1),
-      swap_total_mb: s.swap_total_mb,
-      swap_used_mb: s.swap_used_mb,
-      swap_used_pct: s.swap_total_mb > 0 ? ((s.swap_used_mb / s.swap_total_mb) * 100).toFixed(1) : null,
+  const groups = $derived.by(() => {
+    const out: { title: string; rows: Row[] }[] = [];
+    const add = (title: string, rows: (Row | null)[]) => {
+      const has = rows.filter((r): r is Row => !!r);
+      if (has.length) out.push({ title, rows: has });
     };
+    for (const c of $cards) {
+      const mine = gpu.filter((g) => g.id === c.id);
+      const of = (f: (g: GpuStat) => number): Point[] => mine.map((g) => ({ t: Date.parse(g.timestamp), v: f(g) }));
+      const total = c.totalGB;
+      add($cards.length > 1 ? c.name : "GPU", [
+        row("Load", of((g) => g.gpu_util_pct), pct, 100),
+        row("VRAM", of((g) => g.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${total.toFixed(1)} GB`, total),
+        row("Temperature", of((g) => g.temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
+        row("VRAM temperature", of((g) => g.vram_temp_c), (v) => `${Math.round(v)} °C`, mine.some((g) => g.vram_temp_c > 0) ? 110 : 0, "var(--color-seg-work)"),
+        row("Power", of((g) => g.power_draw_w), (v) => `${Math.round(v)} W`, 0, "var(--color-seg-work)"),
+      ]);
+    }
+    const all = (f: (s: SysStat) => number): Point[] => sys.map((s) => ({ t: Date.parse(s.timestamp), v: f(s) }));
+    const ram = (sys.at(-1)?.mem_total_mb ?? 0) / 1024;
+    const swap = (sys.at(-1)?.swap_total_mb ?? 0) / 1024;
+    add("Computer", [
+      row("CPU", all((s) => mean(s.cpu_util_per_core ?? [])), pct, 100, "var(--color-seg-talk)"),
+      row("Busiest core", all((s) => Math.max(0, ...(s.cpu_util_per_core ?? []))), pct, 100, "var(--color-seg-talk)"),
+      ram ? row("RAM", all((s) => s.mem_used_mb / 1024), (v) => `${v.toFixed(1)} of ${ram.toFixed(1)} GB`, ram, "var(--color-seg-talk)") : null,
+      row("Swap", all((s) => s.swap_used_mb / 1024), (v) => `${v.toFixed(1)} GB`, sys.some((s) => s.swap_used_mb > 0) ? swap : 0, "var(--color-seg-work)"),
+      row("Network in", rate((s) => s.bytes_recv), net, 0, "var(--color-seg-work)"),
+      row("Network out", rate((s) => s.bytes_sent), net, 0, "var(--color-seg-work)"),
+    ]);
+    return out;
   });
 
-  const loadDatasets = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return [];
-    return [
-      {
-        label: "1 min",
-        data: stats.map((s) => s.load_avg_1),
-        borderColor: "#10b981",
-      },
-      {
-        label: "5 min",
-        data: stats.map((s) => s.load_avg_5),
-        borderColor: "#f59e0b",
-      },
-      {
-        label: "15 min",
-        data: stats.map((s) => s.load_avg_15),
-        borderColor: "#ef4444",
-      },
-    ];
-  });
-
-  const netBandwidthDatasets = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length < 2) return [];
-
-    const ifaceNames = new Set<string>();
-    for (const s of stats) {
-      for (const n of s.net_io ?? []) {
-        ifaceNames.add(n.name);
-      }
+  const net = (v: number) => (v >= 10 ? `${Math.round(v)} Mbit/s` : `${v.toFixed(1)} Mbit/s`);
+  // Counters since boot, over all the adapters, to a rate.
+  function rate(f: (n: SysStat["net_io"][number]) => number): Point[] {
+    const out: Point[] = [];
+    const total = (s: SysStat) => (s.net_io ?? []).reduce((a, n) => a + f(n), 0);
+    for (let i = 1; i < sys.length; i++) {
+      const t = Date.parse(sys[i].timestamp);
+      const dt = (t - Date.parse(sys[i - 1].timestamp)) / 1000;
+      // A counter that went back was reset, which is no traffic.
+      if (dt > 0) out.push({ t, v: Math.max(0, (((total(sys[i]) - total(sys[i - 1])) / dt) * 8) / 1e6) });
     }
-
-    const interfaces = [...ifaceNames].sort();
-    if (interfaces.length === 0) return [];
-
-    const datasets: { label: string; data: number[]; borderColor: string }[] = [];
-    let colorIdx = 0;
-
-    for (const iface of interfaces) {
-      const recvData: number[] = [];
-      const sentData: number[] = [];
-
-      for (let i = 1; i < stats.length; i++) {
-        const prev = stats[i - 1];
-        const curr = stats[i];
-        const prevIO = (prev.net_io ?? []).find((n) => n.name === iface);
-        const currIO = (curr.net_io ?? []).find((n) => n.name === iface);
-
-        if (!prevIO || !currIO) {
-          recvData.push(0);
-          sentData.push(0);
-          continue;
-        }
-
-        const dtMs = new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime();
-        if (dtMs <= 0) {
-          recvData.push(0);
-          sentData.push(0);
-          continue;
-        }
-
-        const dtSec = dtMs / 1000;
-        recvData.push((((currIO.bytes_recv - prevIO.bytes_recv) / dtSec) * 8) / 1_000_000);
-        sentData.push((((currIO.bytes_sent - prevIO.bytes_sent) / dtSec) * 8) / 1_000_000);
-      }
-
-      datasets.push({
-        label: `${iface} in`,
-        data: recvData,
-        borderColor: COLORS[colorIdx % COLORS.length],
-      });
-      colorIdx++;
-      datasets.push({
-        label: `${iface} out`,
-        data: sentData,
-        borderColor: COLORS[colorIdx % COLORS.length],
-      });
-      colorIdx++;
-    }
-
-    return datasets;
-  });
-
-  const netBandwidthLabels = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length < 2) return [];
-    const refTime = new Date(stats[stats.length - 1].timestamp).getTime();
-    return stats.slice(1).map((s) => formatDelta(s.timestamp, refTime));
-  });
-
-  // --- GPU charts (filtered by time window) ---
-
-  const filteredGpuStats = $derived(gpuData.filter((g) => new Date(g.timestamp).getTime() >= cutoffTime()));
-
-  const hasGpuData = $derived(gpuData.length > 0);
-
-  const gpuLabels = $derived.by(() => {
-    const seen = new Set<string>();
-    const labels: string[] = [];
-    const stats = filteredGpuStats;
-    if (stats.length === 0) return [];
-    const refTime = new Date(stats[stats.length - 1].timestamp).getTime();
-    for (const g of stats) {
-      const label = formatDelta(g.timestamp, refTime);
-      if (!seen.has(label)) {
-        seen.add(label);
-        labels.push(label);
-      }
-    }
-    return labels;
-  });
-
-  function buildGpuDatasets(
-    stats: GpuStat[],
-    field: keyof Pick<GpuStat, "gpu_util_pct" | "mem_util_pct" | "temp_c" | "vram_temp_c" | "power_draw_w">,
-  ) {
-    if (stats.length === 0) return [];
-
-    const byId = new Map<number, { name: string; values: number[] }>();
-    for (const g of stats) {
-      if (!byId.has(g.id)) {
-        byId.set(g.id, { name: g.name, values: [] });
-      }
-      byId.get(g.id)!.values.push(g[field] as number);
-    }
-
-    const datasets = [];
-    let colorIdx = 0;
-    for (const [id, entry] of byId) {
-      datasets.push({
-        label: entry.name || `GPU ${id}`,
-        data: entry.values,
-        borderColor: COLORS[colorIdx % COLORS.length],
-      });
-      colorIdx++;
-    }
-    return datasets;
+    return out;
   }
 
-  const gpuUtilDatasets = $derived(buildGpuDatasets(filteredGpuStats, "gpu_util_pct"));
-  const gpuMemDatasets = $derived(buildGpuDatasets(filteredGpuStats, "mem_util_pct"));
-  const gpuTempDatasets = $derived(buildGpuDatasets(filteredGpuStats, "temp_c"));
-  const gpuVramTempDatasets = $derived(buildGpuDatasets(filteredGpuStats, "vram_temp_c"));
-  const gpuPowerDatasets = $derived(buildGpuDatasets(filteredGpuStats, "power_draw_w"));
-  const hasVramTemp = $derived(filteredGpuStats.some((g) => g.vram_temp_c > 0));
-
-  // --- Latest-sample readout (the KPI strip above the charts) ---
-
-  // Newest sample per GPU id, in id order.
-  const latestGpus = $derived.by(() => {
-    const byId = new Map<number, GpuStat>();
-    for (const g of filteredGpuStats) byId.set(g.id, g);
-    return [...byId.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g);
-  });
-
-  const latestCpu = $derived.by(() => {
-    const stats = filteredSysStats;
-    if (stats.length === 0) return null;
-    const cores = stats[stats.length - 1].cpu_util_per_core;
-    if (!cores?.length) return null;
-    return {
-      avg: cores.reduce((a, b) => a + b, 0) / cores.length,
-      max: Math.max(...cores),
-      cores: cores.length,
-    };
-  });
-  // Windows nvidia-smi path no longer queries power.draw (avoids WDDM stalls),
-  // so only show the power chart when some backend actually reports it.
-  const hasPower = $derived(filteredGpuStats.some((g) => g.power_draw_w > 0));
-
-  // The chart grids draw their rules as a 1px gap over a divider-coloured
-  // background, so an odd chart count leaves the empty half of the last row
-  // showing that colour as a block. A filler cell puts the surface back.
-  const gpuChartCount = $derived(3 + (hasVramTemp ? 1 : 0) + (hasPower ? 1 : 0));
-  const sysChartCount = $derived(3 + (netBandwidthDatasets.length > 0 ? 1 : 0));
+  // ---- The moment under the pointer, in every row ------------------------------------
+  let at = $state(-1);
+  function move(e: PointerEvent): void {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    at = Math.min(N - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (N - 1))));
+  }
+  function reading(r: Row): string {
+    if (at >= 0) return r.values[at] == null ? "-" : r.show(r.values[at]!);
+    const last = r.values.findLast((v) => v != null);
+    return last == null ? "-" : r.show(last);
+  }
+  const clockAt = (t: number) => new Date(t).toLocaleTimeString(undefined, now - from > 3 * 3600_000 ? { hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const when = $derived(at >= 0 ? clockAt(from + ((now - from) * at) / (N - 1)) : "");
+  const GRID = "grid grid-cols-[8.5rem_9rem_minmax(0,1fr)] items-center gap-4 snug:grid-cols-[1fr_auto] snug:gap-y-1";
 </script>
 
-<!-- Full-bleed: charts want width, and every band below spans the page and is
-     separated by a hairline rather than by a gutter. The tab bar above already
-     says "Performance", so this row carries only the knobs. -->
-<div class="flex flex-col bg-surface">
-  <!-- Toolbar -->
-  <div class="flex items-center gap-3 flex-wrap px-3 py-1 min-h-10 border-b border-card-border-inner shrink-0">
-    <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary border border-card-border rounded px-1.5 py-0.5">experimental</span>
-
-    <div class="flex items-center gap-2 ml-auto">
-      <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary">Refresh</span>
-      <div class="seg">
-        {#each INTERVALS as intv, i (intv.label)}
-          <button aria-pressed={$selectedInterval === i} onclick={() => handleIntervalChange(i)}>{intv.label}</button>
-        {/each}
+<div class="px-7 pb-10 pt-3 snug:px-4">
+  {#each groups as g (g.title)}
+    <h2 class="mb-1 mt-5 text-base">{g.title}</h2>
+    {#each g.rows as r (r.name)}
+      {@const p = paths(r.values, r.max)}
+      <div class="{GRID} py-1.5">
+        <span class="text-sm text-txtsecondary">{r.name}</span>
+        <span class="text-[0.9375rem] font-medium tabular-nums">{reading(r)}</span>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="relative h-14 cursor-crosshair snug:col-span-2" style="color:{r.colour ?? 'var(--color-seg-model)'}" onpointermove={move} onpointerleave={() => (at = -1)}>
+          <svg viewBox="0 0 {N - 1} 100" preserveAspectRatio="none" class="h-full w-full overflow-visible" role="img" aria-label="{r.name} over time, now {reading(r)}">
+            <path d={p.area} fill="currentColor" opacity="0.14" />
+            <path d={p.line} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+            <line x1="0" x2={N - 1} y1="100" y2="100" stroke="var(--color-border)" vector-effect="non-scaling-stroke" />
+          </svg>
+          {#if at >= 0}<span class="pointer-events-none absolute -inset-y-1.5 w-px bg-txtsecondary" style="left:{(at / (N - 1)) * 100}%"></span>{/if}
+        </div>
       </div>
-      <button class="icon-btn" use:tip={"Refresh now"} onclick={manualRefresh} disabled={refreshing}>
-        <RefreshCw size={15} class={refreshing ? "animate-spin" : ""} />
-      </button>
+    {/each}
+  {/each}
+  {#if groups.length}
+    <div class="{GRID} pt-1 text-label text-txtsecondary">
+      <span class="snug:hidden"></span><span class="snug:hidden"></span>
+      <div class="relative flex justify-between snug:col-span-2">
+        <span class={at >= 0 ? "invisible" : ""}>{clockAt(from)}</span><span class={at >= 0 ? "invisible" : ""}>Now</span>
+        {#if at >= 0}<span class="absolute -translate-x-1/2 text-txtmain" style="left:{Math.min(96, Math.max(4, (at / (N - 1)) * 100))}%">{when}</span>{/if}
+      </div>
     </div>
-  </div>
-
-  <!-- Latest-sample KPI strip -->
-  {#if latestGpus.length > 0 || latestCpu || latestMemSwap}
-    <!-- KPI chips, in the same idiom as the Activity tab's stats strip. -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 px-3 py-3 border-b border-card-border-inner shrink-0">
-      {#each latestGpus as g (g.id)}
-        <div class="tile">
-          <span class="tile__label"><Cpu size={11} /> {g.name || `GPU ${g.id}`}</span>
-          <span class="tile__value">{g.gpu_util_pct.toFixed(0)}<span class="text-xs text-txtsecondary">% util</span></span>
-          <span class="tile__sub">
-            {g.mem_util_pct.toFixed(0)}% vram · {g.temp_c.toFixed(0)}°C{#if g.power_draw_w > 0} · {g.power_draw_w.toFixed(0)} W{/if}
-          </span>
-        </div>
-      {/each}
-      {#if latestCpu}
-        <div class="tile">
-          <span class="tile__label"><Gauge size={11} /> CPU</span>
-          <span class="tile__value">{latestCpu.avg.toFixed(0)}<span class="text-xs text-txtsecondary">% avg</span></span>
-          <span class="tile__sub">peak core {latestCpu.max.toFixed(0)}% · {latestCpu.cores} cores</span>
-        </div>
-      {/if}
-      {#if latestMemSwap}
-        <div class="tile">
-          <span class="tile__label"><MemoryStick size={11} /> Memory</span>
-          <span class="tile__value">{latestMemSwap.mem_used_pct}<span class="text-xs text-txtsecondary">%</span></span>
-          <span class="tile__sub">
-            {(latestMemSwap.mem_used_mb / 1024).toFixed(1)} / {(latestMemSwap.mem_total_mb / 1024).toFixed(0)} GB{#if latestMemSwap.swap_used_pct !== null} · swap {latestMemSwap.swap_used_pct}%{/if}
-          </span>
-        </div>
-      {/if}
-    </div>
+  {:else}
+    <p class="py-4 text-sm text-txtsecondary">{loaded ? "Nothing was measured yet." : "Reading the measurements"}</p>
   {/if}
-
-  <!-- GPU Section -->
-  <section class="flex flex-col">
-    <h6 class="flex items-center px-3 h-10 border-b border-card-border-inner">GPU</h6>
-    {#if !hasGpuData}
-      <p class="px-3 py-4 text-sm text-txtsecondary">No GPU data available</p>
-    {:else}
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-card-border-inner border-b border-card-border-inner">
-        <PerformanceChart
-          title="GPU Utilization (%)"
-          labels={gpuLabels}
-          datasets={gpuUtilDatasets}
-          yMin={0}
-          yMax={100}
-          yLabel="%"
-        />
-        <PerformanceChart
-          title="GPU Memory Utilization (%)"
-          labels={gpuLabels}
-          datasets={gpuMemDatasets}
-          yMin={0}
-          yMax={100}
-          yLabel="%"
-        />
-        <PerformanceChart
-          title="GPU Temperature (°C)"
-          labels={gpuLabels}
-          datasets={gpuTempDatasets}
-          yMin={0}
-          yLabel="°C"
-        />
-        {#if hasVramTemp}
-          <PerformanceChart
-            title="GPU VRAM Temperature (°C)"
-            labels={gpuLabels}
-            datasets={gpuVramTempDatasets}
-            yMin={0}
-            yLabel="°C"
-          />
-        {/if}
-        {#if hasPower}
-          <PerformanceChart
-            title="GPU Power Draw (W)"
-            labels={gpuLabels}
-            datasets={gpuPowerDatasets}
-            yMin={0}
-            yLabel="W"
-          />
-        {/if}
-        {#if gpuChartCount % 2 === 1}
-          <div class="bg-surface hidden lg:block"></div>
-        {/if}
-      </div>
-    {/if}
-  </section>
-
-  <!-- System Section -->
-  <section class="flex flex-col">
-    <h6 class="flex items-center px-3 h-10 border-b border-card-border-inner">System</h6>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-px bg-card-border-inner">
-      <PerformanceChart
-        title="CPU Utilization (%)"
-        labels={sysLabels}
-        datasets={cpuDatasets}
-        yMin={0}
-        yMax={100}
-        yLabel="%"
-        showLegend={false}
-      />
-      <!-- Absolute MB figures live in the Memory KPI tile above. -->
-      <PerformanceChart
-        title="Memory & Swap Usage (%)"
-        labels={sysLabels}
-        datasets={memSwapDatasets}
-        yMin={0}
-        yMax={100}
-        yLabel="%"
-      />
-      <PerformanceChart title="Load Average" labels={sysLabels} datasets={loadDatasets} yMin={0} />
-      {#if netBandwidthDatasets.length > 0}
-        <PerformanceChart
-          title="Network Bandwidth (Mbit/s)"
-          labels={netBandwidthLabels}
-          datasets={netBandwidthDatasets}
-          yMin={0}
-          yLabel="Mbit/s"
-          showLegend={false}
-        />
-      {/if}
-      {#if sysChartCount % 2 === 1}
-        <div class="bg-surface hidden lg:block"></div>
-      {/if}
-    </div>
-  </section>
 </div>

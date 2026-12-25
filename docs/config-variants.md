@@ -8,9 +8,9 @@ Why bother: a bigger context window holds more conversation/documents but costs 
 
 **Inheritance**: a variant only overrides the fields you set on it; anything left blank inherits the model-wide config. So a high-context variant can set just `ctx` and inherit everything else.
 
-Two kinds, both edited in the cogwheel config editor:
+Two kinds, both edited on the model's **Parameters** tab, in the **Variant** row at the top (**Add a variant** or **Add one for every model**):
 
 - **Normal (per-model) variants** - belong to one model and appear only on it. Use them for that model's context tiers (e.g. 32k / 64k / 128k) or a specially tuned profile of that one model.
-- **Fleet-wide (default) variants** - shared by **every** model, saved globally (not on any single model). Use them for a profile you want available everywhere, like a standard low- and high-context pair. They're edited in the same editor but saved separately, so a change applies across the whole fleet at once.
+- **Fleet-wide (default) variants** - shared by **every** model, saved globally (not on any single model). Use them for a profile you want available everywhere, like a standard low- and high-context pair. They're edited in the same place but saved separately, so a change applies across the whole fleet at once.
 
 Autogen can also emit **context-tier variants automatically** from a model's ctx tiers, so you often get 32k/64k/128k options without defining them by hand.

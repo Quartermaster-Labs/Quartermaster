@@ -923,6 +923,8 @@ func main() {
 		// destroyed explicitly or its thread outlives teardown.
 		defer app.Close()
 
+		// Before the window opens, which takes its taskbar icon from the same file.
+		refreshMenuIcon()
 		if *flagApp {
 			app.Open()
 		}

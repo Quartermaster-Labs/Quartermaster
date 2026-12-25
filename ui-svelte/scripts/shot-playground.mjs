@@ -383,6 +383,12 @@ const DECISION_ANSWER = {
   usage: { input_tokens: 212, output_tokens: 1 },
 };
 
+/** A box without a decision model still gets the Decisions shot: its answer is canned anyway. */
+export function withDecisionModel(models) {
+  if (models.some((m) => m.capabilities?.decisions)) return;
+  models.push({ id: "kev-4b-q8_0", state: "stopped", capabilities: { decisions: true, decision_type: "kev" } });
+}
+
 // Ids are fixed strings rather than the app's own time-based ones: the harness
 // seeds localStorage with the id of the thread each shot opens, so it has to
 // know it in advance, and a stable id keeps two runs diffable.
@@ -626,6 +632,11 @@ export async function installPlayground(context, fixture, onWrite = () => {}) {
       if (target in PRODUCT_ART) {
         return route.fulfill({ contentType: "image/svg+xml", body: PRODUCT_ART[target] });
       }
+    }
+
+    // Cloned voices are named after people. Never the real list.
+    if (pathname === "/v1/audio/voices") {
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ voices: KOKORO_VOICES }) });
     }
 
     if (pathname in canned) {

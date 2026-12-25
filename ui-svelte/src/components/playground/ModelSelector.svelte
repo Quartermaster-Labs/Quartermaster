@@ -1,21 +1,16 @@
 <script lang="ts">
-  import { tip } from "../../lib/tooltip";
-  import { models } from "../../stores/api";
-  import { groupModels, modelCategory, matchesCapabilities, prettifyModelName, type ModelCategory } from "../../lib/modelUtils";
-  import { baseKey, familyOf } from "../../lib/modelTable";
+  // The model to use: its name with a chevron, and a list to search.
   import { ChevronDown, Search, Star, X } from "lucide-svelte";
+  import { models } from "../../stores/api";
+  import { showIdorName } from "../../stores/modelPrefs";
   import { userPref } from "../../stores/prefs";
-  import type { Model } from "../../lib/types";
-
-  // Starred models float to the top of their section. Keyed by the GROUP's root
-  // id (not the selected variant): starring is a statement about the model, so
-  // it survives switching variant. Server-backed like the rest of playground
-  // prefs, so the pins follow the user rather than the browser.
-  const favoritesStore = userPref<string[]>("modelFavorites", []);
-  let favSet = $derived(new Set($favoritesStore));
-  function toggleFavorite(key: string): void {
-    favoritesStore.update((f) => (f.includes(key) ? f.filter((k) => k !== key) : [...f, key]));
-  }
+  import { modelChoices } from "../../lib/modelChoices";
+  import { modelTitle } from "../../lib/modelName";
+  import { quantOf } from "../../lib/modelTable";
+  import { matchesCapabilities, modelCategory, type ModelCategory } from "../../lib/modelUtils";
+  import { panelStyle } from "../../lib/popupPlace";
+  import { tip } from "../../lib/tooltip";
+  import VariantChips from "./VariantChips.svelte";
 
   interface Props {
     value: string;
@@ -23,332 +18,331 @@
     disabled?: boolean;
     capabilities?: string[];
     matchAny?: boolean;
-    // Hard-filter local models to this category (chat=llm, image, tts, ...).
-    // Peers are left in — they aren't categorized locally.
+    /** Local models of this kind only. Another machine's are not sorted into kinds here, so they stay. */
     category?: ModelCategory;
-    compact?: boolean;
-    // Borderless trigger that reads as a clickable label (name + chevron).
-    ghost?: boolean;
-    // Open the menu upward — for triggers pinned near the viewport bottom.
-    dropUp?: boolean;
+    /** The list keeps the button's right edge instead of its left one. */
+    alignRight?: boolean;
     onChange?: (value: string) => void;
   }
+  let { value = $bindable(), placeholder = "Select a model", disabled = false, capabilities, matchAny = false, category, alignRight = false, onChange }: Props = $props();
 
-  let { value = $bindable(), placeholder = "Select a model...", disabled = false, capabilities, matchAny = false, category, compact = false, ghost = false, dropUp = false, onChange }: Props = $props();
+  // Kept on the server with the other playground choices, by the plain entry's id.
+  const pins = userPref<string[]>("modelFavorites", []);
+  function togglePin(id: string): void {
+    pins.update((f) => (f.includes(id) ? f.filter((k) => k !== id) : [...f, id]));
+    // The row moves, and a moved button drops the focus the keys need.
+    search?.focus({ preventScroll: true });
+  }
 
-  // Hard-filter local models so non-matching ones don't appear at all. Peers
-  // stay in — they aren't categorized locally. For "llm" also drop rerankers
-  // (they bucket as llm but can't chat).
-  let filteredModels = $derived.by(() => {
-    if (category) {
-      return $models.filter(
-        (m) =>
-          m.peerID ||
-          (modelCategory(m) === category && !(category === "llm" && m.capabilities?.reranker))
-      );
-    }
-    if (capabilities && capabilities.length > 0) {
-      return $models.filter((m) => m.peerID || matchesCapabilities(m, capabilities, matchAny));
-    }
-    return $models;
-  });
-  let grouped = $derived(groupModels(filteredModels));
-  let hasModels = $derived(grouped.local.length > 0 || Object.keys(grouped.peersByProvider).length > 0);
+  // Rerankers count as chat models but cannot chat.
+  const usable = $derived(
+    $models.filter(
+      (m) =>
+        m.peerID ||
+        (category
+          ? modelCategory(m) === category && !(category === "llm" && m.capabilities?.reranker)
+          : !capabilities?.length || matchesCapabilities(m, capabilities, matchAny)),
+    ),
+  );
+  let query = $state("");
+  const all = $derived(modelChoices(usable, $pins, "", $showIdorName));
+  const groups = $derived(query.trim() ? modelChoices(usable, $pins, query, $showIdorName) : all);
+  /** Every id in the order it is on screen, for the arrow keys. */
+  const flat = $derived(groups.flatMap((g) => g.items.flatMap((c) => [c.id, ...c.variants.map((v) => v.id)])));
+
+  const chosen = $derived($models.find((m) => m.id === value));
+  const label = $derived(!value ? placeholder : chosen && !chosen.peerID && $showIdorName !== "id" ? modelTitle(chosen) : value);
 
   let open = $state(false);
-  // Search narrows whole groups: a hit on any variant id keeps its model (and
-  // all its pills) on screen, so typing "64k" still shows which model it is.
-  // Every whitespace-separated term must appear somewhere in the group's ids or
-  // display name, case-insensitively. Cleared on every open.
-  let query = $state("");
-  let searchEl = $state<HTMLInputElement | null>(null);
-  let terms = $derived(query.toLowerCase().split(/\s+/).filter(Boolean));
-  let nameById = $derived(new Map($models.map((m) => [m.id, m.name ?? ""])));
-  function groupMatches(g: Group): boolean {
-    if (terms.length === 0) return true;
-    const hay = [g.base.value, nameById.get(g.base.value) ?? "", ...g.variants.map((v) => v.value)].join(" ").toLowerCase();
-    return terms.every((t) => hay.includes(t));
+  let active = $state("");
+  /** The entry whose variants are all shown. */
+  let opened = $state("");
+  let style = $state("");
+  let root = $state<HTMLElement | undefined>();
+  let list = $state<HTMLElement | undefined>();
+  let search = $state<HTMLInputElement | undefined>();
+
+  function show(): void {
+    query = "";
+    opened = "";
+    active = value;
+    open = true;
+  }
+  function hide(): void {
+    open = false;
+    root?.querySelector("button")?.focus();
+  }
+  function select(id: string): void {
+    value = id;
+    hide();
+    onChange?.(id);
   }
 
-  type Pick = { value: string; label: string };
-  type Group = { base: Pick; variants: Pick[] };
-
-  // Variants share a `family` and are named base-id + suffix; show the suffix.
-  function suffix(id: string, base: string): string {
-    const s = id.startsWith(base) ? id.slice(base.length).replace(/^[-_:.]/, "") : id;
-    return s || id;
-  }
-
-  const SEP = /[-_:.]/;
-
-  // Collapse a list into id-prefix groups. A variant is `baseId + sep + suffix`
-  // where baseId is itself a listed model; we don't trust `family` because it
-  // lumps unrelated quants. Each model attaches to its nearest existing-prefix
-  // ancestor, then walks up to the root header. Clean suffix is guaranteed
-  // since the root is always a real prefix.
-  // ponytail: O(n²) prefix scan — fine for dropdown-sized lists.
-  function buildGroups(arr: Model[]): Group[] {
-    const ids = arr.map((m) => m.id);
-    const parentId = (id: string): string => {
-      let best = "";
-      for (const cand of ids) {
-        if (cand !== id && id.startsWith(cand) && SEP.test(id[cand.length]) && cand.length > best.length) best = cand;
-      }
-      return best;
+  $effect(() => {
+    if (!open || !root) return;
+    const at = root;
+    const place = () => (style = panelStyle(at, { width: 38, height: 31 }, alignRight ? "right" : "left"));
+    place();
+    const down = (e: PointerEvent) => {
+      if (!at.contains(e.target as Node)) open = false;
     };
-    const rootId = (id: string): string => {
-      let cur = id;
-      for (let p = parentId(cur); p; p = parentId(cur)) cur = p;
-      return cur;
+    const scroll = (e: Event) => {
+      if ((e.target as Node).contains(at)) place();
     };
-
-    const groups = new Map<string, Group>();
-    for (const m of arr) {
-      const r = rootId(m.id);
-      if (!groups.has(r)) groups.set(r, { base: { value: r, label: r }, variants: [] });
-      if (m.id !== r) groups.get(r)!.variants.push({ value: m.id, label: suffix(m.id, r) });
-    }
-    // Aliases are alternate ids for a model already listed by its real id —
-    // selecting one is identical to selecting the base, so don't list them as
-    // separate "variants" (that's how an alias like "gemma4-12b-qat" leaked in).
-    const out = [...groups.values()];
-    for (const g of out) g.variants.sort((a, b) => a.value.localeCompare(b.value));
-    return out.sort((a, b) => a.base.value.localeCompare(b.base.value));
-  }
-
-  // Starred groups first (buildGroups already sorted alphabetically, and sort is
-  // stable), so the pins keep their relative order within each section.
-  function pinned(groups: Group[]): Group[] {
-    return [...groups].sort((a, b) => Number(favSet.has(b.base.value)) - Number(favSet.has(a.base.value)));
-  }
-
-  // A finetune family and the id-groups under it — same axis the Models page
-  // uses (familyOf reduces a base id to <model><size>), so "thinkingcap-qwen3.6-
-  // 27b" and "qwen3.6-27b-heretic" sit under one heading here too.
-  type Family = { key: string; label: string; groups: Group[] };
-
-  // families clusters an ALREADY-ORDERED list without reordering it: a family
-  // takes the slot of its best-ranked member, so starring one finetune pulls its
-  // relatives up with it and the pin order stays legible.
-  function families(groups: Group[]): Family[] {
-    const out: Family[] = [];
-    const byKey = new Map<string, Family>();
-    for (const g of groups) {
-      const key = familyOf(baseKey(g.base.value));
-      const f = byKey.get(key);
-      if (f) {
-        f.groups.push(g);
-        continue;
-      }
-      const fresh = { key, label: prettifyModelName(key), groups: [g] };
-      byKey.set(key, fresh);
-      out.push(fresh);
-    }
-    return out;
-  }
-
-  let sections = $derived.by(() => {
-    const out: { label: string; families: Family[] }[] = [];
-    const build = (arr: Model[]) => families(pinned(buildGroups(arr).filter(groupMatches)));
-    const push = (label: string, fams: Family[]) => fams.length > 0 && out.push({ label, families: fams });
-    if (grouped.local.length > 0) push("Local", build(grouped.local));
-    for (const [peerId, peerModels] of Object.entries(grouped.peersByProvider).sort(([a], [b]) => a.localeCompare(b))) {
-      push(`Peer: ${peerId}`, build(peerModels));
-    }
-    return out;
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", place);
+    };
+  });
+  $effect(() => {
+    if (open) search?.focus({ preventScroll: true });
+  });
+  $effect(() => {
+    if (open && active) list?.querySelector(`[data-id="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "nearest" });
   });
 
-  // The first section's heading carries the search box, so it is fixed off the
-  // UNFILTERED catalog: typing must not rename the row the cursor sits in.
-  let headLabel = $derived(
-    grouped.local.length > 0 ? "Local" : `Peer: ${Object.keys(grouped.peersByProvider).sort()[0]}`,
-  );
+  $effect(() => {
+    if (opened) list?.querySelector(".row.is-opened")?.scrollIntoView({ block: "nearest" });
+  });
 
-  function toggle() {
-    open = !open;
-    if (open) {
-      query = "";
-      queueMicrotask(() => searchEl?.focus());
-    }
-  }
-
-  // Enter takes the first visible model's default, so "type a few letters,
-  // press Enter" works without the mouse.
-  function onSearchKey(e: KeyboardEvent) {
+  function onkeydown(e: KeyboardEvent): void {
+    if (!open) return;
     if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       if (query) query = "";
-      else open = false;
-    } else if (e.key === "Enter") {
-      const first = sections[0]?.families[0]?.groups[0];
-      if (first) select(first.base.value);
+      else hide();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!flat.length) return;
+      const i = flat.indexOf(active);
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      active = i < 0 ? flat[step > 0 ? 0 : flat.length - 1] : flat[(i + step + flat.length) % flat.length];
+    } else if (e.key === "Enter" && e.target === search) {
+      e.preventDefault();
+      const id = flat.includes(active) ? active : flat[0];
+      if (id) select(id);
     }
-  }
-
-  function select(v: string) {
-    value = v;
-    open = false;
-    onChange?.(v);
-  }
-
-  // Variant pill: filled when selected, outlined otherwise.
-  const pillCls = (sel: boolean) =>
-    `rounded-full border px-2.5 py-1 text-xs transition-colors ${
-      sel
-        ? "bg-primary border-primary text-white"
-        : "border-card-border text-txtsecondary hover:text-txtmain hover:border-primary/50"
-    }`;
-
-  // ponytail: search + Enter/Escape only; no arrow-key listbox nav. Add if asked.
-  function clickOutside(node: HTMLElement) {
-    function onClick(e: MouseEvent) {
-      if (!node.contains(e.target as Node)) open = false;
-    }
-    document.addEventListener("click", onClick, true);
-    return { destroy: () => document.removeEventListener("click", onClick, true) };
   }
 </script>
 
-{#snippet entry(g: Group)}
-  {@const fav = favSet.has(g.base.value)}
-  {#if g.variants.length > 0}
-    <!-- Model with variants: name header + Default + variant pills. -->
-    <div class="px-2.5 py-1.5">
-      <div class="flex items-start gap-1.5">
-        <button
-          type="button"
-          class="mt-0.5 shrink-0 p-0.5 transition-colors {fav ? 'text-warning' : 'text-txtsecondary/40 hover:text-txtsecondary'}"
-          onclick={(e) => (e.stopPropagation(), toggleFavorite(g.base.value))}
-          aria-label={fav ? "Unpin favorite" : "Pin as favorite"}
-          use:tip={fav ? "Unpin from the top" : "Pin to the top"}
-        >
-          <Star class="w-3.5 h-3.5" fill={fav ? "currentColor" : "none"} />
-        </button>
-        <div class="break-words font-medium text-txtmain">{g.base.label}</div>
-      </div>
-      <div class="mt-1.5 flex flex-wrap gap-1.5">
-        <button type="button" class={pillCls(g.base.value === value)} onclick={() => select(g.base.value)}>Default</button>
-        {#each g.variants as v (v.value)}
-          <button type="button" class={pillCls(v.value === value)} onclick={() => select(v.value)}>{v.label}</button>
-        {/each}
-      </div>
-    </div>
-  {:else}
-    <div class="flex items-start gap-1.5 px-2.5 py-1.5 hover:bg-secondary transition-colors">
-      <button
-        type="button"
-        class="mt-0.5 shrink-0 p-0.5 transition-colors {fav ? 'text-warning' : 'text-txtsecondary/40 hover:text-txtsecondary'}"
-        onclick={(e) => (e.stopPropagation(), toggleFavorite(g.base.value))}
-        aria-label={fav ? "Unpin favorite" : "Pin as favorite"}
-        use:tip={fav ? "Unpin from the top" : "Pin to the top"}
-      >
-        <Star class="w-3.5 h-3.5" fill={fav ? "currentColor" : "none"} />
-      </button>
-      <button
-        type="button"
-        class="flex-1 text-left break-words {g.base.value === value ? 'text-primary' : 'text-txtmain'}"
-        onclick={() => select(g.base.value)}
-      >
-        {g.base.label}
-      </button>
-    </div>
-  {/if}
-{/snippet}
-
-{#if hasModels}
-  <div class="relative {ghost ? 'inline-block max-w-full' : compact ? 'w-full' : 'min-w-0 flex-1 basis-48'}" use:clickOutside>
-    {#if ghost}
-      <button
-        type="button"
-        {disabled}
-        class="max-w-full flex items-center gap-1 text-xs font-medium text-txtsecondary hover:text-txtmain focus:outline-none disabled:opacity-50 transition-colors"
-        onclick={toggle}
-        onkeydown={(e) => e.key === "Escape" && (open = false)}
-        use:tip={value || placeholder}
-      >
-        <span class="truncate {value ? '' : 'text-txtsecondary'}">{value || placeholder}</span>
-        <ChevronDown class="w-3.5 h-3.5 shrink-0 transition-transform {open ? 'rotate-180' : ''}" />
-      </button>
-    {:else}
-      <button
-        type="button"
-        {disabled}
-        class="w-full flex items-center justify-between gap-2 rounded border border-card-border bg-surface text-left focus:outline-none focus:border-primary disabled:opacity-50 {compact
-          ? 'px-2.5 py-1.5 text-[0.8125rem]'
-          : 'px-3 py-2'}"
-        onclick={toggle}
-        onkeydown={(e) => e.key === "Escape" && (open = false)}
-        use:tip={value || placeholder}
-      >
-        <span class="truncate {value ? '' : 'text-txtsecondary'}">{value || placeholder}</span>
-        <ChevronDown class="w-4 h-4 shrink-0 transition-transform {open ? 'rotate-180' : ''}" />
-      </button>
-    {/if}
+{#if all.length}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div bind:this={root} class="min-w-0 max-w-full" {onkeydown}>
+    <button type="button" class="pick" class:is-open={open} {disabled} aria-haspopup="listbox" aria-expanded={open} aria-label="Model: {label}" use:tip={open ? "" : value || placeholder} onclick={() => (open ? hide() : show())}>
+      <span class="truncate">{label}</span>
+      {#if chosen && !chosen.peerID && $showIdorName !== "id" && quantOf(chosen)}<span class="shrink-0 font-normal opacity-70 max-sm:hidden">{quantOf(chosen)}</span>{/if}
+      <ChevronDown size={14} class="shrink-0 transition-transform {open ? 'rotate-180' : ''}" />
+    </button>
 
     {#if open}
-      <div
-        class="absolute z-30 max-h-80 overflow-y-auto pretty-scroll rounded-md border border-card-border bg-surface shadow-lg pb-1.5 text-[0.8125rem] {ghost
-          ? 'left-1/2 -translate-x-1/2 min-w-[min(22rem,calc(100vw/var(--qm-scale)-1rem))] max-w-[min(30rem,calc(100vw/var(--qm-scale)-1rem))]'
-          : 'left-0 right-0'} {dropUp ? 'bottom-full mb-1' : 'top-full mt-1'}"
-      >
-        <!-- The first section heading, with the search box filling the rest of
-             its row. Sticky so it stays reachable while scrolling a long
-             catalog; that section's own heading is skipped below. -->
-        <div class="sticky top-0 z-10 bg-surface flex items-center gap-2 pl-2.5 pr-2 pt-1.5 pb-1">
-          <span class="shrink-0 text-[0.65rem] uppercase tracking-wide text-txtsecondary">{headLabel}</span>
-          <div class="relative flex-1 min-w-0">
-            <Search class="absolute left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-txtsecondary pointer-events-none" />
-            <input
-              bind:this={searchEl}
-              bind:value={query}
-              type="text"
-              placeholder="Search models…"
-              aria-label="Search models"
-              onkeydown={onSearchKey}
-              class="w-full rounded border border-card-border bg-background pl-6 pr-6 py-0.5 text-xs focus:outline-none focus:border-primary"
-            />
-            {#if query}
-              <button
-                type="button"
-                class="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-txtsecondary hover:text-txtmain"
-                onclick={() => (query = "", searchEl?.focus())}
-                aria-label="Clear search"
-              >
-                <X class="w-3 h-3" />
-              </button>
-            {/if}
-          </div>
-        </div>
-        {#if sections.length === 0}
-          <p class="px-3 py-4 text-xs text-txtsecondary text-center">No matches.</p>
-        {/if}
-        {#each sections as sec (sec.label)}
-          {#if sec.label !== headLabel}
-            <div class="px-2.5 py-1 text-[0.65rem] uppercase tracking-wide text-txtsecondary">{sec.label}</div>
+      <div class="panel" {style}>
+        <div class="search">
+          <Search size={15} class="shrink-0 text-txtsecondary" />
+          <input
+            bind:this={search}
+            value={query}
+            oninput={(e) => {
+              query = e.currentTarget.value;
+              active = "";
+            }}
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="Search models"
+            aria-label="Search models"
+          />
+          {#if query}
+            <button type="button" class="clear" aria-label="Clear search" onclick={() => ((query = ""), search?.focus())}><X size={14} /></button>
           {/if}
-          {#each sec.families as fam (fam.key)}
-            {#if fam.groups.length > 1}
-              <!-- Finetune family: one rail + heading over its members, same
-                   grouping axis the Models page uses. -->
-              <!-- my-2 (not my-0.5): adjacent families collapse to ONE margin,
-                   and with the same rail + tint on both a hairline gap reads as
-                   a single continuous block. Rounded ends close each family. -->
-              <div class="my-2 rounded-r border-l-2 border-l-primary/60 bg-primary/[0.06] pb-1">
-                <div
-                  class="px-2.5 pt-1 pb-0.5 font-mono text-[0.65rem] uppercase tracking-wide text-primary"
-                  use:tip={`${fam.label} - ${fam.groups.length} finetunes of one base model`}
-                >
-                  {fam.label}
+        </div>
+        <div bind:this={list} class="list pretty-scroll" role="listbox" aria-label="Models">
+          {#each groups as g (g.peer)}
+            {#if g.peer}<div class="px-3 pb-1 pt-3 text-label font-medium text-txtsecondary">{g.peer}</div>{/if}
+            {#each g.items as c (c.id)}
+              <div class="row" class:is-opened={opened === c.id} class:is-on={c.id === value} class:is-active={c.id === active}>
+                <button type="button" class="star" class:is-pinned={c.pinned} aria-label={c.pinned ? "Unpin" : "Pin to the top"} aria-pressed={c.pinned} use:tip={c.pinned ? "Unpin" : "Pin to the top"} onclick={() => togglePin(c.id)}>
+                  <Star size={14} fill={c.pinned ? "currentColor" : "none"} />
+                </button>
+                <div class="what">
+                  <!-- Covers the whole row, so a press beside the name counts too. -->
+                  <button type="button" class="name" role="option" aria-selected={c.id === value} data-id={c.id} use:tip={c.id} onclick={() => select(c.id)}>
+                    <span class="truncate">{c.title}</span>
+                    {#if c.quant}<span class="quant">{c.quant}</span>{/if}
+                    {#if c.baseLive}<span class="live" role="img" aria-label="Loaded" use:tip={"Loaded"}></span>{/if}
+                  </button>
+                  {#if c.variants.length}<VariantChips variants={c.variants} {value} {active} opened={opened === c.id} onselect={select} onopen={() => ((opened = c.id), search?.focus({ preventScroll: true }))} />{/if}
                 </div>
-                {#each fam.groups as g (g.base.value)}
-                  {@render entry(g)}
-                {/each}
+                {#if c.gb}<span class="size">{c.gb.toFixed(1)} GB</span>{/if}
               </div>
-            {:else}
-              {@render entry(fam.groups[0])}
-            {/if}
+            {/each}
+          {:else}
+            <p class="px-3 py-6 text-center text-label text-txtsecondary">No model matches.</p>
           {/each}
-        {/each}
+        </div>
       </div>
     {/if}
   </div>
 {/if}
+
+<style>
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    border-radius: 999px;
+    font-size: var(--text-label);
+    font-weight: 500;
+    color: var(--color-txtsecondary);
+    transition: background-color 150ms;
+  }
+  .pick:hover:not(:disabled),
+  .pick.is-open {
+    background: var(--color-secondary);
+    color: var(--color-txtmain);
+  }
+  .pick:disabled {
+    opacity: 0.5;
+  }
+  .panel {
+    position: fixed;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--color-card-border);
+    border-radius: 1.125rem;
+    background: var(--color-surface-2);
+    font-size: 0.875rem;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.32);
+  }
+  .search {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.75rem 1rem 0.625rem;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    outline: none;
+  }
+  .search input::placeholder {
+    color: var(--color-txtsecondary);
+  }
+  .clear {
+    color: var(--color-txtsecondary);
+  }
+  .clear:hover {
+    color: var(--color-txtmain);
+  }
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 0.375rem 0.375rem;
+  }
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.125rem 0.75rem 0.25rem 0.375rem;
+    border-radius: 0.75rem;
+  }
+  .row:hover,
+  .row.is-active {
+    background: var(--color-secondary);
+  }
+  .row.is-on {
+    background: var(--color-sel);
+  }
+  .star {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    color: var(--color-txtsecondary);
+    opacity: 0.35;
+  }
+  .row:hover .star,
+  .star:focus-visible {
+    opacity: 1;
+  }
+  .star.is-pinned {
+    color: var(--color-warning);
+    opacity: 1;
+  }
+  .what {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+  }
+  .row.is-opened {
+    align-items: flex-start;
+    padding-block: 0.375rem;
+  }
+  .is-opened > .size {
+    line-height: 1.5rem;
+  }
+  .is-opened > .what {
+    flex-wrap: wrap;
+  }
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    min-width: 0;
+    text-align: left;
+    line-height: 1.1875rem;
+  }
+  .name::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 0.75rem;
+  }
+  .is-on > .what > .name {
+    font-weight: 600;
+  }
+  .quant {
+    flex: none;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--color-txtsecondary);
+    white-space: nowrap;
+  }
+  .live {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--color-success);
+  }
+  .size {
+    flex: none;
+    min-width: 3.75rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--color-txtsecondary);
+  }
+</style>

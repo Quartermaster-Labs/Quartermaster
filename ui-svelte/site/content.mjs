@@ -1,254 +1,211 @@
-// Landing-page copy and data. Split from build.mjs so editing a headline or
-// adding a feature card never means reading render code.
+// Landing-page copy and data. Split from build.mjs so editing a headline never
+// means reading render code.
 //
 // The docs half of the site is NOT here: those pages come from
-// internal/server/wiki_articles.json, the same corpus the app's Help modal and
-// the `wiki_search` tool read. Anything a user might also need while the app is
-// open belongs in an article, not on this page.
+// internal/server/wiki_articles.json, the same corpus the app's Help and the
+// `wiki_search` tool read. Anything a user might also need while the app is open
+// belongs in an article, not on this page. The README tells the same story in the
+// same order: change a claim in one, change it in the other.
 
 export const REPO = "https://github.com/Quartermaster-Labs/Quartermaster";
 export const UPSTREAM = "https://github.com/mostlygeek/llama-swap";
 
+/** The model the code examples name. */
+const MODEL_ID = "qwen3.8-27b-ud3-iq4_xs";
+
 export const HERO = {
-  // Left empty on purpose. An eyebrow above the <h1> is a boxed, monospaced,
-  // accented line, so it wins the first glance whatever it says, which is the
-  // wrong order: the headline is the claim. The reach it carried (text, image
-  // and audio) is in the lede and the comparison table.
-  eyebrow: "",
-  // [plain, accent]: the accent half is set on its own line in the brand colour.
-  title: ["Run any model", "without tuning a single flag."],
+  title: "Run any model without tuning a single flag.",
   lede:
-    "Quartermaster runs AI on your own computer: chat, images and voice, for you or for everyone " +
-    "at home. Point it at your models folder and it works out what fits in your VRAM, launches each " +
-    "model with computed flags, and hot-swaps between them behind one OpenAI- and " +
-    "Anthropic-compatible API.",
+    "Chat, pictures, video, voice and music on your own computer. Quartermaster works out what fits " +
+    "your graphics card, starts each model with settings computed for it, and swaps them as they are " +
+    "asked for.",
 };
 
-// The strip under the hero: measured results, not adjectives. Every number
-// here has to be one we can reproduce on request, so each carries where it
-// came from. Update the value AND the source together, or drop the entry.
-//   - resume: exact KV restore after an eviction, 27B hybrid, 19.7k of 19.8k
-//     tokens reused, 34.4 s re-prefill vs 0.35 s restore.
-//   - context: HERO_PLAN below, the model-config.webp capture.
-//   - mtp: MTP draft depth 2 on the dense 27B, 1.59x, 58 t/s (LLM Benchmarks repo).
-export const STATS = [
-  { value: "0.35 s", label: "to pick a 20k-token chat back up after its model was swapped out, instead of 34 s re-reading it" },
-  { value: "100k", label: "tokens of context for a 27B model on one 24 GB card, all on the GPU, nothing set by hand" },
-  { value: "1.6x", label: "faster generation from speculative decoding, switched on when the model ships a draft head" },
-];
+// The hero's demonstration (site/site.ts): the window's width is a graphics card.
+// Sizes and rates are measured, not invented:
+//   - card: 24 GB with 23.9 usable; `other` is what the desktop itself holds.
+//   - chat: the 27B at 100k context, 58 tokens/s with its MTP draft head.
+//   - picture: Ideogram 4.6 Q8, 12 steps. song: ACE-Step 1.5 turbo. voice: Qwen TTS.
+// What gets evicted is not written down here. site.ts applies the scheduler's own
+// rule: the least recently used model goes, and only until the next one fits.
+export const STAGE = {
+  card: 24,
+  usable: 23.9,
+  other: 1.3,
+  models: [
+    { id: "chat", ask: "a chat", name: "Qwen3.8 27B", gb: 19.3, tps: 58 },
+    { id: "picture", ask: "a picture", name: "Ideogram 4.6", gb: 21.3, steps: 12 },
+    { id: "song", ask: "a song", name: "ACE-Step 1.5", gb: 10.4, doing: "Composing" },
+    { id: "voice", ask: "read aloud", name: "Qwen TTS", gb: 2.0, doing: "Reading aloud", helper: true },
+  ],
+  note: "Sizes and speeds are from a real 24 GB card. The loading is sped up.",
+};
 
-// One line under the stats. Named per vendor because "runs on your hardware"
-// answers nothing; the backend in brackets is what actually does the work.
 export const HARDWARE =
-  "NVIDIA (CUDA), AMD (ROCm or Vulkan), Intel Arc (Vulkan) and Apple Silicon (Metal). No GPU works too, just slower.";
+  "Runs on NVIDIA (CUDA), AMD (ROCm or Vulkan), Intel Arc (Vulkan) and Apple Silicon (Metal). Without a GPU it works too, only slower.";
 
-// The hero's right-hand figure: one load plan, drawn in HTML rather than shown
-// as a screenshot, because it IS the pitch: what fits, where it goes, and the
-// flags that fell out of it. Numbers are the model-config.webp capture's own
-// (a 27B dense IQ4_XS on a 24 GB card, 22.8 GB of it usable), so the figure
-// and the screenshot further down agree; `cmd` is an excerpt of that model's
-// real generated command. Re-read them from the modal after re-shooting.
-// `system` is outside the budget: the card holds it before Quartermaster
-// starts. In `cmd`, [[value]] marks a computed number.
-export const HERO_PLAN = {
-  model: "qwen3.8-27b-ud3-iq4_xs",
-  gpu: "24 GB card",
-  card: 24.0,
-  segments: [
-    { key: "weights", label: "Weights", gb: 15.7 },
-    { key: "kv", label: "KV cache", gb: 3.5 },
-    { key: "compute", label: "Compute", gb: 1.4 },
-    { key: "extra", label: "Draft + checkpoints", gb: 1.2 },
-    { key: "headroom", label: "Headroom", gb: 0.5 },
-    { key: "system", label: "System", gb: 1.2, system: true },
-  ],
-  stats: [
-    ["Context", "100k"],
-    ["GPU layers", "65 / 65"],
-    ["Offload", "none"],
-  ],
-  cmd: "llama-server -m Qwen3.8-27B-UD3-IQ4_XS.gguf \\\n  -c [[102400]] -ngl [[99]] --port ${PORT}",
-};
-
-// Two doors under the hero, one per kind of visitor. Both lead into the same
-// page (anchors, not a toggle): a switch that swaps content hides half the
-// page from anyone who never clicks it, crawlers included.
-export const DOORS = [
+// The two kinds of visitor, each with the way into their half of the page.
+export const PATHS = [
   {
-    label: "Private AI at home",
-    title: "I want my own ChatGPT",
-    body:
-      "Chat, web search, pictures and voice, running on your computer. Your conversations stay " +
-      "with you, and everyone at home gets their own login.",
-    href: "#home",
-    link: "See the chat app",
+    title: "For your tools",
+    body: "One OpenAI- and Anthropic-compatible API in front of every model you have. Claude Code, Open WebUI and the SDKs connect to it unchanged.",
+    href: "#api",
+    link: "Connect something",
   },
   {
-    label: "Models and tooling",
-    title: "I run models and build on them",
-    body:
-      "One OpenAI and Anthropic endpoint for every model you own, with context, offload and KV cache " +
-      "sized to your VRAM. Works with Claude Code, Open WebUI and the SDKs.",
-    href: "#compare",
-    link: "Compare with Ollama and LM Studio",
+    title: "For everyone at home",
+    body: "A chat app with web search, pictures and voice, on any phone or laptop in your network. Everyone has a login and a history of their own.",
+    href: "#home",
+    link: "Look around the chat app",
   },
 ];
 
-// The chat app, pitched to someone who has never heard of a GGUF. No jargon in
-// here at all: every word in this block has to make sense to a person who uses
-// ChatGPT and nothing else. The technical side of the same app is in MORE.
-export const HOME = {
-  id: "home",
-  eyebrow: "The chat app",
-  title: "Your own ChatGPT, on your own computer",
+// Each entry in `shots` is a file in docs/assets/. One that is missing is dropped
+// at build time with a warning, so a section falls back to its words.
+export const SETTINGS = {
+  title: "It does the VRAM math for you",
   body:
-    "Quartermaster comes with a chat app that works like the ones you already know: type a " +
-    "question, get an answer. The difference is where it runs. The AI is on your computer, your " +
-    "conversations are saved there, and nobody is reading them, training on them or charging you " +
-    "for them by the month.",
-  points: [
-    "Ask it anything. When the answer needs today's news, prices or weather, it searches the web " +
-      "and shows you what it looked at.",
-    "Describe a picture and it draws it, or hand it a photo to change.",
-    "Turn a description or a still photo into a short video clip, or a single picture into a 3D model " +
-      "you can spin around.",
-    "Talk to it instead of typing, and have answers read out loud.",
-    "Describe a song and give it lyrics, and it writes and sings it. Then redo the chorus, or pull " +
-      "the vocals and the drums apart.",
-    "Shopping mode compares prices across stores and lists what it found.",
-    "Everyone in the house gets their own login and their own chat history, from any phone or " +
-      "laptop on your home network.",
-    "Stuck on a setting? Ask it. The manual is one of the things it can look things up in.",
-  ],
-  need:
-    "What you need: a PC with a graphics card that has 8 GB of memory or more, or a Mac with Apple " +
-    "Silicon. The built-in model browser shows which models fit your machine before you download one.",
+    "Every GGUF file describes its own architecture. Quartermaster reads that, measures the VRAM that " +
+    "is free, and computes the context size, the GPU layers, the KV cache and what goes to RAM instead. " +
+    "On a 24 GB card a 27B model gets 100k tokens of context, and nobody typed a number.",
   shots: [
-    { file: "pg-chat.webp", label: "Chat", caption: "An ordinary conversation. The model's thinking is tucked away, the answer is not." },
-    { file: "pg-tools.webp", label: "Web search", caption: "Looking something up mid-conversation and reading the page it found." },
-    { file: "pg-image.webp", label: "Pictures", caption: "Make an image from a description, or change one you already have." },
-    { file: "pg-speech.webp", label: "Voice", caption: "Have text read aloud, or turn a recording into text." },
-    { file: "pg-music.webp", label: "Music", caption: "A song from a description and lyrics, a second take of its chorus, and the four parts it is made of." },
+    { file: "model-config.webp", label: "Parameters", alt: "The Parameters tab of a model: its variants, what it takes of VRAM and RAM, and every launch setting" },
+    { file: "model-config-args.webp", label: "Full command", alt: "The generated llama-server command line of a model, with a field for flags of your own" },
+  ],
+  points: [
+    ["Seen before it loads", "Two bars show what a load takes of your VRAM and RAM: weights, KV cache, compute buffer, and what other programs already hold."],
+    ["Nothing is locked", "Every computed value is a field you can change, and reset. Flags Quartermaster does not know are passed on as you typed them."],
+    ["Sized per architecture", "Sliding-window, hybrid and grouped-query models each get their own KV cache math. For MoE models it picks how many expert layers move to RAM."],
+    ["Variants", "Keep several tuned sets of one model: a long context for documents, a lean one that leaves room for something else."],
+    ["Faster where it can be", "Speculative decoding goes on when a model ships a draft head. On a 27B that was 1.6 times the speed."],
+    ["More than one GPU", "All cards count as one budget, and a model is split across them."],
   ],
 };
 
-// Each section opens with a mono label, a heading and a sub-lede.
-// Keyed by the section's DOM id so build.mjs can render them uniformly.
-export const SECTIONS = {
-  features: {
-    eyebrow: "Features",
-    icon: "box",
-    title: "It works the machine out for you",
-    sub:
-      "One endpoint in front of every model you own: llama-server, Strata, vLLM, stable-diffusion.cpp, " +
-      "audio.cpp, speech, transcription, rerank, embeddings, upscaling, video and 3D. The sizing is decided for you instead of by " +
-      "you, and the chat app sits on top of all of it.",
+export const API = {
+  title: "All your models, behind one API",
+  body:
+    "The model in a request picks the model. If it is not loaded it gets loaded, and only what no longer " +
+    "fits is evicted. Anything with a base URL setting connects.",
+  // Exact KV restore after an eviction, 27B hybrid, 19.7k of 19.8k tokens reused:
+  // 34.4 s of prefill against a 0.35 s restore. Update the value and this line together.
+  resume: {
+    title: "Long chats survive the swap",
+    body: "A conversation's KV cache is saved to disk before its model goes. This is how long a 20k-token chat took to come back.",
+    rows: [
+      { label: "Reading it all again", value: 34, text: "34 s" },
+      { label: "Restored from disk", value: 0.35, text: "0.35 s", ours: true },
+    ],
   },
-  more: {
-    eyebrow: "Also in the box",
-    icon: "box",
-    title: "The parts you notice on day thirty",
-    sub: "Less visible than a gauge, and the reason it keeps working once it is part of your setup.",
+  points: [
+    ["Side by side, on purpose", "A few lines of config say which models may run together, so a small one stays loaded next to a big one."],
+    ["Several ports, one scheduler", "Each port can offer its own list of models while all of them share one VRAM budget."],
+    ["Other machines", "Models from another OpenAI-compatible server can join your list as peers."],
+    ["Safe on your network", "API keys can be limited to certain models. The dashboard answers only on the machine itself until you open it up."],
+  ],
+  link: { href: "docs/http-api.html", label: "Every endpoint, with a request to paste" },
+};
+
+// The chat app, for someone who has never heard of a GGUF. Rooms are named as in
+// the app's side menu (PlaygroundSidebar.svelte PLACES), with its icons.
+export const HOME = {
+  title: "Your own private AI chat",
+  body:
+    "A chat app for everyone at home, each with their own login. It runs on your computer, so the " +
+    "conversations stay there and nobody charges for them by the month.",
+  rooms: [
+    { file: "pg-chat.webp", icon: "chats", label: "Chats", text: "Ask anything, and have files written for you as PDF, HTML, Markdown or CSV. It has read the manual, so ask it how Quartermaster works too." },
+    { file: "pg-tools.webp", icon: "search", label: "Web search", text: "Looks things up in the middle of a chat and shows the pages it read. Shopping mode compares prices across stores." },
+    { file: "pg-image.webp", icon: "image", label: "Pictures", text: "Make one from a description, then keep editing it in the same thread. Takes LoRAs and reference images." },
+    { file: "pg-speech.webp", icon: "voice", label: "Voice", text: "Text read aloud by local voices, or by one you clone." },
+    { file: "pg-music.webp", icon: "music", label: "Music", text: "Songs from a description and lyrics. Redo one stretch, or split a take into its stems." },
+    { file: "pg-decision.webp", icon: "split", label: "Decisions", text: "Models that answer with probabilities instead of prose: which queue a ticket belongs in, and how sure it is." },
+  ],
+  // Rooms with no picture of their own.
+  also: [
+    ["Video", "Short clips from a prompt or a first frame. They keep rendering when you close the page."],
+    ["3D", "A textured model from a single picture, saved as GLB."],
+    ["Transcription", "Speech to text, with word timestamps."],
+  ],
+};
+
+export const ENGINES = {
+  title: "Any model, any engine",
+  body:
+    "The models run in the engines you already know. Quartermaster starts them when they are needed and " +
+    "stops them when they are idle.",
+  parts: [
+    {
+      title: "Find one that fits",
+      body: "Every file on Hugging Face is listed with whether it fits your card. A download that breaks off continues where it stopped, and the model is ready without a restart.",
+      shot: { file: "browse.webp", alt: "Discover: a model with each of its files marked as fitting this graphics card or not" },
+    },
+    {
+      title: "Engines you can update, and roll back",
+      body: "They install from their own GitHub releases, versions side by side, so you can go back. Point to one you compiled yourself, or follow any repository's releases.",
+      shot: { file: "backends.webp", alt: "Settings, Backends: the installed engines, their versions and where each one comes from" },
+    },
+  ],
+  list: ["llama.cpp", "Strata", "vLLM", "stable-diffusion.cpp", "audio.cpp", "whisper.cpp"],
+  listEnd: "any server that speaks HTTP",
+  strata: {
+    title: "MoE models bigger than your card",
+    body: "Strata keeps the experts in RAM and the busiest ones on the GPU. Qwen4-35B-A3B runs with a 256K context on a 24 GB card at about 100-130 tokens/s.",
+    link: { href: "docs/strata.html", label: "The Strata guide" },
   },
-  clients: {
-    eyebrow: "Your tools",
-    icon: "terminal",
-    title: "Point what you already use at it",
-    sub:
-      "One port answers both the OpenAI and the Anthropic API, so anything with a base URL setting " +
-      "works unchanged: Claude Code, Open WebUI, Continue, Cline, SillyTavern, the OpenAI SDKs. The " +
-      "model field picks the model, and if it isn't loaded, that request loads it.",
-  },
+};
+
+export const HEADS = {
   compare: {
-    eyebrow: "Compared",
-    icon: "layers",
-    title: "Where it differs from Ollama and LM Studio",
-    sub:
-      "Both are good at getting one model running. Quartermaster is built for the box that runs " +
-      "several, of different kinds, on a fixed amount of VRAM. Checked against their docs as of " +
-      "September 2026; tell us if something here has gone stale.",
+    title: "Why not just Ollama or LM Studio?",
+    body:
+      "Both are good at getting one model running. Quartermaster is built for the machine that runs " +
+      "several, of different kinds, on a fixed amount of VRAM. Checked against their docs in September " +
+      "2026; tell us if something has gone stale.",
   },
   install: {
-    eyebrow: "Install",
-    icon: "terminal",
-    title: "One binary, every platform",
-    sub:
-      "Windows, Linux, macOS and Docker, from the same single binary. The installer and the Docker " +
-      "image bring the inference backends with them; everywhere else you install them from Settings " +
-      "on first run, or point at ones you already have.",
+    title: "Get it running",
+    body: "One program and one config file, which it writes itself. The setup program fetches the engines for your graphics card and asks where your models are.",
   },
-  faq: {
-    eyebrow: "Questions",
-    icon: "book",
-    title: "Before you download",
-    sub: null,
-  },
-  story: {
-    eyebrow: "How it started",
-    icon: "compass",
-    title: "A config file I got tired of writing",
-    sub: null,
-  },
+  faq: { title: "Before you download" },
   docs: {
-    eyebrow: "Documentation",
-    icon: "book",
-    title: "The manual ships inside the app",
-    sub:
-      "These are the same help articles behind the Help button in the sidebar, and the assistant in " +
-      "the playground searches them as a tool, so the quickest way to learn Quartermaster is to open " +
-      "the chat and ask. Why did my model get evicted, what does this flag do, how do I cap the VRAM " +
-      "budget: it reads the manual and answers with your setup in front of it.",
+    title: "Stuck? Ask the app",
+    body: "The manual ships inside it, and the chat can search it. Ask why your model was evicted or what a flag does. Or read the same text here.",
   },
 };
 
-// First person, on purpose: the one place on the site with a voice rather than a
-// feature list. Rewrite this in your own words, it is the part nobody else can
-// generate for you.
-//
-// This is also the ONLY place in the body copy that names llama-swap, and it is
-// linked automatically by renderStory(). The attribution belongs here and in the
-// footer; repeating it in the feature grid just told a first-time reader to go
-// evaluate a different project before this one.
-export const STORY = [
-  "Every model meant another hand-written block of config: how much context, how many layers on " +
-    "the GPU, how big the KV cache, whether the experts go on the CPU. Then a new quant lands and " +
-    "you do it again. Sometimes I wanted a configuration with high context, other times I wanted a " +
-    "very lean model load to allow something else on my GPU at the same time. The solution I came " +
-    "up with is the variants system.",
-  "It started as a fork of llama-swap, which had the swapping right, and grew in the obvious " +
-    "direction from there: read the GGUF header, measure the VRAM that is actually free, and " +
-    "compute the numbers instead of typing them. Once that worked the rest followed. Image and " +
-    "audio backends in the same catalog, several ports sharing one scheduler, a KV-cache that " +
-    "survives being evicted, and a UI that shows what the box is doing rather than a log you have " +
-    "to tail.",
-  "It is its own thing now.",
-];
+// First person, on purpose: the one place on the site with a voice. This is also
+// the only place in the body copy that names llama-swap (renderStory links it);
+// the footer carries the attribution on every page.
+export const STORY = {
+  title: "I got tired of writing config files",
+  paragraphs: [
+    "Every model meant another hand-written block of config: how much context, how many layers on the " +
+      "GPU, whether the experts go on the CPU. Then a new quant landed and I did it again. Sometimes I " +
+      "wanted a long context, other times a lean load that left room for something else on my GPU. That " +
+      "became the variants.",
+    "It started as a fork of llama-swap, which had the swapping right, and grew from there: read the " +
+      "file's header, measure the VRAM that is really free, and compute the numbers instead of typing " +
+      "them. It is its own thing now.",
+  ],
+};
 
-// Lucide (ISC) path data, inlined so the page makes no third-party request.
-// Same icon set the app itself uses, so a feature card and its screen match.
+// Lucide (ISC) path data, inlined so the page makes no third-party request. The
+// app's own icon set: a room here carries the icon it has in the side menu.
 export const ICONS = {
-  wand: '<path d="m15 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/><path d="M9 11 3 17l4 4 6-6"/><path d="m14 7 3 3"/><path d="M5 6h.01M19 13h.01"/>',
-  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
-  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
-  save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
-  network: '<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
-  layers: '<path d="m12.8 2.5 8.7 4.4a1 1 0 0 1 0 1.8l-8.7 4.3a2 2 0 0 1-1.6 0L2.5 8.7a1 1 0 0 1 0-1.8l8.7-4.4a2 2 0 0 1 1.6 0Z"/><path d="m2.5 12.6 8.7 4.4a2 2 0 0 0 1.6 0l8.7-4.4"/><path d="m2.5 17.1 8.7 4.4a2 2 0 0 0 1.6 0l8.7-4.4"/>',
-  play: '<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/>',
-  shield: '<path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1 1 0 0 1 1.5 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/>',
-  container: '<path d="M22 7.7c0-.6-.4-1.2-.8-1.5l-6.3-3.9a1.7 1.7 0 0 0-1.7 0l-6.3 3.9C6.4 6.5 6 7.1 6 7.7v8.6c0 .6.4 1.2.8 1.5l6.3 3.9a1.7 1.7 0 0 0 1.7 0l6.3-3.9c.4-.3.9-.9.9-1.5z"/><path d="M10 21.9V14L2.2 9.5"/><path d="m10 14 11.7-6.8"/>',
-  terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
-  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-  box: '<path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
-  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
-  compass: '<circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.9 6.5-6.5 2.9 2.9-6.5z"/>',
-  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
-  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
-  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
-  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.6-4.6a2 2 0 0 0-2.8 0L3 21"/>',
-  check: '<path d="M20 6 9 17l-5-5"/>',
+  chats: '<path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  voice: '<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+  play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
 };
 
 // Platform marks. These are FILLED closed paths, not stroke outlines, so
@@ -266,235 +223,6 @@ export const BRAND_ICONS = {
   docker: '<path d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/>',
 };
 
-// The claims worth a section of their own, each next to the screenshot that
-// proves it. A claim beside its evidence beats a strip of anonymous screenshots
-// twenty lines further down, which is what this replaced. An entry with no
-//  at all is fine: it renders as a centred copy-only block.
-//
-// `shots` are names under docs/assets/. A shot that isn't there yet is dropped
-// at build time with a warning rather than shipped as a broken image, so a
-// section degrades to its copy and the page still holds together. One shot
-// renders as a framed still beside the copy; two or more render as a gallery
-// under it, one at a time, with labelled tabs.
-//
-// `hero: true` marks the shot that also appears full-width under the hero, so
-// the same picture is not shown twice.
-export const SHOWCASE = [
-  {
-    id: "config",
-    icon: "wand",
-    eyebrow: "Automatic configuration",
-    title: "Config that writes itself, then hands you the pen",
-    body:
-      "Point it at a folder. Every GGUF is identified from its own header, and context length, GPU " +
-      "offload, CPU-MoE split and KV-cache sizing are computed per model and per architecture. No " +
-      "hand-written config block per model, and no second block when a new quant lands.",
-    points: [
-      "Every computed number is an editable field, not a wall you have to work around.",
-      "Save a tuned set as a named variant and run it alongside the default: a long-context one for " +
-        "documents, a lean one for quick calls.",
-      "Changed your mind? Reset one field, or the whole model, back to what it computed.",
-    ],
-    shots: [
-      {
-        file: "model-config.webp",
-        label: "Per-model parameters",
-        caption: "Context, KV cache, offload and speculative decoding, with the computed default one click away.",
-      },
-      {
-        file: "model-config-args.webp",
-        label: "Fully customizable",
-        caption:
-          "The whole llama-server command line, and your own flags on top of it. A flag you set replaces the " +
-          "one Quartermaster computed rather than landing beside it, and the final command shows which is which: " +
-          "the UI is a layer over the flags, not a replacement for them.",
-      },
-    ],
-  },
-  {
-    id: "vram",
-    icon: "gauge",
-    eyebrow: "Load planning",
-    title: "It knows what will fit before it loads it",
-    body:
-      "Free VRAM is sampled at startup and every model is sized against what is actually left, not " +
-      "against the number on the box. The gauge breaks a load down the way the card sees it, so an " +
-      "estimate that is about to go wrong is visible before you press load rather than after the " +
-      "driver kills the process.",
-    points: [
-      "Weights, KV cache and compute buffer are accounted separately, per architecture.",
-      "The compute buffer is the one large-vocab models silently spill on. It is priced in.",
-      "System usage is part of the budget, so the number is what is free for you, not what is free in theory.",
-    ],
-    shots: [
-      {
-        file: "vram-gauge.webp",
-        label: "VRAM breakdown",
-        caption: "One bar per segment: weights, KV cache, compute buffer, and what the rest of the system already holds.",
-      },
-    ],
-  },
-  {
-    id: "catalog",
-    icon: "layers",
-    eyebrow: "Getting and keeping models",
-    title: "Find a model, download it, run it",
-    body:
-      "Search Hugging Face from inside the app, compare quants against the VRAM you actually have, " +
-      "and download into your models folder with the transfer resumable if it breaks. What lands is " +
-      "picked up and configured without a restart.",
-    points: [
-      "Quants are listed with the fit already worked out, so the pick is not a guess.",
-      "Variants of one GGUF group together instead of flooding the list.",
-      "Text and image models share the catalog and the same management surface.",
-    ],
-    shots: [
-      { file: "browse.webp", label: "Model hub", caption: "Search, pick a quant, download into your models folder." },
-      { file: "models.webp", label: "Manage models", caption: "Every discovered model, grouped by GGUF, with its variants under it." },
-    ],
-  },
-  {
-    id: "decision",
-    icon: "split",
-    eyebrow: "Decision models",
-    title: "Answers as probabilities, not paragraphs",
-    body:
-      "Some questions want a label, not an essay: which queue a ticket goes to, whether a message is " +
-      "spam, how urgent something is on a scale of one to five. Decision models answer exactly that. " +
-      "Give one a state and a question, and it returns a probability for every answer it was allowed " +
-      "to give, so your code branches on a number instead of parsing prose.",
-    points: [
-      "Three question shapes: pick one of several named options, rate on an ordered scale, or say " +
-        "how likely a statement is to be true.",
-      "Served on llama-server's /v1/systemone, discovered and configured like any other model, and " +
-        "kept out of the chat pickers so they are never mistaken for one.",
-      "The playground has a tab for writing and testing a question before you wire it into anything.",
-    ],
-    shots: [
-      {
-        file: "pg-decision.webp",
-        label: "Decision tab",
-        caption: "A support ticket in, three queues to choose from, and the model's confidence in each.",
-      },
-    ],
-  },
-  {
-    id: "backends",
-    icon: "box",
-    eyebrow: "Bring your own backend",
-    title: "Any inference server you have, and any repo you follow",
-    body:
-      "The backends it ships with install themselves from their upstream GitHub releases, but nothing " +
-      "is hard-wired to them. Point a row at a binary you built yourself and it joins the same " +
-      "registry: picked per model class, launched with the flags the config generates, no different " +
-      "from a managed install. Or hand it a GitHub repo and it follows that project's releases for you.",
-    points: [
-      "Track any repo: pick one real asset out of one real release and the match pattern is derived " +
-        "from it, build numbers and dates become wildcards, so next week's build of the same flavour " +
-        "still resolves. There is no regex to write.",
-      "Builds are installed side by side and versioned. Switch which one a backend runs, or roll back " +
-        "to the last one that worked, without reinstalling anything.",
-      "Locally compiled binaries coexist with managed ones, and an install never quietly steals the " +
-        "default from a backend you set up yourself.",
-      "vLLM and audio.cpp are in the registry too: vLLM serves full-precision and AWQ/GPTQ models on " +
-        "Linux or WSL2, and audio.cpp runs speech, voice cloning, transcription and music on one " +
-        "runtime. Each is installed from Settings or pointed at, and swaps with everything else.",
-      "Strata is built in for mixture-of-experts models bigger than your card: it streams experts from " +
-        "RAM, and a 24 GB GPU runs Qwen4-35B-A3B at a 256K context. Its own scheduler is switched off, " +
-        "so it swaps with everything else, and every setting is shown as VRAM moved between the expert " +
-        "cache and the context.",
-    ],
-    shots: [
-      {
-        file: "backends.webp",
-        label: "Settings, Backends",
-        caption:
-          "Managed installs on top, the registry they write into underneath: every row is a binary " +
-          "Quartermaster can spawn, whether it installed it or you did.",
-      },
-    ],
-  },
-];
-
-// Everything that does not need a picture to land. Kept as compact cards under
-// "and much more" so the showcase above stays four claims rather than twelve.
-export const MORE = [
-  {
-    icon: "refresh",
-    title: "On-demand model swapping",
-    body:
-      "One endpoint, every model. A request naming a model that isn't loaded swaps it in, evicting " +
-      "whatever no longer fits, and holds the group together when several have to coexist.",
-  },
-  {
-    icon: "save",
-    title: "KV-cache that survives eviction",
-    body:
-      "Snapshots a slot's KV-cache to disk before the model is evicted and restores it when the " +
-      "conversation comes back, so a long chat isn't re-prefilled because a throwaway request " +
-      "borrowed the GPU.",
-  },
-  {
-    icon: "network",
-    title: "Multi-port catalogs",
-    body:
-      "Bind several listeners on one shared scheduler, each with its own /v1/models view. Loading " +
-      "on one port can evict on another: one process, one GPU accounting.",
-  },
-  {
-    icon: "play",
-    title: "Video and 3D in the same catalog",
-    body:
-      "Short clips from a prompt or a starting image run as a job that outlives the request, so " +
-      "closing the tab does not kill a render. A picture becomes an orbitable 3D mesh, downloadable " +
-      "as a GLB. Both swap in and out like any other model.",
-  },
-  {
-    icon: "monitor",
-    title: "More than one GPU",
-    body:
-      "With several eligible cards it pools them into one budget and splits a model across them, " +
-      "instead of sizing everything against the largest card and leaving the rest idle. Turn it off " +
-      "to pin everything to one.",
-  },
-  {
-    icon: "copy",
-    title: "Other servers, same catalog",
-    body:
-      "Declare another machine's OpenAI-compatible server as a peer and its models appear in your " +
-      "catalog, proxied through the same endpoint. The one place a request starts, wherever the model lives.",
-  },
-  {
-    icon: "save",
-    title: "Files from the chat",
-    body:
-      "Ask the assistant for a document and it writes the file: Markdown, HTML, PDF, CSV or JSON, " +
-      "saved on your computer and ready to download.",
-  },
-  {
-    icon: "activity",
-    title: "Observe what it is doing",
-    body:
-      "Activity, streaming logs, per-model performance and context use on one page, so a slow " +
-      "request is something you can look at rather than guess about.",
-  },
-  {
-    icon: "shield",
-    title: "Safe to put on your LAN",
-    body:
-      "API keys can be scoped to individual models. Bind the API to your tailnet and the dashboard " +
-      "and config endpoints answer to localhost only unless you widen them yourself.",
-  },
-  {
-    icon: "terminal",
-    title: "Drivable from the outside",
-    body:
-      "Prometheus metrics, a log stream you can pipe, ops endpoints to load and unload a model on " +
-      "demand, and a config file that hot-reloads when you edit it. No plugin system to learn: the " +
-      "surface is HTTP and YAML.",
-  },
-];
-
 // Copy-paste starting points, one per kind of client. 1250 is the default port
 // of a desktop install (the Docker line in INSTALL maps the same one). `plain`
 // drops the shell prompt glyph for code that is not a shell session.
@@ -510,8 +238,8 @@ export const CLIENTS = [
     code:
       "export ANTHROPIC_BASE_URL=http://127.0.0.1:1250\n" +
       "export ANTHROPIC_AUTH_TOKEN=qm-...  # any value if you have no keys\n" +
-      `export ANTHROPIC_MODEL=${HERO_PLAN.model}\n` +
-      `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${HERO_PLAN.model}\n` +
+      `export ANTHROPIC_MODEL=${MODEL_ID}\n` +
+      `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${MODEL_ID}\n` +
       "claude",
   },
   {
@@ -528,7 +256,7 @@ export const CLIENTS = [
       "\n" +
       'client = OpenAI(base_url="http://127.0.0.1:1250/v1", api_key="qm-...")\n' +
       "reply = client.chat.completions.create(\n" +
-      `    model="${HERO_PLAN.model}",\n` +
+      `    model="${MODEL_ID}",\n` +
       '    messages=[{"role": "user", "content": "Hello"}],\n' +
       ")",
   },

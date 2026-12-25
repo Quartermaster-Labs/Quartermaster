@@ -1,13 +1,14 @@
 <script lang="ts">
   import { ArrowUp, File, Folder, X } from "lucide-svelte";
   import { humanBytes } from "../lib/hubApi";
+  import { room } from "../lib/room";
   import { pendingPick, listPickFolder, type PickListing } from "../lib/webPicker";
 
   // Renders whatever openWebPicker() put in the store (see lib/webPicker.ts).
   // Mounted once at the dashboard root.
   //
   // Native <dialog>+showModal for the same reason as ConfirmHost: Browse buttons
-  // live inside ModelConfigModal, itself a top-layer dialog, and nothing but a
+  // also live inside top-layer dialogs, and nothing but a
   // later showModal can paint above it.
   let dialogEl = $state<HTMLDialogElement | null>(null);
 
@@ -102,7 +103,8 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <dialog
     bind:this={dialogEl}
-    class="bg-surface text-txtmain rounded-lg border border-card-border shadow-xl w-full max-w-3xl h-[calc(80vh/var(--qm-scale))] p-0 backdrop:bg-black/50 m-auto"
+    use:room
+    class="qm-dlg m-auto h-[calc(80vh/var(--qm-scale))] max-h-[42rem] w-full max-w-[52rem] p-0 backdrop:bg-black/50"
     aria-label={req.title}
     oncancel={(e) => {
       e.preventDefault();
@@ -110,38 +112,23 @@
     }}
     onclick={(e) => e.target === dialogEl && settle(null)}
   >
-    <div class="flex flex-col h-full">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-card-border">
-        <div class="flex items-center gap-2 min-w-0">
-          <Folder size={18} class="text-primary shrink-0" />
-          <span class="text-sm font-medium truncate">{req.title}</span>
-        </div>
-        <button class="text-txtsecondary hover:text-txtmain transition-colors" onclick={() => settle(null)} aria-label="Close">
-          <X size={18} />
-        </button>
-      </div>
-
-      <div class="flex flex-1 min-h-0">
-        <!-- Roots: the only places this picker can go. -->
-        <div class="w-44 shrink-0 border-r border-card-border p-1.5 flex flex-col gap-0.5 overflow-y-auto pretty-scroll">
+    <!-- Roots: the only places this picker can go. -->
+    <nav class="qm-side is-strip" aria-label="Places">
+      <div class="qm-side-name">{req.title}</div>
+      <div class="qm-side-list pretty-scroll">
+        <div>
           {#each listing?.roots ?? [] as r (r.id)}
-            <button
-              class="text-left px-2 py-1 rounded-md text-[0.8125rem] truncate transition-colors {r.id === listing?.root
-                ? 'bg-secondary/60 text-txtmain'
-                : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/50'}"
-              title={r.path}
-              onclick={() => go(r.id, "")}
-            >
-              {r.label}
-            </button>
+            <button type="button" class="qm-side-row" aria-current={r.id === listing?.root ? "true" : undefined} title={r.path} onclick={() => go(r.id, "")}><span class="truncate">{r.label}</span></button>
           {/each}
         </div>
-
-        <div class="flex-1 min-w-0 flex flex-col">
-          <div class="flex items-center gap-1 px-3 py-1.5 border-b border-card-border text-xs min-w-0">
+      </div>
+    </nav>
+    <button type="button" class="icon-btn qm-dlg-cross" onclick={() => settle(null)} aria-label="Close"><X size={17} /></button>
+    <div class="qm-dlg-main">
+          <div class="flex min-w-0 items-center gap-1 pb-1.5 pl-4 pr-14 pt-3.5 text-label snug:pr-4">
             <button
-              class="px-1.5 py-0.5 rounded-md transition-colors {crumbs.length
-                ? 'text-txtsecondary hover:text-txtmain hover:bg-secondary/50'
+              class="px-1.5 py-0.5 rounded-lg transition-colors {crumbs.length
+                ? 'text-txtsecondary hover:text-txtmain hover:bg-secondary'
                 : 'text-txtmain'}"
               onclick={() => listing && go(listing.root, "")}
             >
@@ -150,9 +137,9 @@
             {#each crumbs as c (c.path)}
               <span class="text-txtsecondary/50">/</span>
               <button
-                class="px-1.5 py-0.5 rounded-md max-w-40 truncate transition-colors {c.path === listing?.rel
+                class="px-1.5 py-0.5 rounded-lg max-w-40 truncate transition-colors {c.path === listing?.rel
                   ? 'text-txtmain'
-                  : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/50'}"
+                  : 'text-txtsecondary hover:text-txtmain hover:bg-secondary'}"
                 onclick={() => listing && go(listing.root, c.path)}
               >
                 {c.label}
@@ -166,12 +153,12 @@
               </label>
             {/if}
             <button
-              class="px-1.5 py-0.5 rounded-md text-txtsecondary hover:text-txtmain hover:bg-secondary/50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              class="px-1.5 py-0.5 rounded-lg text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               onclick={() => listing && go(listing.root, listing.parent)}
               disabled={!listing?.parent}
               aria-label="Up one level"
             >
-              <ArrowUp size={14} />
+              <ArrowUp size={16} />
             </button>
           </div>
 
@@ -188,19 +175,19 @@
               <div class="p-1.5 flex flex-col gap-0.5">
                 {#each listing.entries as e (e.path)}
                   <button
-                    class="flex items-center gap-2 pl-2 pr-1 py-0.5 rounded-md text-left transition-colors {chosen === e.path
-                      ? 'bg-secondary/60'
-                      : 'hover:bg-secondary/50'}"
+                    class="flex min-h-9 items-center gap-3 rounded-xl pl-3 pr-3 text-left transition-colors {chosen === e.path
+                      ? 'bg-sel'
+                      : 'hover:bg-secondary'}"
                     onclick={() => (e.dir ? listing && go(listing.root, e.path) : (chosen = e.path))}
                     ondblclick={() => !e.dir && settle(e.path)}
                   >
                     {#if e.dir}
-                      <Folder size={14} class="shrink-0 text-primary" />
+                      <Folder size={16} class="shrink-0 text-txtsecondary" fill="currentColor" />
                     {:else}
-                      <File size={14} class="shrink-0 text-txtsecondary" />
+                      <File size={16} class="shrink-0 text-txtsecondary" />
                     {/if}
-                    <span class="flex-1 min-w-0 truncate text-[0.8125rem] text-txtmain">{e.name}</span>
-                    <span class="shrink-0 w-20 text-right text-[0.7rem] text-txtsecondary tabular-nums">
+                    <span class="flex-1 min-w-0 truncate text-sm text-txtmain">{e.name}</span>
+                    <span class="shrink-0 w-20 text-right text-label text-txtsecondary tabular-nums">
                       {e.dir ? "" : humanBytes(e.size)}
                     </span>
                   </button>
@@ -209,25 +196,22 @@
             {/if}
           </div>
           {#if listing?.truncated}
-            <div class="px-4 py-2 border-t border-card-border text-[0.7rem] text-txtsecondary">
+            <div class="px-4 py-2 text-label text-txtsecondary">
               Showing the first 4000 entries.
             </div>
           {/if}
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 border-t border-card-border-inner px-4 py-3">
+      <div class="qm-dlg-foot">
         <input
           type="text"
           spellcheck="false"
-          class="flex-1 min-w-0 font-mono text-xs rounded border border-card-border bg-surface px-2 py-1 text-txtmain focus:outline-none focus:ring-2 focus:ring-primary"
+          class="cfg-input min-h-9 min-w-0 flex-1 font-mono"
           bind:value={chosen}
           placeholder={folderMode ? "Folder path" : "File path"}
           aria-label="Selected path"
           onkeydown={(e) => e.key === "Enter" && chosen.trim() && settle(chosen.trim())}
         />
-        <button class="btn btn--sm" onclick={() => settle(null)}>Cancel</button>
-        <button class="btn btn--sm btn--primary" disabled={!chosen.trim()} onclick={() => settle(chosen.trim())}>
+        <button class="btn" onclick={() => settle(null)}>Cancel</button>
+        <button class="btn btn--primary" disabled={!chosen.trim()} onclick={() => settle(chosen.trim())}>
           {folderMode ? "Use this folder" : "Select"}
         </button>
       </div>

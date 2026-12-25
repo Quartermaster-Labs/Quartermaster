@@ -3,7 +3,7 @@
   import { tip } from "../../lib/tooltip";
   import { renderMarkdown, renderStreamingMarkdown, finalizeStreamingMarkdown, createStreamingCache } from "../../lib/markdown";
   import type { RenderedBlock } from "../../lib/markdown";
-  import { Copy, Check, Pencil, X, Save, RefreshCw, ChevronRight, Search, BookOpen, PenLine, Wrench, Reply, Youtube, FileText, ArrowRightLeft, Clock, Calculator, Ruler, CloudSun, Rss, Captions, FilePlus, Sparkles, Volume2, Volume1, VolumeX, Loader2, Square, BrainCircuit, Gauge } from "lucide-svelte";
+  import { Copy, Check, Pencil, X, Save, RefreshCw, ChevronRight, Search, BookOpen, PenLine, Wrench, Reply, Youtube, FileText, ArrowRightLeft, Clock, Calculator, Ruler, CloudSun, Rss, Captions, FilePlus, Image, AudioLines, Volume2, Volume1, VolumeX, Loader2, Square, BrainCircuit, Gauge } from "lucide-svelte";
   import { speakStreamed } from "../../lib/speechApi";
   import { speechRanges, showSpeechHighlight, clearSpeechHighlight } from "../../lib/speechHighlight";
   import { effectiveTtsModel, chatTtsVoiceStore, chatTtsVolumeStore, chatTtsRateStore } from "../../stores/playground";
@@ -24,7 +24,12 @@
   import { diagramBlocks } from "../../lib/diagrams";
   import { openWikiArticle } from "../../stores/wiki";
   import { untrack } from "svelte";
-  import QmMark from "../QmMark.svelte";
+  import LiveLine from "../LiveLine.svelte";
+  import LedChase from "../LedChase.svelte";
+  import PaintingFire from "./PaintingFire.svelte";
+  import PictureResult from "./PictureResult.svelte";
+  import SpeechResult from "./SpeechResult.svelte";
+  import type { PaintState } from "./chatHelpers";
   import { batchEnd, planSweep, pathAt, BurnTracker, BURN_MS, POLL_MS, type PathPt, type WordBox } from "../../lib/burnReveal";
 
   interface Props {
@@ -41,7 +46,7 @@
     reasoningTitle?: string;
     thinkTitles?: string[];
     genTimeMs?: number;
-    searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[]; file?: CreatedFile }[];
+    searches?: { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file" | "picture" | "speech"; at?: number; reasoningAt?: number; duringReasoning?: boolean; sources?: { title: string; url: string }[]; file?: CreatedFile }[];
     citations?: { n: number; title: string; url: string; wikiId?: string }[];
     approval?: QmApproval;
     onApprove?: (id: string, accept: boolean) => void;
@@ -59,6 +64,13 @@
     // is none to show (short prompt, or tokens are already arriving).
     prefillPct?: number;
     modelReady?: boolean;
+    // A picture is being made right now.
+    paint?: PaintState | null;
+    // This turn runs a picture or voice model only, so "loading the chat model"
+    // would be wrong.
+    making?: boolean;
+    onChangePicture?: (file: CreatedFile) => void;
+    onAnotherPicture?: (file: CreatedFile, prompt: string) => void;
     hasVisionInput?: boolean;
     // `images` is the kept attachment list: the edit UI can drop images, so a
     // save carries the survivors, not just the text.
@@ -70,7 +82,7 @@
     onAskAnswer?: (text: string) => void;
   }
 
-  let { role, content, model = "", reasoning_content = "", reasoningTimeMs = 0, thinkMs, reasoningTitle: serverReasoningTitle = "", thinkTitles, genTimeMs = 0, searches, citations, approval, onApprove, rewriteInstruction, rewriteOriginal, digestInfo, isStreaming = false, isReasoning = false, isSearching = false, busyLabel = "", prefillPct = -1, modelReady = false, hasVisionInput = false, onEdit, onRegenerate, onReply, onAskAnswer }: Props = $props();
+  let { role, content, model = "", reasoning_content = "", reasoningTimeMs = 0, thinkMs, reasoningTitle: serverReasoningTitle = "", thinkTitles, genTimeMs = 0, searches, citations, approval, onApprove, rewriteInstruction, rewriteOriginal, digestInfo, isStreaming = false, isReasoning = false, isSearching = false, busyLabel = "", prefillPct = -1, modelReady = false, paint = null, making = false, onChangePicture, onAnotherPicture, hasVisionInput = false, onEdit, onRegenerate, onReply, onAskAnswer }: Props = $props();
 
   // Format a JSON diff value for the approval card (null → "auto", strings bare).
   function fmtVal(v: unknown): string {
@@ -167,7 +179,7 @@
   // Searches are recorded separately with the content offset (`at`) where they
   // ran. Build one ordered timeline so think boxes and search blocks render
   // inline between the surrounding text, not pinned to the top.
-  type SearchHit = { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file"; sources?: { title: string; url: string }[]; file?: CreatedFile };
+  type SearchHit = { query: string; results: string; kind?: "web" | "wiki" | "quartermaster" | "memory" | "youtube" | "youtube-search" | "youtube-comments" | "page" | "currency" | "time" | "calc" | "units" | "weather" | "feed" | "file" | "picture" | "speech"; sources?: { title: string; url: string }[]; file?: CreatedFile };
   type SubItem = { type: "text"; text: string } | { type: "search"; search: SearchHit };
   type Segment =
     | { kind: "text"; text: string; idx: number }
@@ -291,8 +303,10 @@
     timeline
       .filter((s) => s.kind === "search")
       .map((s) => (s as Extract<Segment, { kind: "search" }>).search)
-      .filter((s) => !(s.kind === "file" && s.file)),
+      .filter((s) => !s.file),
   );
+  // Pictures and recordings, in the order they were made: they are the answer.
+  let made = $derived((searches ?? []).filter((s) => (s.kind === "picture" || s.kind === "speech") && s.file));
   // Files this turn created (create_file), in the order they were made.
   let createdFiles = $derived.by(() => {
     const seen = new Set<string>();
@@ -645,30 +659,6 @@
   $effect(() => () => {
     if (modalImageUrl) document.body.style.overflow = "";
   });
-  // Vertical offset (px, relative to the bubble top) the reply button tracks to.
-  // Snaps to the CENTER of the text line under the cursor (via caret hit-testing)
-  // so it steps line-by-line, and is clamped inside the bubble so it can't drift
-  // past the text bounds. The clamp is taken at mousemove, and the bubble can
-  // shrink after it (a reasoning box collapsing as the answer ends), so the
-  // style clamps again against the bubble's live height: an invisible button
-  // left 1000px down still counts as scrollable overflow, and the pin-to-bottom
-  // at the end of a turn then scrolled the user into a screen of blank space.
-  let replyY = $state(0);
-  function trackReply(e: MouseEvent) {
-    const el = e.currentTarget as HTMLElement;
-    const top = el.getBoundingClientRect().top;
-    const range = (document as any).caretRangeFromPoint?.(e.clientX, e.clientY) as Range | undefined;
-    const rect = range?.getBoundingClientRect();
-    // Both rects and clientY are visual pixels, but replyY is used as a local
-    // offset inside the (zoomed) message - see lib/uiZoom.ts.
-    const z = cssZoom(el);
-    const y = (rect && rect.height > 0 ? rect.top - top + rect.height / 2 : e.clientY - top) / z;
-    replyY = Math.max(10, Math.min(el.clientHeight - 10, y));
-  }
-  // The ask wizard sits inside the assistant bubble, so the bubble's group-hover
-  // offered "reply to this message" while the cursor was on a form control -
-  // answering the questions IS the reply. Suppressed while pointing at it.
-  let overAsk = $state(false);
   let isEditing = $state(false);
   let editContent = $state("");
   // Attachments the edit keeps. Local copy so cancelling restores the original
@@ -910,6 +900,12 @@
       {:else if search.kind === "feed"}
         <Rss class="w-3 h-3 shrink-0" />
         <span class="font-medium truncate">Read feed: {search.query || "feed"}</span>
+      {:else if search.kind === "picture"}
+        <Image class="w-3 h-3 shrink-0" />
+        <span class="font-medium truncate">{search.file ? "Made a picture" : "Could not make the picture"}: {search.query}</span>
+      {:else if search.kind === "speech"}
+        <AudioLines class="w-3 h-3 shrink-0" />
+        <span class="font-medium truncate">{search.file ? "Read aloud" : "Could not read aloud"}: {search.query}</span>
       {:else if search.kind === "file"}
         <FilePlus class="w-3 h-3 shrink-0" />
         <span class="font-medium truncate">{search.file ? "Created" : "Could not create"}: {search.query || "file"}</span>
@@ -932,36 +928,13 @@
     <div class="px-3 pb-2 whitespace-pre-wrap font-mono text-xs text-txtsecondary">{textContent}</div>
   </details>
 {:else}
-<div class="flex flex-col {role === 'user' ? 'items-end' : 'items-start'} mb-4">
-  <!-- Which model wrote this turn — same header as the image tab. A thread can
-       switch models mid-conversation, so the composer's selection doesn't answer it. -->
-  {#if role === "assistant" && model}
-    <span class="flex items-center gap-1 mb-1 px-3 text-[0.6875rem] font-medium text-txtsecondary">
-      <Sparkles class="w-3 h-3 shrink-0" />{model}
-    </span>
-  {/if}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="flex flex-col {role === 'user' ? 'items-end' : 'items-start'} mb-7">
   <div
-    onmousemove={role === "assistant" ? trackReply : undefined}
-    class="relative group rounded-2xl px-3 py-2 text-[0.8125rem] {role === 'user'
-      ? (isEditing ? 'w-[85%] ' : '') + 'max-w-[85%] bg-[#141414] text-[#ededee] rounded-br-none'
-      : (rewriteOriginal != null ? 'w-full' : 'w-full sm:w-4/5') + ' rounded-bl-sm'}"
+    class="relative group text-[0.9375rem] {role === 'user'
+      ? (isEditing ? 'w-[85%] ' : '') + 'max-w-[85%] rounded-[22px] bg-surface px-[1.125rem] py-3 text-txtmain'
+      : 'w-full'}"
   >
     {#if role === "assistant"}
-      <!-- Floats in the gutter right of the bubble, at the pointer's height. Below
-           sm the bubble is full width, so there is no gutter and it would hang off
-           the screen (the chat then scrolled sideways); phones get the same action
-           in the row under the answer instead. -->
-      {#if onReply && !isStreaming && !overAsk}
-        <button
-          class="max-sm:hidden absolute left-full ml-2 -translate-y-1/2 z-10 p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-txtsecondary opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-opacity"
-          style="top: min({replyY}px, calc(100% - 10px))"
-          onclick={onReply}
-          use:tip={"Reply to this message"}
-        >
-          <Reply class="w-4 h-4" />
-        </button>
-      {/if}
       <!-- DeepSeek-style reasoning trail: one dot per step (thought / searched),
            a gapped connector line between dots, content hanging to the right. -->
       {#snippet reasoningTrail(items: SubItem[])}
@@ -991,26 +964,21 @@
                ("Searching for \"…\"") wraps inside the flex item, so its second
                line rendered centered while every other label stayed flush left. -->
           <button
-            class="flex items-center gap-1.5 max-w-full text-left text-sm text-txtsecondary hover:text-txtmain transition-colors group"
+            class="flex items-center gap-1.5 max-w-full text-left text-sm text-txtsecondary hover:text-txtmain transition-colors"
+            aria-expanded={showReasoning}
             onclick={() => showReasoning = !showReasoning}
           >
-            <ChevronRight class="w-3.5 h-3.5 transition-transform {showReasoning ? 'rotate-90' : ''}" />
             <!-- Only a mid-think search belongs here. Once the reasoning has
                  ended, the body's post-reasoning line owns the label, and
                  showing it here too drew the same search twice. -->
-            {#if isSearching && isReasoning}
-              <span class="font-medium reason-shimmer-white thinking-dots min-w-0">{busyLabel || "Searching"}</span>
-              {#if prefillPct >= 0}<span class="not-italic font-mono text-micro tabular-nums text-primary">{prefillPct}%</span>{/if}
-            {:else if isReasoning && prefillPct >= 0}
-              <span class="font-medium reason-shimmer-white thinking-dots">Processing prompt</span>
-              {#if prefillPct >= 0}<span class="not-italic font-mono text-micro tabular-nums text-primary">{prefillPct}%</span>{/if}
-            {:else if isReasoning}
-              <span class="font-medium reason-shimmer-white thinking-dots">Thinking</span>
+            {#if isReasoning}
+              <LiveLine label={isSearching ? busyLabel || "Searching" : prefillPct >= 0 ? "Processing prompt" : "Thinking"} pct={prefillPct} clock={!isSearching} />
             {:else}
               <span class="font-medium shrink-0">{#if reasoningActivity}{reasoningActivity}{:else if reasoningTimeMs > 0}Thought for {formatDuration(reasoningTimeMs)}{:else}Thought{/if}</span>
               {#if reasoningTitle && !showReasoning}
-                <span class="opacity-60 truncate text-left min-w-0">· {reasoningTitle}</span>
+                <span class="truncate text-left min-w-0">· {reasoningTitle}</span>
               {/if}
+              <ChevronRight class="w-3.5 h-3.5 shrink-0 transition-transform {showReasoning ? 'rotate-90' : ''}" />
             {/if}
           </button>
           <div class="reveal {showReasoning ? 'open' : ''}">
@@ -1049,7 +1017,7 @@
                    box above (showReasoning starts false). Following `seg.open`
                    meant every inline think span — i.e. every thought after the
                    first, and every tool round — unfolded itself mid-stream while
-                   the first one stayed hidden. The summary still shimmers
+                   the first one stayed hidden. The summary still says
                    "Thinking"/"Searching" off seg.open, so live state is visible
                    without dumping the thought into the bubble. -->
               {@const isOpen = thinkOverride[si] === true}
@@ -1058,18 +1026,16 @@
                   class="flex items-center gap-1.5 text-sm text-txtsecondary hover:text-txtmain transition-colors cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden"
                   onclick={(e) => { e.preventDefault(); thinkOverride[si] = !isOpen; }}
                 >
-                  <ChevronRight class="w-3.5 h-3.5 shrink-0 transition-transform {isOpen ? 'rotate-90' : ''}" />
-                  {#if isSearching && seg.open}
-                    <span class="font-medium reason-shimmer-white thinking-dots">Searching</span>
-                  {:else if seg.open}
-                    <span class="font-medium reason-shimmer-white thinking-dots">Thinking</span>
+                  {#if seg.open}
+                    <LiveLine label={isSearching ? busyLabel || "Searching" : "Thinking"} clock={!isSearching} />
                   {:else}
                     {@const title = isOpen ? "" : segTitle(seg.items, seg.title)}
                     {@const act = boxActivity(seg.items)}
                     <span class="font-medium shrink-0">{#if act}{act}{:else if seg.ms > 0}Thought for {formatDuration(seg.ms)}{:else}Thought{/if}</span>
                     {#if title}
-                      <span class="opacity-60 truncate min-w-0">· {title}</span>
+                      <span class="truncate min-w-0">· {title}</span>
                     {/if}
+                    <ChevronRight class="w-3.5 h-3.5 shrink-0 transition-transform {isOpen ? 'rotate-90' : ''}" />
                   {/if}
                 </summary>
                 <div class="reveal">
@@ -1086,39 +1052,51 @@
               {@html r.pendingHtml}
             {/if}
           {/each}
-          {#if isSearching && !isReasoning && !openThink}
+          {#if paint}
+            {#if paint.total > 0}
+              <PaintingFire width={paint.width} height={paint.height} done={paint.done} total={paint.total} left={paint.left} />
+            {:else}
+              <LiveLine label={paint.wait || "Getting ready"} clock />
+            {/if}
+          {:else if isSearching && !isReasoning && !openThink}
             <!-- Post-reasoning search (answer phase). A mid-think search instead
-                 shows its "Searching" label on the reasoning box itself. -->
-            <span class="inline-flex items-center gap-2 text-sm italic" data-burn-skip>
-              <span class="w-1.5 h-1.5 bg-primary rounded-full reason-glow"></span>
-              <span class="reason-shimmer-white thinking-dots font-medium">{busyLabel || "Searching the web"}</span>
-              {#if prefillPct >= 0}<span class="not-italic font-mono text-micro tabular-nums text-primary">{prefillPct}%</span>{/if}
-            </span>
-          {:else if isStreaming && !openThink && !isReasoning && !hasBodyText && !isSearching}
+                 shows its label on the reasoning box itself. -->
+            <LiveLine label={busyLabel || "Searching the web"} pct={prefillPct} />
+          {:else if isStreaming && !openThink && !isReasoning && !hasBodyText && !isSearching && made.length === 0}
             <!-- No tokens yet. Order of waits: swap the model in, encode the image
                  (vision turns only), then generate. We get no explicit "encoding"
                  signal from the backend, so infer the vision phase from a
                  loaded-but-silent vision turn.
                  ponytail: heuristic — no real encode event; revisit if llama.cpp
                  ever surfaces one. -->
-            <!-- The mark spins while nothing has arrived, beside the usual
-                 shimmering label: a cold model swap and a one-second prefill
-                 look identical as a bare spinner, and the first can take a
-                 minute. -->
-            <span class="inline-flex items-center gap-2 italic" data-burn-skip>
-              <!-- Glow on a wrapper: one element can run only one animation. -->
-              <span class="reason-glow inline-flex"><QmMark class="w-5 h-5 qm-spin {modelReady ? '' : 'qm-spin--slow'}" /></span>
-              <span class="reason-shimmer-white thinking-dots font-medium">{!modelReady ? "Loading model" : prefillPct >= 0 ? "Processing prompt" : hasVisionInput ? "Processing image" : "Generating"}</span>
-              {#if prefillPct >= 0}<span class="not-italic font-mono text-micro tabular-nums text-primary">{prefillPct}%</span>{/if}
-            </span>
+            <LiveLine
+              label={making ? "Getting ready" : !modelReady ? "Loading the model" : prefillPct >= 0 ? "Processing prompt" : hasVisionInput ? "Looking at the picture" : "Thinking"}
+              pct={prefillPct}
+              clock
+            />
           {:else if pacing && !openThink && !isReasoning}
-            <!-- Text is arriving: the same mark keeps spinning under the line
+            <!-- Text is arriving: a light runs round a ring of dots under the line
                  being written, so the reply reads as unfinished until the last
                  word lands. Positioned by the follow effect above. -->
-            <div class="qm-follow" data-burn-skip bind:this={followEl}><span class="reason-glow inline-flex"><QmMark class="w-5 h-5 qm-spin" /></span></div>
+            <div class="qm-follow" data-burn-skip bind:this={followEl}><LedChase /></div>
           {/if}
         </div>
       {/if}
+      {#each made as m (m.file!.url)}
+        <div class="{textContent ? 'mt-4' : ''} [&+div]:mt-6">
+          {#if m.kind === "picture"}
+            <PictureResult
+              file={m.file!}
+              prompt={m.query}
+              onOpen={openModal}
+              onChange={onChangePicture && !isStreaming ? () => onChangePicture(m.file!) : undefined}
+              onAgain={onAnotherPicture && !isStreaming ? () => onAnotherPicture(m.file!, m.query) : undefined}
+            />
+          {:else}
+            <SpeechResult file={m.file!} autoplay={isStreaming} />
+          {/if}
+        </div>
+      {/each}
       <!-- Link unfurls sit inside the bubble, under the text, so they read as
            part of the message rather than a turn of their own. -->
       {#each ytIds as vid (vid)}
@@ -1126,24 +1104,15 @@
       {/each}
       <!-- ```products block → shopping report cards (picture, price, why). -->
       {#if products?.pending}
-        <div class="mt-2 inline-flex items-center gap-2 text-sm italic">
-          <span class="w-1.5 h-1.5 bg-primary rounded-full reason-glow"></span>
-          <span class="reason-shimmer-white font-medium">Building your comparison…</span>
-        </div>
+        <div class="mt-3"><LiveLine label="Building your comparison" /></div>
       {:else if productReport}
         <ProductReport report={productReport} />
       {/if}
       <!-- ```ask block → click-through answers instead of a numbered list to retype. -->
       {#if ask?.pending}
-        <div class="mt-2 inline-flex items-center gap-2 text-sm italic">
-          <span class="w-1.5 h-1.5 bg-primary rounded-full reason-glow"></span>
-          <span class="reason-shimmer-white font-medium">Writing your options…</span>
-        </div>
+        <div class="mt-3"><LiveLine label="Writing your options" /></div>
       {:else if ask?.questions && onAskAnswer && !isStreaming}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div onmouseenter={() => (overAsk = true)} onmouseleave={() => (overAsk = false)}>
-          <AskWizard questions={ask.questions} onSubmit={onAskAnswer} />
-        </div>
+        <AskWizard questions={ask.questions} onSubmit={onAskAnswer} />
       {/if}
       {#if approval && approval.status === "pending"}
         <!-- Quartermaster config-change approval: before/after diff the model
@@ -1180,7 +1149,7 @@
         </div>
       {/if}
       {#if !isStreaming && textContent}
-        <div class="flex flex-wrap items-center gap-1 mt-2 pt-1 border-t border-card-border">
+        <div class="-ml-1 flex flex-wrap items-center gap-1 mt-3">
           {#if onRegenerate}
             <button
               class="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-txtsecondary"
@@ -1190,11 +1159,11 @@
               <RefreshCw class="w-4 h-4" />
             </button>
           {/if}
-          {#if onReply && !overAsk}
+          {#if onReply}
             <button
-              class="sm:hidden p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-txtsecondary"
+              class="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 text-txtsecondary"
               onclick={onReply}
-              aria-label="Reply to this message"
+              use:tip={"Reply to this message"}
             >
               <Reply class="w-4 h-4" />
             </button>
@@ -1222,6 +1191,8 @@
                element, so a change is audible immediately and does not re-run the
                model. -->
           <div
+            role="group"
+            aria-label="Read aloud"
             class="flex items-center gap-2"
             onmouseenter={() => (speakHover = true)}
             onmouseleave={() => { speakHover = false; speedOpen = false; }}
@@ -1290,12 +1261,14 @@
             {/if}
           </div>
           {/if}
-          <span class="ml-auto flex items-center gap-2 self-center text-[0.6875rem] text-txtsecondary tabular-nums">
-            <span>{wordCount} {wordCount === 1 ? "word" : "words"}</span>
-            {#if genTimeMs > 0}
-              <span class="opacity-50">·</span>
-              <span>{formatTotal(genTimeMs)}</span>
-            {/if}
+          <!-- Which model wrote this: a thread can switch models, so the
+               composer's selection does not answer it. -->
+          <span
+            class="ml-auto flex min-w-0 items-center gap-2 text-micro text-txtsecondary tabular-nums"
+            use:tip={`${wordCount} ${wordCount === 1 ? "word" : "words"}`}
+          >
+            {#if model}<span class="truncate">{model}</span>{/if}
+            {#if genTimeMs > 0}<span class="shrink-0">{formatTotal(genTimeMs)}</span>{/if}
           </span>
         </div>
       {/if}
@@ -1315,7 +1288,7 @@
             <div class="flex flex-wrap gap-2">
               {#each editImages as imageUrl (imageUrl)}
                 <div class="relative">
-                  <img src={imageUrl} alt="" class="max-h-24 rounded border border-white/20" />
+                  <img src={imageUrl} alt="" class="max-h-24 rounded border border-card-border" />
                   <button
                     class="absolute -top-1.5 -right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black/90"
                     onclick={() => (editImages = editImages.filter((u) => u !== imageUrl))}
@@ -1336,14 +1309,14 @@
           ></textarea>
           <div class="flex justify-end gap-2">
             <button
-              class="p-1.5 rounded hover:bg-white/20"
+              class="p-1.5 rounded hover:bg-secondary"
               onclick={cancelEdit}
               use:tip={"Cancel"}
             >
               <X class="w-4 h-4" />
             </button>
             <button
-              class="p-1.5 rounded hover:bg-white/20"
+              class="p-1.5 rounded hover:bg-secondary"
               onclick={saveEdit}
               use:tip={"Save"}
             >
@@ -1358,7 +1331,7 @@
               <div class="relative">
                 <button
                   onclick={() => openModal(imageUrl)}
-                  class="block cursor-pointer rounded border border-white/20 hover:opacity-80 transition-opacity"
+                  class="block cursor-pointer rounded border border-card-border hover:opacity-80 transition-opacity"
                 >
                   <img
                     src={imageUrl}
@@ -1387,9 +1360,9 @@
         {#if userFiles && userFiles.files.length > 0}
           <div class="mb-2 flex flex-col gap-1.5">
             {#each userFiles.files as file, fi (fi)}
-              <div class="rounded-lg border border-white/20 bg-white/10 overflow-hidden">
+              <div class="rounded-xl bg-secondary/70 overflow-hidden">
                 <button
-                  class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[0.8125rem] hover:bg-white/10 transition-colors"
+                  class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[0.8125rem] hover:bg-secondary transition-colors"
                   onclick={() => (openFile = openFile === `${fi}` ? null : `${fi}`)}
                   use:tip={openFile === `${fi}` ? "Hide contents" : "Show contents"}
                 >
@@ -1401,19 +1374,19 @@
                   />
                 </button>
                 {#if openFile === `${fi}`}
-                  <pre class="max-h-72 overflow-auto px-2.5 py-2 text-[0.75rem] leading-relaxed whitespace-pre-wrap break-words border-t border-white/20 pretty-scroll">{file.text}</pre>
+                  <pre class="max-h-72 overflow-auto px-2.5 py-2 text-[0.75rem] leading-relaxed whitespace-pre-wrap break-words border-t border-card-border pretty-scroll">{file.text}</pre>
                 {/if}
               </div>
             {/each}
           </div>
         {/if}
         {#if displayContent}
-          <div class="prose prose-sm prose-invert max-w-none chat-prose user-msg-prose pr-8" use:codeBlockCopy>
+          <div class="prose prose-sm dark:prose-invert max-w-none chat-prose" use:codeBlockCopy>
             {@html renderMarkdown(displayContent)}
           </div>
         {/if}
         {#each ytIds as vid (vid)}
-          <YouTubeEmbed id={vid} onDark />
+          <YouTubeEmbed id={vid} />
         {/each}
         {#if digestInfo}
           <!-- The model never saw this text whole: say so on the message itself,
@@ -1428,11 +1401,11 @@
         {/if}
         {#if canEdit}
           <button
-            class="absolute top-1.5 right-1.5 p-1 rounded-full opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-all bg-white/10 text-white/70 hover:text-white hover:bg-white/25"
+            class="absolute right-full top-1/2 mr-1 -translate-y-1/2 rounded-md p-2 text-txtsecondary opacity-0 transition-opacity hover:text-txtmain focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
             onclick={startEdit}
             use:tip={"Edit message"}
           >
-            <Pencil class="w-3 h-3" />
+            <Pencil class="w-4 h-4" />
           </button>
         {/if}
       {/if}
@@ -1441,7 +1414,7 @@
   <!-- Files the assistant created this turn. Shown as soon as one exists, not
        held back like Sources: a file is a result, and it does not shift. -->
   {#if role === "assistant" && createdFiles.length > 0}
-    <div class="w-full sm:w-4/5 mt-2">
+    <div class="w-full mt-3">
       <FileAttachments files={createdFiles} />
     </div>
   {/if}
@@ -1451,7 +1424,7 @@
        Held back until the turn finishes: mid-stream it sits pinned under the
        growing answer, and its count/contents keep shifting as tool rounds land. -->
   {#if !isStreaming && (allSources.length > 0 || answerSearches.length > 0)}
-    <details class="w-full sm:w-4/5 mt-1.5 group/pills">
+    <details class="w-full mt-2 group/pills">
       <summary class="flex items-center gap-1.5 text-sm text-txtsecondary hover:text-txtmain transition-colors cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
         <ChevronRight class="w-3.5 h-3.5 shrink-0 transition-transform group-open/pills:rotate-90" />
         <span class="font-medium">Sources</span>
@@ -1500,7 +1473,7 @@
     tabindex="-1"
   >
     <button
-      class="absolute top-4 right-4 p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+      class="absolute top-[calc(1rem+var(--qm-row))] right-4 p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
       onclick={() => closeModal()}
       use:tip={"Close"}
     >
@@ -1515,36 +1488,9 @@
 {/if}
 
 <style>
-  /* The user bubble's tail corner is deliberately SQUARE (rounded-br-none on
-     the bubble div), not a CSS border-triangle: the old 0x0 ::after wedge left
-     a page-coloured sliver between its 45-degree hypotenuse and the bubble's
-     rounded corner, which rendered as a stray grey triangle on Retina/light-
-     theme clients (Mac Chrome) while looking fine on dark-theme ones. */
   .chat-prose {
-    font-size: 0.8125rem;
-    line-height: 1.55;
-  }
-
-  /* prose-invert assigns a different shade per element kind (body vs bold vs
-     headings vs code…) — on the solid-black user bubble that reads as an
-     uneven "gradient" across a message. Pin every prose color var to one
-     flat white so the whole bubble's ink matches the bg-black/text-white it
-     sits on. */
-  .user-msg-prose {
-    --tw-prose-invert-body: #ededee;
-    --tw-prose-invert-headings: #ededee;
-    --tw-prose-invert-lead: #ededee;
-    --tw-prose-invert-links: #ededee;
-    --tw-prose-invert-bold: #ededee;
-    --tw-prose-invert-counters: #ededee;
-    --tw-prose-invert-bullets: #ededee;
-    --tw-prose-invert-hr: #ededee;
-    --tw-prose-invert-quotes: #ededee;
-    --tw-prose-invert-quote-borders: #ededee;
-    --tw-prose-invert-captions: #ededee;
-    --tw-prose-invert-code: #ededee;
-    --tw-prose-invert-th-borders: #ededee;
-    --tw-prose-invert-td-borders: #ededee;
+    font-size: 0.9375rem;
+    line-height: 1.65;
   }
 
   /* Animated expand/reveal for the reasoning + search boxes. grid-rows 0fr→1fr
@@ -1565,8 +1511,6 @@
     min-height: 0;
   }
 
-  /* .reason-shimmer / .reason-glow live globally in index.css (shared by every
-     live chat status label). */
   @media (prefers-reduced-motion: reduce) {
     .reveal {
       transition: none;
@@ -1673,9 +1617,7 @@
 
   .prose :global(.diagram-src-btn) {
     padding: 0.125rem 0.5rem;
-    font-size: 0.6875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+    font-size: 0.75rem;
     border-radius: 0.25rem;
     border: 1px solid var(--color-border);
     color: var(--color-txtsecondary);
@@ -1717,9 +1659,7 @@
 
   .prose :global(.svg-mode-btn) {
     padding: 0.125rem 0.5rem;
-    font-size: 0.6875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+    font-size: 0.75rem;
     border-radius: 0.25rem;
     border: 1px solid transparent;
     color: var(--color-txtsecondary);
@@ -1820,10 +1760,10 @@
   .prose :global(h4),
   .prose :global(h5),
   .prose :global(h6) {
-    margin: 0.85rem 0 0.15rem 0;
+    margin: 1.25rem 0 0.25rem 0;
     font-weight: 600;
-    color: var(--color-primary);
-    line-height: 1.3;
+    color: var(--color-txtmain);
+    line-height: 1.35;
   }
 
   /* Pin the following block tight to its heading — its own top margin would
@@ -1852,7 +1792,7 @@
   }
 
   .prose :global(blockquote) {
-    border-left: 3px solid var(--color-primary);
+    border-left: 1px solid var(--color-card-border);
     padding-left: 1rem;
     margin: 0.5rem 0;
     font-style: italic;
@@ -1888,13 +1828,12 @@
   }
 
   .prose :global(thead) {
-    background: #1a1a1a;
+    background: var(--color-surface);
   }
 
   .prose :global(th) {
     font-weight: 600;
-    color: #f5f5f5;
-    border-bottom: 2px solid #000;
+    color: var(--color-txtmain);
   }
 
   .prose :global(tbody tr:nth-child(even)) {

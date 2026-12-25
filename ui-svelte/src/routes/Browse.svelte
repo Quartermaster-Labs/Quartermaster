@@ -4,7 +4,9 @@
   // the models folder. On completion the server regenerates the config and
   // hot-reloads, so the model appears in the Models table without a restart.
   import { onMount, onDestroy, tick } from "svelte";
-  import { Search, Download, X, ExternalLink, Lock, AlertTriangle, Check, Heart, ArrowDownToLine, Clock, RefreshCw, SlidersHorizontal, FolderOpen } from "lucide-svelte";
+  import { AlertTriangle, Check, Download, FolderOpen, Lock, RefreshCw, Search, SlidersHorizontal, X } from "lucide-svelte";
+  import PageTabs from "../components/PageTabs.svelte";
+  import PageTop from "../components/PageTop.svelte";
   import HubAvatar from "../components/HubAvatar.svelte";
   import AudioCppDetail from "../components/AudioCppDetail.svelte";
   import { hubJobs, refreshHubJobs, isRunningJob } from "../stores/hubJobs";
@@ -49,6 +51,10 @@
   } from "../lib/logScale";
   import { renderModelCard } from "../lib/hubMarkdown";
   import { MODEL_CATEGORIES, type ModelCategory } from "../lib/modelUtils";
+  import { link } from "svelte-spa-router";
+  import { bestFile, isHelper, repoTitle, shortFile } from "../lib/bestFile";
+  import { gbText } from "../lib/cards";
+  import { capital } from "../lib/when";
   import { getSettings } from "../stores/api";
 
   let query = $state("");
@@ -164,7 +170,10 @@
   // Sticky across repos on purpose: it is a way of working ("I assemble these
   // by hand"), not a property of the repo that happens to be open.
   let showAllFiles = $state(false);
-  const repoFiles = $derived(showAllFiles ? allFiles : loadableFiles);
+  // Models first; what only goes with one after them.
+  const repoFiles = $derived(
+    (showAllFiles ? allFiles : loadableFiles).slice().sort((a, b) => Number(a.aux) - Number(b.aux) || Number(a.projector || isHelper(a)) - Number(b.projector || isHelper(b))),
+  );
   // The card is sanitized third-party HTML (see hubMarkdown.ts) and rendering
   // it is not free, so it is derived once per repo rather than per re-render.
   const cardHTML = $derived(selected?.readme ? renderModelCard(selected.readme, selected.id) : "");
@@ -510,6 +519,35 @@
   let audioFams = $state<AudioCppFamily[]>([]);
   let selectedAudio = $state<AudioCppFamily | null>(null);
 
+  // ---- The open model -------------------------------------------------------------
+  let loadingId = $state("");
+  let part = $state<"files" | "about">("files");
+  const opened = $derived(!!selected || !!selectedAudio || loadingModel);
+  const pickOf = $derived(selected ? bestFile(allFiles, estimates, targetVramGB, selected.name) : undefined);
+  const best = $derived(pickOf?.file);
+  // The bars leave room past the line for what does not fit, and no more: one huge
+  // file would press the others flat.
+  const barScale = $derived(Math.max(1, Math.min(targetVramGB * 1.5, Math.max(targetVramGB * 1.1, ...repoFiles.map((f) => f.sizeBytes / 2 ** 30)))));
+  const sizeText = (bytes: number): string => (bytes >= 2 ** 30 / 20 ? gbText(bytes / 2 ** 30) : humanBytes(bytes));
+
+  // Opening and closing change how many columns the list has, so the row that was
+  // clicked would be somewhere else.
+  function showOpen(): void {
+    const key = selectedAudio ? `audio:${selectedAudio.family}` : loadingId || selected?.id;
+    void tick().then(() => key && resultsEl?.querySelector(`[data-row="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" }));
+  }
+  function closeOpen(): void {
+    const key = selectedAudio ? `audio:${selectedAudio.family}` : selected?.id;
+    selected = null;
+    selectedAudio = null;
+    loadingId = "";
+    loadingModel = false;
+    void tick().then(() => {
+      if (key) resultsEl?.querySelector(`[data-row="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" });
+      void fillViewport();
+    });
+  }
+
   async function loadAudioCpp(): Promise<void> {
     try {
       const c = await getAudioCppCatalog();
@@ -609,19 +647,29 @@
 
   async function openModel(m: HubModel): Promise<void> {
     loadingModel = true;
+    loadingId = m.id;
+    part = "files";
+    if (!opened || !selected) showOpen();
     err = null;
     estimates = {};
     companions = null;
     selectedAudio = null;
     try {
-      selected = await getHubModel(m.id, m.source);
+      const det = await getHubModel(m.id, m.source);
+      // Another one was clicked, or it was closed, while this was on its way.
+      if (loadingId !== m.id) return;
+      selected = det;
       void sizeRepo(selected);
       void loadCompanions(selected);
     } catch (e) {
+      if (loadingId !== m.id) return;
       err = e instanceof Error ? e.message : String(e);
       selected = null;
     } finally {
-      loadingModel = false;
+      if (loadingId === m.id) {
+        loadingModel = false;
+        loadingId = "";
+      }
     }
   }
 
@@ -753,17 +801,17 @@
     const e = estimates[opt.group];
     if (!e || e.err) return verdictLabel(v);
     if (!e.fits) return "too big";
-    const ctx = e.atMax ? "max" : humanCtx(e.ctx);
+    const ctx = e.atMax ? "full" : humanCtx(e.ctx);
     // "fits" with layers on the CPU is true and misleading on its own: it runs,
     // at a fraction of the speed. Say which one this is.
-    return e.offload ? `partly on CPU, ${ctx} context` : `fits, ${ctx} context`;
+    return e.offload ? `partly, ${ctx} context` : `fits, ${ctx} context`;
   }
 
   function estimateClass(opt: FileOption, v: FitVerdict): string {
     const e = estimates[opt.group];
     if (!e || e.err) return verdictClass(v);
     if (!e.fits) return "text-error";
-    return e.offload ? "text-amber-500" : "text-emerald-500";
+    return e.offload ? "text-warning" : "text-txtmain";
   }
 
   // The tooltip carries the numbers behind the label, so the column can stay one
@@ -774,16 +822,16 @@
     if (e.err) return `Could not read this file's header (${e.err}); falling back to a size-only guess.`;
     const parts = [`≈${e.estVramGB.toFixed(1)} GB of your ${e.targetVramGB} GB target`];
     if (e.maxCtx) parts.push(`trained ceiling ${humanCtx(e.maxCtx)}`);
-    if (e.offload) parts.push("part of the model runs on the CPU");
+    if (e.offload) parts.push("part of the model is offloaded to RAM");
     return `From this file's GGUF header: ${parts.join(", ")}.`;
   }
 
   function verdictLabel(v: FitVerdict): string {
     switch (v) {
       case "fits":
-        return "fits on GPU";
+        return "fits";
       case "spills":
-        return "spills to CPU";
+        return "partly";
       case "toobig":
         return "too big";
       default:
@@ -794,9 +842,9 @@
   function verdictClass(v: FitVerdict): string {
     switch (v) {
       case "fits":
-        return "text-emerald-500";
+        return "text-txtmain";
       case "spills":
-        return "text-amber-500";
+        return "text-warning";
       case "toobig":
         return "text-error";
       default:
@@ -829,9 +877,9 @@
     if (days === null) return "";
     if (days <= 0) return "today";
     if (days === 1) return "yesterday";
-    if (days < 30) return `${days}d ago`;
-    if (days < 365) return `${Math.floor(days / 30)}mo ago`;
-    return `${Math.floor(days / 365)}y ago`;
+    if (days < 30) return `${days} days ago`;
+    if (days < 365) return `${Math.floor(days / 30)} mo ago`;
+    return `${Math.floor(days / 365)} y ago`;
   }
 
 </script>
@@ -840,116 +888,39 @@
   {#if !available}
     <div class="card m-4 text-sm text-txtsecondary">The model browser is unavailable in this build.</div>
   {:else}
-    <!-- Same category tabs, in the same order, as the Models page: what you can
-         browse and what you already have are one vocabulary. The narrowing is
-         done hub-side (see searchFilters in internal/hub/hf.go) — a 30-row page
-         filtered here would leave most tabs empty. -->
-    <div class="flex flex-wrap items-stretch gap-x-1 gap-y-2 px-3 min-h-10 border-b border-card-border shrink-0">
-      {#each BROWSE_CATEGORIES as c (c.id)}
-        <button
-          class="inline-flex items-center px-3 -mb-px border-b-2 font-mono text-xs uppercase tracking-wide transition-colors {kind === c.id
-            ? 'border-primary text-txtmain'
-            : 'border-transparent text-txtsecondary hover:text-txtmain'}"
-          onclick={() => setKind(c.id)}
-        >
-          {c.label}
-        </button>
-      {/each}
-      <!-- Where everything on this page ends up. It sits on the category row
-           rather than in the footer because it is an action, and the footer line
-           that merely NAMED the folder was a path to read and retype. -->
-      <button
-        class="icon-btn ml-auto mr-1 shrink-0 self-center"
-        onclick={openModelsFolder}
-        use:tip={modelsRoot ? `${canReveal ? "Open" : "Browse"} ${modelsRoot}` : "Open the models folder"}
-        aria-label="Open the models folder"
-      >
-        <FolderOpen class="w-3.5 h-3.5" />
-      </button>
-    </div>
-
-    <!-- Toolbar: one row, search left, controls right (mirrors the Models page).
-         Every control is pinned to the SAME h-7 — .btn, .seg and a bare input
-         each compute their own height from padding, which is how the refresh
-         button ended up shorter than the segmented controls beside it.
-         Same surface as the results below: the knobs and what they produce are
-         one panel, and a lighter strip only split it in two. -->
-    <div class="shrink-0 flex flex-wrap items-stretch gap-2 px-3 py-1.5 bg-surface">
-      <!-- Fixed width, not flex-1: a search box that grows to fill a 2560px
-           window is a huge empty field for a two-word query. Border and radius
-           are spelled out because this app has no `.input` class — the
-           surrounding pages style their fields inline the same way. -->
-      <div class="relative w-[22rem] max-w-full h-7 shrink-0">
-        <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-txtsecondary pointer-events-none" />
+    <PageTop title="Discover">
+      <div class="relative h-[2.1875rem] min-w-0 max-w-[30rem] flex-1">
+        <Search size={17} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-txtsecondary" />
         <input
-          class="w-full h-full pl-8 pr-7 py-0 rounded-full border border-card-border bg-background text-xs text-txtmain placeholder:text-txtsecondary focus:outline-none focus:border-primary transition-colors"
-          placeholder={kind === "3d" ? "Search Hugging Face for image-to-3D models…" : "Search Hugging Face for GGUF models…"}
+          class="h-full w-full rounded-full bg-field pl-10 pr-9 text-[0.9375rem] placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          placeholder="Search Hugging Face"
+          aria-label="Search Hugging Face"
           bind:value={query}
           oninput={onQueryInput}
           onkeydown={(e) => e.key === "Enter" && runSearch()}
         />
         {#if query}
-          <!-- Clearing goes straight back to the hub's own listing rather than
-               leaving the last query's results under an empty box. -->
-          <button
-            class="absolute right-2 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain transition-colors"
-            use:tip={"Clear"}
-            aria-label="Clear the search"
-            onclick={() => {
-              query = "";
-              runSearch();
-            }}
-          >
-            <X class="w-3.5 h-3.5" />
-          </button>
+          <!-- Clearing goes back to the hub's own listing, not to an empty box over old results. -->
+          <button class="absolute right-3.5 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain" aria-label="Clear the search" onclick={() => ((query = ""), void runSearch())}><X size={15} /></button>
         {/if}
       </div>
-
-      <!-- Filters live in a menu rather than on the toolbar: the size cap was
-           one visible toggle, and every filter added beside it would be another
-           permanent control for a choice made once. The count on the button is
-           what keeps a narrowed listing from looking like an empty hub. -->
+      <div class="seg shrink-0 narrow:[&>button]:px-2" role="group" aria-label="Order">
+        {#each SORTS as s (s.id)}<button type="button" aria-pressed={sort === s.id} onclick={() => setSort(s.id)}>{s.label}</button>{/each}
+      </div>
       <div class="relative shrink-0">
-        <div class="seg h-7">
-          <button type="button" aria-pressed={showFilters || filterCount > 0} aria-expanded={showFilters} onclick={() => (showFilters = !showFilters)}>
-            <span class="inline-flex items-center gap-1">
-              <SlidersHorizontal class="w-3 h-3" />
-              Filters{#if filterCount}<span class="tabular-nums">· {filterCount}</span>{/if}
-            </span>
-          </button>
-        </div>
-
+        <!-- The count keeps a narrowed list from looking like an empty hub. -->
+        <button type="button" class="btn inline-flex items-center gap-1.5" aria-expanded={showFilters} onclick={() => (showFilters = !showFilters)}>
+          <SlidersHorizontal size={15} />Filters{filterCount ? `, ${filterCount}` : ""}
+        </button>
         {#if showFilters}
-          <!-- Click-away backdrop, same shape as the status rail's Downloads
-               menu: it swallows the closing click so it can't also land on
-               whatever was underneath. -->
+          <!-- Click-away backdrop: it swallows the closing click. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="fixed inset-0 z-40" onclick={() => (showFilters = false)}></div>
-
-          <div class="absolute left-0 top-8 z-50 w-[19rem] rounded-md border border-card-border bg-surface shadow-xl p-3 flex flex-col gap-3">
-            <!-- Sort is a category of listing, not a toolbar mode: it belongs
-                 beside the knobs that decide WHICH repos are listed, and it was
-                 a permanent three-button control for a choice made once. -->
-            <div class="flex flex-col gap-1.5">
-              <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary">Sort</span>
-              <div class="seg h-6">
-                {#each SORTS as s (s.id)}
-                  <button type="button" aria-pressed={sort === s.id} onclick={() => setSort(s.id)}>{s.label}</button>
-                {/each}
-              </div>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <span class="font-mono text-[0.6rem] uppercase tracking-wide text-txtsecondary">Trendy</span>
-              <div class="seg h-6">
-                <button type="button" aria-pressed={filters.trendy} onclick={() => setFilter("trendy", true)}>On</button>
-                <button type="button" aria-pressed={!filters.trendy} onclick={() => setFilter("trendy", false)}>Off</button>
-              </div>
-              <span class="text-[0.6rem] text-txtsecondary">
-                Only repos published in the last {TRENDY_DAYS} days, ordered by the sort above: new releases people are already using. A repo
-                stating no publish date is shown. Turn it off to search the whole hub.
-              </span>
-            </div>
+          <div class="absolute left-0 top-11 z-50 flex w-[21rem] narrow:left-auto narrow:right-0 flex-col gap-5 rounded-xl bg-surface-2 p-5 shadow-xl">
+            <label class="flex items-center gap-3 text-sm">
+              <span class="min-w-0 flex-1">New releases only<span class="block text-label text-txtsecondary">Published in the last {TRENDY_DAYS} days</span></span>
+              <Toggle checked={filters.trendy} onchange={(on) => setFilter("trendy", on)} />
+            </label>
 
             <!-- Sliders, not button rows: each of these spans orders of
                  magnitude, and the stops are geometric so the fine end (2B vs
@@ -962,9 +933,7 @@
                 format={fmtParamsStop}
                 commit={(s) => setFilter("maxParamsB", capValue(s))}
               />
-              <!-- Said plainly because it is the one filter that can hide a repo
-                   for a reason that has nothing to do with the model. -->
-              <span class="text-[0.6rem] text-txtsecondary">Read from the repo NAME. A repo that states no size is always shown.</span>
+              <span class="text-label text-txtsecondary">Read from the name. A model that states no size is always shown.</span>
             </div>
 
             <LogSlider
@@ -983,429 +952,209 @@
               commit={(s) => setFilter("maxAgeDays", capValue(s))}
             />
 
-            <div class="flex items-center justify-between pt-1 border-t border-card-border-inner">
-              <span class="text-[0.6rem] text-txtsecondary tabular-nums">{shown.length} of {results.length} shown</span>
-              <button class="btn btn--sm" disabled={!filterCount} onclick={resetFilters}>Reset</button>
+            <div class="flex items-center justify-between">
+              <span class="text-label text-txtsecondary">{shown.length} of {results.length} shown</span>
+              <button class="btn" disabled={!filterCount} onclick={resetFilters}>Reset</button>
             </div>
           </div>
         {/if}
       </div>
-
-      <!-- One button, and it re-runs whatever the list currently is: a query if
-           one is typed, the hub's listing if not. Enter does the same, so a
-           separate "Search" verb was only ever a second name for refresh.
-           Chromeless (.icon-btn, the status rail's own style) — it is a repeat
-           of what the page already did, not the toolbar's primary action. -->
-      <button
-        class="icon-btn h-7 shrink-0"
-        onclick={() => runSearch(true)}
-        disabled={searching}
-        use:tip={query.trim() ? "Re-run this search" : "Refresh the listing"}
-        aria-label="Refresh"
-      >
-        <RefreshCw class="w-3.5 h-3.5 {searching ? 'animate-spin' : ''}" />
-      </button>
-    </div>
+      <button class="icon-btn" onclick={() => runSearch(true)} disabled={searching} use:tip={"Ask again"} aria-label="Refresh"><RefreshCw size={16} class={searching ? "animate-spin" : ""} /></button>
+      {#snippet actions()}
+        <button class="icon-btn" onclick={openModelsFolder} aria-label={canReveal ? "Open the models folder" : "Which folder"} use:tip={`Downloads go to ${modelsRoot || "the models folder"}`}><FolderOpen size={16} /></button>
+      {/snippet}
+    </PageTop>
+    <!-- The same kinds, in the same order, as the Models page. The narrowing is
+         done hub-side (see searchFilters in internal/hub/hf.go): a 30-row page
+         filtered here would leave most tabs empty. -->
+    <PageTabs tabs={BROWSE_CATEGORIES} active={kind} onpick={setKind} label="Kind of model" />
+    {#if finishedVisible}
+      <!-- Only while a finished download is still news (see finishedVisible). -->
+      <p class="flex shrink-0 items-center gap-1 px-7 pt-3 snug:px-4 text-sm text-txtsecondary">
+        <Check size={15} class="text-success" />Downloaded. <a class="underline hover:text-txtmain" href="/models" use:link>See your models</a>
+        <button class="icon-btn" aria-label="Dismiss" onclick={dismissDone}><X size={14} /></button>
+      </p>
+    {/if}
 
     {#if err}
-      <div class="shrink-0 mx-3 mb-2 flex items-start gap-2 rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error">
-        <AlertTriangle class="w-4 h-4 shrink-0 mt-px" />
-        <span>{err}</span>
-      </div>
+      <div class="mx-7 my-3 flex shrink-0 items-start gap-2 rounded-lg bg-error/10 px-4 py-3 text-sm text-error snug:mx-4"><AlertTriangle size={16} class="mt-0.5 shrink-0" />{err}</div>
     {/if}
 
-    <!-- Results | detail: ONE surface spanning the page, the picker and the
-         file/quant view separated by a divider rather than a gap. -->
-    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[22rem_1fr] border-t border-card-border bg-surface divide-y lg:divide-y-0 lg:divide-x divide-card-border">
-      <div bind:this={resultsEl} onscroll={onResultsScroll} class="min-h-0 overflow-y-auto pretty-scroll">
-        <!-- audio.cpp's families lead the list, in the SAME row as every hub
-             result: they are ordinary Hugging Face repos, just curated ones, and
-             a row that announced its engine would make the user care which
-             engine a model is for before they have picked one. The two counters
-             a curated family has no answer for (downloads and likes belong to
-             the shared repo, not to the family) are left out rather than faked;
-             the size badge sits where the repo rows put theirs. -->
-        {#each audioShown as f (f.family)}
-          <button
-            class="w-full text-left px-3 py-2.5 border-b border-card-border-inner transition-colors relative {selectedAudio?.family === f.family
-              ? 'bg-secondary/60'
-              : 'hover:bg-secondary/40'}"
-            onclick={() => ((selectedAudio = f), (selected = null))}
-          >
-            {#if selectedAudio?.family === f.family}
-              <span class="absolute left-0 top-0 bottom-0 w-0.5 bg-primary"></span>
-            {/if}
-            <div class="flex items-start gap-2.5">
-              <HubAvatar author={audioAuthor(f)} source="hf" size="w-8 h-8" />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-mono text-xs text-txtmain truncate">{f.displayName}</span>
-                  {#if f.packages.some((p) => p.gated)}<Lock class="w-3 h-3 text-warning shrink-0" />{/if}
-                </div>
-                <div class="text-[0.65rem] text-txtsecondary truncate">{audioAuthor(f)}</div>
-                <div class="mt-1 flex items-center gap-2 text-[0.65rem] text-txtsecondary tabular-nums">
-                  {#if audioSize(f)}
-                    <span class="font-mono px-1.5 py-px rounded bg-secondary/70 text-txtmain">{humanBytes(audioSize(f))}</span>
-                  {/if}
-                  <span>{f.packages.length} {f.packages.length === 1 ? "build" : "builds"}</span>
-                  {#if f.packages.some((p) => p.local)}
-                    <span class="ml-auto inline-flex items-center gap-0.5 shrink-0 text-success"><Check class="w-3 h-3" />downloaded</span>
-                  {/if}
-                </div>
-              </div>
-            </div>
-          </button>
-        {/each}
-        {#if (searching || loadingMore) && !results.length}
-          <!-- loadingMore counts here because fillViewport keeps paging after an
-               EMPTY first page: a sparse category answers page one with nothing
-               and hasMore, so without this the pane claims "nothing matched" for
-               the second and third request, then fills in. A wrong answer shown
-               confidently is worse than a spinner. -->
-          <div class="p-3 text-xs text-txtsecondary">Loading Hugging Face…</div>
-        {:else if !searched}
-          <div class="p-3 text-xs text-txtsecondary">Search a hub to get started.</div>
-        {:else if !results.length && filters.trendy}
-          <!-- Trendy is on by default and it is nearly always the reason a
-               deliberate search comes back empty: most repos worth searching for
-               by name are older than two weeks. Name it and offer the switch,
-               rather than reporting that the hub has nothing. -->
-          <div class="p-3 text-xs text-txtsecondary">
-            Nothing published in the last {TRENDY_DAYS} days matched.
-            <button class="text-primary hover:underline" onclick={() => setFilter("trendy", false)}>Search the whole hub</button>.
-          </div>
-        {:else if !results.length}
-          <!-- Name what was actually searched. The 3D and Video tabs do not
-               require a GGUF at all (their models ship as safetensors LoRAs and
-               component sets), so telling their user no GGUF matched describes
-               a filter that was never applied. -->
-          <div class="p-3 text-xs text-txtsecondary">
-            {kind === "3d" || kind === "video" ? "No repos matched that search." : "No GGUF repos matched that search."}
-          </div>
-        {:else if !shown.length}
-          <!-- Distinct from "nothing matched": the hub answered, the filters
-               emptied it, and the fix is one click away rather than a re-word. -->
-          <div class="p-3 text-xs text-txtsecondary">
-            All {results.length} results are hidden by your filters.
-            <button class="text-primary hover:underline" onclick={resetFilters}>Reset them</button>.
-          </div>
-        {:else}
-          {#each shown as m (m.id)}
-            <button
-              class="w-full text-left px-3 py-2.5 border-b border-card-border-inner last:border-b-0 transition-colors relative {selected?.id === m.id
-                ? 'bg-secondary/60'
-                : 'hover:bg-secondary/40'}"
-              onclick={() => openModel(m)}
-            >
-              {#if selected?.id === m.id}
-                <span class="absolute left-0 top-0 bottom-0 w-0.5 bg-primary"></span>
-              {/if}
-              <div class="flex items-start gap-2.5">
-                <HubAvatar author={m.author} source={m.source} size="w-8 h-8" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-mono text-xs text-txtmain truncate">{m.name}</span>
-                    {#if m.gated}<Lock class="w-3 h-3 text-warning shrink-0" />{/if}
-                  </div>
-                  <div class="text-[0.65rem] text-txtsecondary truncate">{m.author}</div>
-                  <div class="mt-1 flex items-center gap-2 text-[0.65rem] text-txtsecondary tabular-nums">
-                    {#if paramsLabel(m)}
-                      <span class="font-mono px-1.5 py-px rounded bg-secondary/70 text-txtmain">{paramsLabel(m)}</span>
-                    {/if}
-                    <span class="inline-flex items-center gap-0.5"><ArrowDownToLine class="w-3 h-3" />{humanCount(m.downloads)}</span>
-                    <span class="inline-flex items-center gap-0.5"><Heart class="w-3 h-3" />{humanCount(m.likes)}</span>
-                    {#if ago(m.updated)}
-                      <span class="ml-auto inline-flex items-center gap-0.5 shrink-0"><Clock class="w-3 h-3" />{ago(m.updated)}</span>
-                    {/if}
-                  </div>
-                </div>
-              </div>
-            </button>
+    <!-- A gallery until a model is open, then the same list as one column beside it:
+         the columns are as many as fit, so nothing else changes. -->
+    <div class="flex min-h-0 flex-1">
+      <div bind:this={resultsEl} onscroll={onResultsScroll} class="pretty-scroll min-h-0 overflow-y-auto pb-6 {opened ? 'w-[21rem] shrink-0 border-r border-border px-3 pt-3 narrow:hidden' : 'flex-1 px-4 pt-3 snug:px-1'}">
+        <div class="grid gap-1" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr))">
+          <!-- audio.cpp's families lead, as ordinary rows: they are Hugging Face
+               models too, only picked by hand. Downloads and likes belong to the
+               repo they share, so those two are left out. -->
+          {#each audioShown as f (f.family)}
+            {@render card(`audio:${f.family}`, audioAuthor(f), "hf", f.displayName, selectedAudio?.family === f.family, () => ((selectedAudio = f), (selected = null), showOpen()), [
+              audioSize(f) ? sizeText(audioSize(f)) : "",
+              `${f.packages.length} ${f.packages.length === 1 ? "version" : "versions"}`,
+              f.packages.some((p) => p.local) ? "Downloaded" : "",
+            ], f.packages.some((p) => p.gated))}
           {/each}
-          <!-- The end of the list says which end it is: still loading, or the
-               hub had nothing further. A list that just stops reads as a cap. -->
-          {#if loadingMore}
-            <div class="p-3 text-center text-[0.65rem] text-txtsecondary">Loading more…</div>
-          {:else if hasMore}
-            <button class="w-full p-3 text-center text-[0.65rem] text-primary hover:underline" onclick={loadMore}>Load more</button>
-          {:else}
-            <div class="p-3 text-center text-[0.65rem] text-txtsecondary">End of results.</div>
-          {/if}
+          {#each shown as m (m.id)}
+            {@render card(m.id, m.author, m.source, repoTitle(m.name), (loadingId || selected?.id) === m.id, () => openModel(m), [
+              paramsLabel(m),
+              `${humanCount(m.downloads)} downloads`,
+              ago(m.updated),
+            ], m.gated)}
+          {/each}
+        </div>
+        {#if (searching || loadingMore) && !results.length}
+          <!-- loadingMore counts: an empty first page is followed by more, and
+               "nothing matched" in between would be wrong. -->
+          <p class="px-3 py-3 text-sm text-txtsecondary">Reading Hugging Face</p>
+        {:else if !searched}
+          <p class="px-3 py-3 text-sm text-txtsecondary">Search to get started.</p>
+        {:else if !results.length && filters.trendy}
+          <p class="px-3 py-3 text-sm text-txtsecondary">Nothing published in the last {TRENDY_DAYS} days matched. <button class="underline hover:text-txtmain" onclick={() => setFilter("trendy", false)}>Search everything</button></p>
+        {:else if !results.length}
+          <p class="px-3 py-3 text-sm text-txtsecondary">No model matched that search.</p>
+        {:else if !shown.length}
+          <p class="px-3 py-3 text-sm text-txtsecondary">Your filters hide all {results.length} results. <button class="underline hover:text-txtmain" onclick={resetFilters}>Reset them</button></p>
+        {:else if loadingMore}
+          <p class="px-3 py-3 text-sm text-txtsecondary">Loading more</p>
+        {:else if hasMore}
+          <button class="btn m-3" onclick={loadMore}>Load more</button>
         {/if}
       </div>
 
-      <div class="min-h-0 overflow-y-auto pretty-scroll">
-        {#if selectedAudio}
-          <AudioCppDetail family={selectedAudio} />
-        {:else if loadingModel}
-          <div class="p-4 text-xs text-txtsecondary">Loading the model page…</div>
-        {:else if !selected}
-          <div class="p-4 text-xs text-txtsecondary">Pick a repo to see its files and model card.</div>
-        {:else}
-          <!-- Repo header -->
-          <div class="p-4 border-b border-card-border flex items-start gap-3">
-            <HubAvatar author={selected.author} source={selected.source} size="w-11 h-11" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <h3 class="font-mono text-sm text-txtmain truncate">{selected.name}</h3>
-                <a class="text-txtsecondary hover:text-primary transition-colors" href={hubURL(selected.id)} target="_blank" rel="noreferrer" use:tip={"Open on Hugging Face"}>
-                  <ExternalLink class="w-3.5 h-3.5" />
-                </a>
-                {#if selected.gated}
-                  <span class="status status--starting">gated: accept the license first</span>
-                {/if}
+      {#if opened}
+        <div class="pretty-scroll min-w-0 flex-1 overflow-y-auto px-7 pb-10 pt-6 snug:px-4">
+          {#if selectedAudio}
+            <AudioCppDetail family={selectedAudio} onclose={closeOpen} />
+          {:else if loadingModel || !selected}
+            <p class="text-sm text-txtsecondary">Reading the model page</p>
+          {:else}
+            <div class="flex items-start gap-4">
+              <HubAvatar author={selected.author} source={selected.source} size="w-12 h-12" />
+              <div class="min-w-0 flex-1">
+                <h2 class="truncate" use:tip={selected.id}>{repoTitle(selected.name)}</h2>
+                <p class="mt-0.5 flex flex-wrap gap-x-3 text-sm text-txtsecondary">
+                  <span>{selected.author}</span>
+                  {#if paramsLabel(selected)}<span>{paramsLabel(selected)}</span>{/if}
+                  <span>{humanCount(selected.downloads)} downloads</span>
+                  <span>{humanCount(selected.likes)} likes</span>
+                  {#if ago(selected.updated)}<span>{ago(selected.updated)}</span>{/if}
+                </p>
+                {#if selected.gated}<p class="mt-1 text-sm text-warning">Its makers ask you to accept their terms on Hugging Face first.</p>{/if}
               </div>
-              <div class="text-[0.7rem] text-txtsecondary">{selected.author}</div>
-              <div class="mt-1.5 flex items-center gap-3 text-[0.65rem] text-txtsecondary tabular-nums">
-                {#if paramsLabel(selected)}
-                  <span class="font-mono px-1.5 py-px rounded bg-secondary/70 text-txtmain">{paramsLabel(selected)}</span>
-                {/if}
-                <span class="inline-flex items-center gap-0.5"><ArrowDownToLine class="w-3 h-3" />{humanCount(selected.downloads)}</span>
-                <span class="inline-flex items-center gap-0.5"><Heart class="w-3 h-3" />{humanCount(selected.likes)}</span>
-                {#if ago(selected.updated)}
-                  <span class="inline-flex items-center gap-0.5"><Clock class="w-3 h-3" />{ago(selected.updated)}</span>
-                {/if}
-              </div>
+              <a class="btn shrink-0" href={hubURL(selected.id)} target="_blank" rel="noreferrer">Hugging Face</a>
+              <button class="icon-btn shrink-0" aria-label="Close" onclick={closeOpen}><X size={18} /></button>
             </div>
-          </div>
 
-          <!-- File picker -->
-          <div class="p-4 border-b border-card-border">
-            {#if !repoFiles.length}
-              <div class="text-xs text-txtsecondary">
-                This repo carries no files {kind === "3d" ? "this can load (no safetensors or manifests)" : "quartermaster can load (no GGUF)"}.
-                {#if allFiles.length}
-                  <button class="text-primary hover:underline" onclick={() => (showAllFiles = true)}>
-                    List all {allFiles.length} files anyway
-                  </button>.
-                {/if}
-              </div>
-            {:else}
-              <!-- Companion files: what this image model needs beside the DiT.
-                   Shown with sizes and an opt-out rather than pulled silently,
-                   because a 9 GB encoder behind a 5 GB pick is a surprise
-                   otherwise. Parts the disk already satisfies are listed too,
-                   by the file the next regen will wire: without them "needs
-                   nothing" and "not understood" both showed no box at all, and
-                   which same-width encoder got picked was invisible. -->
-              {#if companions && (companionRows.length || companions.unsourced.length || companions.have?.length)}
-                {@const needsMore = companionRows.length > 0 || companions.unsourced.length > 0}
-                <div class="mb-3 rounded border border-card-border bg-secondary/20 p-2.5 text-xs">
-                  <div class="mb-1.5 font-medium text-txtmain">
-                    {needsMore ? "This model also needs" : "Everything else this model needs is already downloaded"}
-                  </div>
-                  <ul class="space-y-1">
-                    {#each companionRows as c (c.role)}
-                      <li class="flex items-baseline gap-2">
-                        <span class="text-txtmain">{c.label}</span>
-                        <span class="text-micro uppercase tracking-wide text-txtsecondary">{roleName(c.role)}</span>
-                        <span class="ml-auto tabular-nums whitespace-nowrap">
-                          {#if c.state === "local"}
-                            <span class="inline-flex items-center gap-0.5 text-success"><Check class="w-3 h-3" /> downloaded</span>
-                          {:else if c.state === "downloading"}
-                            <span class="text-txtsecondary">downloading</span>
-                          {:else if c.state === "unavailable"}
-                            <span class="text-error" use:tip={`${c.repo} no longer lists ${c.path}`}>unavailable</span>
-                          {:else}
-                            <span class="text-txtsecondary">{humanBytes(c.sizeBytes)}</span>
-                          {/if}
-                        </span>
-                      </li>
-                    {/each}
-                    {#each companions.have ?? [] as h (h.role)}
-                      <li class="flex items-baseline gap-2">
-                        <span class="min-w-0 truncate text-txtmain" use:tip={h.path}>{h.path.split(/[\\/]/).pop()}</span>
-                        <span class="text-micro uppercase tracking-wide text-txtsecondary">{roleName(h.role)}</span>
-                        <span class="ml-auto whitespace-nowrap">
-                          <span class="inline-flex items-center gap-0.5 text-success"><Check class="w-3 h-3" /> on disk</span>
-                        </span>
-                      </li>
-                    {/each}
-                    {#each companions.unsourced as role (role)}
-                      <li class="flex items-baseline gap-2 text-amber-500">
-                        <AlertTriangle class="w-3 h-3 self-center" />
-                        <span>A {roleName(role)} quartermaster has no download source for. Add one to your models folder by hand.</span>
-                      </li>
-                    {/each}
-                  </ul>
-                  {#if companionsNeeded.length}
-                    <label class="mt-2 flex items-center gap-2 text-txtsecondary">
-                      <Toggle bind:checked={withCompanions} size="sm" />
-                      <span>
-                        Download {companionsNeeded.length === 1 ? "it" : "them"} with the model
-                        ({humanBytes(companionsNeededBytes)} more)
-                      </span>
-                    </label>
-                  {/if}
+            {#if best}
+              {@const st = rowState(best)}
+              <section class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4 rounded-xl bg-surface px-6 py-5">
+                <div class="min-w-0 flex-1 basis-72">
+                  <p class="text-sm text-txtsecondary">{pickOf?.whole ? "Best for this machine" : "Best for this machine, though it is larger than the card"}</p>
+                  <p class="mt-0.5 truncate text-lg font-semibold" use:tip={best.label}>{shortFile(best.label, selected.name)}</p>
+                  <p class="mt-0.5 text-sm text-txtsecondary">{sizeText(best.sizeBytes)}. {pickOf?.whole ? capital(estimateLabel(best, verdictFor(best.sizeBytes, targetVramGB))) : "Part of it is offloaded to RAM, which is slower"}.</p>
                 </div>
-              {/if}
-              <!-- data-table: the grid-free variant (index.css). This table had
-                   the full cell grid AND zebra banding AND per-row borders -
-                   three separators doing one job. Header type matches the rest
-                   of the app's tables: text-micro in the UI face, not an ad-hoc
-                   0.6rem mono. -->
-              <!-- The table BLEEDS 8px past its panel on both sides while the
-                   edge cells pad back in by the same amount: the row hover has
-                   room to breathe around the text, and the text itself still
-                   lines up with the panel's own p-4 content edge. Padding the
-                   cells alone would have shunted every column right instead. -->
-              <table class="data-table -mx-2 w-[calc(100%+1rem)] text-xs">
-                <thead>
-                  <tr class="rule text-txtsecondary text-left">
-                    <th class="text-micro font-medium uppercase tracking-wide pb-1.5 pl-2 pr-3">File</th>
-                    <th class="text-micro font-medium uppercase tracking-wide pb-1.5 px-3 whitespace-nowrap">Size</th>
-                    <th class="text-micro font-medium uppercase tracking-wide pb-1.5 px-3">Estimate</th>
-                    <th class="pr-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each repoFiles as q (q.group)}
-                    {@const v = verdictFor(q.sizeBytes, targetVramGB)}
-                    {@const st = rowState(q)}
-                    <!-- The rule rides the CELLS (the `rule` class), not the
-                         <tr>: the global table rule sets border-separate, under
-                         which a border on a table ROW is never painted at all -
-                         which is why the old border-t here drew nothing and the
-                         zebra banding had to stand in for it. -->
-                    <tr class="rule hover:bg-secondary/30 transition-colors">
-                      <td class="py-2.5 pl-2 pr-3 align-top font-mono text-txtmain">
-                        <span class="break-all">{q.label}</span>
-                        {#if q.projector}
-                          <span class="ml-1 rounded bg-secondary px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-txtsecondary" use:tip={"Vision/audio projector: download it alongside the model's weights, not instead of them"}>
-                            projector
-                          </span>
-                        {/if}
-                        {#if q.aux}
-                          <span
-                            class="ml-1 rounded bg-secondary px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-txtsecondary"
-                            use:tip={"Not a model quartermaster loads on its own — a config, a tokenizer, or weights in a format no backend here reads. Downloadable in case you are assembling a model by hand."}
-                          >
-                            extra
-                          </span>
-                        {/if}
-                        {#if q.files.length > 1}
-                          <span class="text-[0.65rem] text-txtsecondary">· {q.files.length} parts</span>
-                        {/if}
-                        {#if q.stale}
-                          <span
-                            class="ml-1 inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-amber-500"
-                            use:tip={"In your models folder, but the repo has replaced this file under the same name. Downloading it overwrites your copy."}
-                          >
-                            <RefreshCw class="w-2.5 h-2.5" /> update available
-                          </span>
-                        {:else if q.local}
-                          <span
-                            class="ml-1 inline-flex items-center gap-0.5 rounded bg-success/15 px-1 py-0.5 text-micro font-medium uppercase tracking-wide text-success"
-                            use:tip={"Already in your models folder, nothing to download"}
-                          >
-                            <Check class="w-2.5 h-2.5" /> downloaded
-                          </span>
-                        {/if}
-                      </td>
-                      <td class="py-2.5 px-3 align-top tabular-nums text-txtsecondary whitespace-nowrap">{humanBytes(q.sizeBytes)}</td>
-                      <!-- A projector is a companion file, so "fits in VRAM" is the
-                           wrong question: it is charged on top of whichever file
-                           the user picks, never sized on its own. -->
-                      <td
-                        class="py-2.5 px-3 align-top whitespace-nowrap {q.projector || q.aux ? 'text-txtsecondary' : estimateClass(q, v)}"
-                        use:tip={q.projector || q.aux ? "" : estimateTitle(q)}
-                      >
-                        {q.aux ? "—" : q.projector ? "companion" : estimateLabel(q, v)}
-                      </td>
-                      <td class="py-2.5 pl-3 pr-2 align-top text-right whitespace-nowrap">
-                        <button
-                          class="icon-btn"
-                          disabled={st !== "ready" && st !== "stale"}
-                          use:tip={st === "local"
-                            ? "Already in your models folder"
-                            : st === "stale"
-                              ? `Get the current version of ${q.label}, replacing your copy`
-                              : st === "downloading"
-                                ? "This file is downloading; see the Downloads menu"
-                                : busyRepo
-                                  ? `Queue ${q.label} behind this repo's running download`
-                                  : `Download ${q.label}`}
-                          aria-label={st === "stale" ? `Update ${q.label}` : `Download ${q.label}`}
-                          onclick={() => download(q)}
-                        >
-                          {#if st === "stale"}
-                            <RefreshCw class="w-3.5 h-3.5 text-amber-500" />
-                          {:else if st === "local"}
-                            <Check class="w-3.5 h-3.5 text-success" />
-                          {:else}
-                            <Download class="w-3.5 h-3.5" />
-                          {/if}
-                        </button>
-                        <!-- The escape hatch for what the server cannot see: a
-                             file replaced outside quartermaster, or one from
-                             before it recorded what it fetched. Without it, the
-                             only fix for a wrongly-"downloaded" row was to go
-                             rename or delete the file by hand. -->
-                        {#if st === "local"}
-                          <button
-                            class="icon-btn"
-                            use:tip={`Download ${q.label} again, replacing your copy`}
-                            aria-label="Re-download {q.label}"
-                            onclick={() => download(q, true)}
-                          >
-                            <RefreshCw class="w-3.5 h-3.5" />
-                          </button>
-                        {/if}
-                      </td>
-                    </tr>
+                {#if st === "local"}<span class="flex items-center gap-1.5 text-sm"><Check size={16} class="text-success" />Downloaded</span>
+                {:else}<button class="btn btn--primary" disabled={st === "downloading"} onclick={() => best && download(best)}>{st === "downloading" ? "Downloading" : st === "stale" ? "Get the new version" : busyRepo ? "Download next" : "Download"}</button>{/if}
+              </section>
+            {/if}
+
+            {#if companions && (companionRows.length || companions.unsourced.length || companions.have?.length)}
+              {@const needsMore = companionRows.length > 0 || companions.unsourced.length > 0}
+              <!-- What a picture model needs beside itself. Listed with sizes and an
+                   opt-out, also when the disk has it already: which encoder it will
+                   use would be invisible otherwise. -->
+              <section class="mt-7">
+                <h3 class="text-base">{needsMore ? "It also needs" : "Everything else it needs is here already"}</h3>
+                <ul class="mt-2 text-sm">
+                  {#each companionRows as c (c.role)}
+                    <li class="flex h-9 items-center gap-3">
+                      <span class="truncate">{c.label}</span><span class="shrink-0 text-txtsecondary">{roleName(c.role)}</span>
+                      <span class="ml-auto shrink-0 text-txtsecondary">
+                        {#if c.state === "local"}Downloaded{:else if c.state === "downloading"}Downloading{:else if c.state === "unavailable"}<span class="text-error" use:tip={`${c.repo} no longer lists ${c.path}`}>Not available</span>{:else}{sizeText(c.sizeBytes)}{/if}
+                      </span>
+                    </li>
                   {/each}
-                </tbody>
-              </table>
-              {#if allFiles.length > loadableFiles.length}
-                <button
-                  class="mt-2 text-[0.65rem] text-primary hover:underline"
-                  onclick={() => (showAllFiles = !showAllFiles)}
-                >
-                  {showAllFiles
-                    ? `Show only the ${loadableFiles.length} loadable file${loadableFiles.length === 1 ? "" : "s"}`
-                    : `Show all ${allFiles.length} files in this repo`}
-                </button>
-              {/if}
-              <p class="mt-2 text-[0.65rem] text-txtsecondary">
-                {#if kind === "llm" || (selected && isTextRepo(selected))}
-                  Context figures come from each file's GGUF header, read off the hub without downloading it, planned against your
-                  {targetVramGB || "?"} GB VRAM target. A row still showing a plain fit verdict is one whose header hasn't been read (hover it for why).
-                {:else}
-                  This estimate is from file size against your {targetVramGB || "?"} GB VRAM target: a hint, not the sizer. The model's own config page
-                  has the real numbers once it is downloaded.
+                  {#each companions.have ?? [] as h (h.role)}
+                    <li class="flex h-9 items-center gap-3"><span class="min-w-0 truncate" use:tip={h.path}>{h.path.split(/[\\/]/).pop()}</span><span class="shrink-0 text-txtsecondary">{roleName(h.role)}</span><span class="ml-auto shrink-0 text-txtsecondary">On disk</span></li>
+                  {/each}
+                  {#each companions.unsourced as role (role)}
+                    <li class="flex items-start gap-2 py-2 text-warning"><AlertTriangle size={15} class="mt-0.5 shrink-0" />A {roleName(role)} that Quartermaster cannot download. Put one in your models folder by hand.</li>
+                  {/each}
+                </ul>
+                {#if companionsNeeded.length}
+                  <label class="mt-1 flex items-center gap-3 text-sm"><Toggle bind:checked={withCompanions} />Download {companionsNeeded.length === 1 ? "it" : "them"} with the model, {sizeText(companionsNeededBytes)} more</label>
                 {/if}
+              </section>
+            {/if}
+
+            <div class="seg mt-7 w-fit" role="group" aria-label="What to show">
+              <button aria-pressed={part === "files"} onclick={() => (part = "files")}>Files</button>
+              {#if cardHTML}<button aria-pressed={part === "about"} onclick={() => (part = "about")}>From its makers</button>{/if}
+            </div>
+
+            {#if part === "about" && cardHTML}
+              <!-- Third-party HTML: sanitized in hubMarkdown.ts, pictures through the server's proxy. -->
+              <div class="hub-card mt-4 text-sm">
+                <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+                {@html cardHTML}
+              </div>
+            {:else if !repoFiles.length}
+              <p class="mt-4 text-sm text-txtsecondary">Nothing here that Quartermaster can load. {#if allFiles.length}<button class="underline hover:text-txtmain" onclick={() => (showAllFiles = true)}>Show all {allFiles.length} files anyway</button>{/if}</p>
+            {:else}
+              <div class="mt-3">
+                {#each repoFiles as q (q.group)}
+                  {@const st = rowState(q)}
+                  {@const sizable = !q.projector && !q.aux && !isHelper(q)}
+                  <div class="grid min-h-11 grid-cols-[minmax(0,13rem)_minmax(4rem,1fr)_4.5rem_minmax(0,13rem)_4.5rem] items-center gap-4 border-b border-border/60 text-sm last:border-b-0 snug:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]">
+                    <span class="truncate {q === best ? 'font-medium' : ''}" use:tip={q.label}>{shortFile(q.label, selected.name)}</span>
+                    <span class="snug:hidden">
+                      {#if sizable && targetVramGB}
+                        {@const gb = q.sizeBytes / 2 ** 30}
+                        <span class="relative block h-1.5 rounded-full bg-sel" role="img" aria-label="{sizeText(q.sizeBytes)} of the {targetVramGB} GB it may use">
+                          <span class="absolute inset-y-0 left-0 rounded-full {gb > targetVramGB ? 'bg-error' : 'bg-primary'}" style="width:{Math.min(100, (gb / barScale) * 100)}%"></span>
+                          <span class="absolute -inset-y-1 w-0.5 bg-txtmain" style="left:{(targetVramGB / barScale) * 100}%"></span>
+                        </span>
+                      {/if}
+                    </span>
+                    <span class="text-right tabular-nums">{sizeText(q.sizeBytes)}</span>
+                    <span class="truncate snug:hidden {sizable ? estimateClass(q, verdictFor(q.sizeBytes, targetVramGB)) : 'text-txtsecondary'}" use:tip={sizable ? estimateTitle(q) : q.projector ? "Lets the model see pictures or hear. Download it together with a model file, not instead of one." : isHelper(q) ? "Goes with a model file to make it faster. Not a model by itself." : "Not a model by itself."}>
+                      {q.aux ? "Extra file" : q.projector ? "For pictures" : isHelper(q) ? "Helper file" : capital(estimateLabel(q, verdictFor(q.sizeBytes, targetVramGB)))}
+                    </span>
+                    <span class="flex justify-end">
+                      {#if st === "local"}
+                        <!-- Again: for a file replaced outside Quartermaster, which the server cannot see. -->
+                        <button class="icon-btn" use:tip={"Download it again, over your copy"} aria-label="Download {q.label} again" onclick={() => download(q, true)}><RefreshCw size={15} /></button>
+                        <span class="grid h-8 w-8 place-items-center" use:tip={"In your models folder"}><Check size={16} class="text-success" /></span>
+                      {:else}
+                        <button class="icon-btn {st === 'stale' ? 'text-warning' : ''}" disabled={st === "downloading"} use:tip={st === "stale" ? "Its makers replaced this file. Get the new one, over your copy" : st === "downloading" ? "Downloading" : busyRepo ? "Download after the one that is running" : "Download"} aria-label="{st === 'stale' ? 'Update' : 'Download'} {q.label}" onclick={() => download(q)}><Download size={16} /></button>
+                      {/if}
+                    </span>
+                  </div>
+                {/each}
+              </div>
+              <p class="mt-3 text-sm text-txtsecondary">
+                {targetVramGB ? `The line marks the ${targetVramGB} GB a model may use here.` : ""}
+                {#if allFiles.length > loadableFiles.length}<button class="underline hover:text-txtmain" onclick={() => (showAllFiles = !showAllFiles)}>{showAllFiles ? "Show only what can be loaded" : `Show all ${allFiles.length} files`}</button>{/if}
               </p>
             {/if}
-          </div>
-
-          <!-- Model card. Third-party HTML: sanitized in hubMarkdown.ts, images
-               routed through the server's proxy. Shown expanded — it is the
-               whole reason for reading a repo page rather than a file list. -->
-          {#if cardHTML}
-            <div class="p-4 hub-card prose-sm text-xs text-txtmain">
-              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-              {@html cardHTML}
-            </div>
           {/if}
-        {/if}
-      </div>
+        </div>
+      {/if}
     </div>
-
-    <!-- Only rendered while a completion is still news (see finishedVisible):
-         an always-present footer row cost the panes a strip of height to hold
-         nothing, and a persistent one cost the same strip forever. -->
-    {#if finishedVisible}
-      <div class="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 font-mono text-[0.6rem] text-txtsecondary">
-        <span class="inline-flex items-center gap-1 text-success">
-          <Check class="w-3 h-3" /> Finished downloads are in the config already; check the Models page.
-        </span>
-        <button class="icon-btn ml-auto" use:tip={"Got it"} aria-label="Dismiss" onclick={dismissDone}>
-          <X class="w-3 h-3" />
-        </button>
-      </div>
-    {/if}
   {/if}
 </div>
+
+{#snippet card(key: string, author: string, source: string, title: string, on: boolean, open: () => void, facts: string[], gated: boolean)}
+  <button data-row={key} aria-pressed={on} class="flex w-full items-center gap-3.5 rounded-xl px-3 py-3 text-left transition-colors {on ? 'bg-surface' : 'hover:bg-surface/70'}" onclick={open}>
+    <HubAvatar {author} {source} size="w-10 h-10" />
+    <span class="min-w-0 flex-1">
+      <span class="flex items-center gap-1.5"><span class="truncate text-[0.9375rem] font-medium" use:tip={title}>{title}</span>{#if gated}<Lock size={13} class="shrink-0 text-warning" />{/if}</span>
+      <span class="block truncate text-sm text-txtsecondary">{author}</span>
+      <span class="block truncate text-label text-txtsecondary">{facts.filter(Boolean).join("  ·  ")}</span>
+    </span>
+  </button>
+{/snippet}
 
 <!-- The headless half of the folder button: a read-only listing of the models
      tree, for when there is no file manager on the other end of it. -->
@@ -1420,17 +1169,13 @@
      else in this app does it. */
   .hub-card :global(h1),
   .hub-card :global(h2) {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.85rem;
+    font-size: 1.0625rem;
     color: var(--color-txtmain);
     margin: 1rem 0 0.5rem;
-    padding-bottom: 0.25rem;
-    border-bottom: 1px solid var(--color-card-border-inner);
   }
   .hub-card :global(h3),
   .hub-card :global(h4) {
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.78rem;
+    font-size: 0.9375rem;
     color: var(--color-txtmain);
     margin: 0.75rem 0 0.35rem;
   }
@@ -1494,24 +1239,23 @@
      long unbroken URL in a heading, otherwise scrolls the entire column
      sideways — and the results list next to it goes with it. */
   .hub-card {
-    max-width: 62rem;
+    max-width: 46rem;
     overflow-wrap: anywhere;
   }
   .hub-card :global(*) {
     max-width: 100%;
   }
   .hub-card :global(pre) {
-    background: var(--color-background);
-    border: 1px solid var(--color-card-border);
-    border-radius: 0.375rem;
-    padding: 0.6rem;
+    background: var(--color-surface);
+    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
     margin: 0.5rem 0;
     overflow-x: auto;
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
   }
   .hub-card :global(code) {
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
   }
   .hub-card :global(:not(pre) > code) {
     background: var(--color-secondary);
@@ -1525,7 +1269,7 @@
     width: 100%;
     overflow-x: auto;
     margin: 0.5rem 0;
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
     border-collapse: collapse;
   }
   .hub-card :global(th),
@@ -1536,7 +1280,7 @@
     white-space: nowrap;
   }
   .hub-card :global(blockquote) {
-    border-left: 2px solid var(--color-card-border);
+    border-left: 1px solid var(--color-card-border);
     padding-left: 0.75rem;
     margin: 0.5rem 0;
     color: var(--color-txtsecondary);

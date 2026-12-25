@@ -160,6 +160,13 @@ type HandlerReq struct {
 	// i.e. this request ignores holds entirely. The playground sets a short one
 	// so a background agent loop cannot make an interactive turn look hung.
 	Patience time.Duration
+
+	// Conv is the conversation this request belongs to (X-Conversation-Id), ""
+	// when the client names none. A hold protects a conversation's next round
+	// from OTHER callers, so a request of the very conversation that armed it
+	// does not wait behind it: a chat that asks for a picture between two rounds
+	// would otherwise queue behind its own reservation.
+	Conv string
 }
 
 // HandlerResp is the routing decision returned to a HandlerReq's caller: either

@@ -22,9 +22,12 @@
   import Toggle from "../Toggle.svelte";
   import ModelSelector from "./ModelSelector.svelte";
   import PaneHeader from "./PaneHeader.svelte";
+  import LiveLine from "../LiveLine.svelte";
+  import LedChase from "../LedChase.svelte";
+  import PaintingFire from "./PaintingFire.svelte";
   import { slide } from "svelte/transition";
   import { autogrow } from "../../lib/autogrow";
-  import { Image as ImageIcon, Blend, X, Download, Ban, Pencil, Save, Copy, Check, RefreshCw, ImageDown, Type, Paintbrush, Sparkles, Brush, Reply, Maximize2, Loader2, Clock, Wand2, Undo2, ImagePlus, Dices, HelpCircle, ChevronDown, Square, Expand } from "lucide-svelte";
+  import { Image as ImageIcon, Blend, X, Download, Ban, Pencil, Save, Copy, Check, RefreshCw, Sparkles, Brush, Reply, Maximize2, Loader2, Clock, Wand2, Undo2, ImagePlus, Dices, HelpCircle, ChevronDown, Square, Expand } from "lucide-svelte";
   import { dropZone } from "../../lib/dropZone";
   import { classifyAttachment } from "../../lib/attachments";
   import { normalizeImageFile, resolveImageDataUrl } from "../../lib/imageNormalize";
@@ -277,7 +280,8 @@
   let totalSteps = $state(0);
   let secPerIt = $state(0);
   let stageLabel = $state("");
-  let stagePhase = $state<"encode" | "cond" | "sample" | "decode" | null>(null);
+  // The steps that make the picture; reading and finishing have bars of their own.
+  let painting = $state(false);
   // The thumbnail strip under the canvas (the thread, oldest first).
   let threadEl = $state<HTMLDivElement | undefined>();
   // Which turn the canvas shows. null = follow the newest, which is what a new
@@ -352,14 +356,14 @@
       totalSteps = 0;
       secPerIt = 0;
       stageLabel = "";
-      stagePhase = null;
+      painting = false;
       return;
     }
     const p = parseSdProgress($upstreamLogs.slice(-6000), runningParams?.steps ?? $sdStepsStore);
     stageLabel = p.label;
-    stagePhase = p.phase;
     step = p.step;
     totalSteps = p.totalSteps;
+    painting = p.phase === "sample" && p.totalSteps > 0;
     secPerIt = p.secPerIt;
   });
 
@@ -367,18 +371,7 @@
 
   // Per-phase glyph for the in-flight bubble: read the source image, encode the
   // prompt, paint (sample), then develop (decode). null → the spinner fallback
-  // (prepare / model load). All wear the reason-glow halo.
-  let StageIcon = $derived(
-    stagePhase === "encode"
-      ? ImageDown
-      : stagePhase === "cond"
-        ? Type
-        : stagePhase === "sample"
-          ? Paintbrush
-          : stagePhase === "decode"
-            ? Sparkles
-            : null,
-  );
+  // (prepare / model load). All wear the  halo.
 
   let hasModels = $derived($models.some((m) => !m.unlisted));
   let isSdapi = $derived($apiModeStore === "sdapi");
@@ -1228,10 +1221,10 @@
       <!-- Params: everything that shapes the NEXT render. The prompt sits on
            top because it is what changes every turn; the knobs below it change
            rarely, and the rarest live under Advanced. -->
-      <aside class="w-[25rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail border-r max-md:border-r-0 max-md:border-b border-card-border-inner">
+      <aside class="w-[25rem] max-md:w-full max-md:max-h-[45%] shrink-0 flex flex-col min-h-0 bg-rail max-md:border-b border-card-border-inner">
         <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll">
-          <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
-            <div class="rounded-xl border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-colors flex flex-col">
+          <div class="px-4 py-3.5 flex flex-col gap-2.5">
+            <div class="rounded-[1.375rem] border border-composer-border bg-surface hover:ring-1 hover:ring-composer-ring focus-within:border-primary transition-colors flex flex-col">
               <textarea
                 bind:this={promptEl}
                 bind:value={prompt}
@@ -1291,7 +1284,7 @@
                   </button>
                 {/if}
                 <div class="ml-auto min-w-0 max-w-[60%]">
-                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select an image model…" category="image" ghost />
+                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select an image model…" category="image" />
                 </div>
               </div>
             </div>
@@ -1317,7 +1310,7 @@
             </div>
 
             {#if isSdapi && (showNegative || $sdNegativePromptStore)}
-              <div class="flex items-start gap-2 rounded-lg border border-card-border bg-surface px-3 py-2">
+              <div class="flex items-start gap-2 rounded-lg bg-surface px-3 py-2">
                 <Ban class="w-3.5 h-3.5 mt-1 shrink-0 text-txtsecondary" />
                 <textarea
                   class="w-full bg-transparent text-[0.8125rem] leading-relaxed resize-none focus:outline-none placeholder:text-txtsecondary min-h-[1.5rem] max-h-40 pretty-scroll"
@@ -1443,26 +1436,26 @@
             <input type="file" accept="image/*" multiple class="hidden" bind:this={fileInput} onchange={onAttachFiles} />
           </div>
 
-          <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-3">
+          <div class="px-4 py-3.5 flex flex-col gap-3">
             <div class="flex flex-col gap-2">
-              <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Aspect</span>
+              <span class="text-micro font-medium text-txtsecondary">Aspect</span>
               <div class="seg w-full" role="group" aria-label="Aspect ratio">
                 {#each ASPECTS as a (a.value)}
-                  <button class="flex-1 !px-0 font-mono !normal-case !tracking-normal" aria-pressed={$aspectStore === a.value} onclick={() => ($aspectStore = a.value)} use:tip={a.label}>{a.value}</button>
+                  <button class="flex-1 !px-0 tabular-nums !normal-case !tracking-normal" aria-pressed={$aspectStore === a.value} onclick={() => ($aspectStore = a.value)} use:tip={a.label}>{a.value}</button>
                 {/each}
               </div>
             </div>
             <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+              <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                 Size
-                <span class="ml-auto font-mono normal-case tracking-normal tabular-nums text-txtmain">{$selectedSizeStore.replace("x", "×")}</span>
+                <span class="ml-auto normal-case tracking-normal tabular-nums text-txtmain">{$selectedSizeStore.replace("x", "×")}</span>
               </span>
               <!-- Long edge; the short one follows the aspect. Tiers past the
                    model's cap are disabled, not hidden, so the ladder keeps its shape. -->
               <div class="seg w-full" role="group" aria-label="Long edge">
                 {#each sizeOptions as o (o.value)}
                   <button
-                    class="flex-1 !px-0 font-mono !normal-case !tracking-normal disabled:opacity-40 disabled:pointer-events-none"
+                    class="flex-1 !px-0 tabular-nums !normal-case !tracking-normal disabled:opacity-40 disabled:pointer-events-none"
                     aria-pressed={$longEdgeStore === o.value}
                     disabled={o.disabled}
                     onclick={() => ($longEdgeStore = o.value)}
@@ -1474,42 +1467,42 @@
           </div>
 
           {#if isSdapi}
-            <div class="px-4 py-3.5 border-b border-card-border-inner flex flex-col gap-2.5">
+            <div class="px-4 py-3.5 flex flex-col gap-2.5">
               <div class="grid grid-cols-2 gap-x-3 gap-y-2.5">
                 <label class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Steps</span>
-                  <input type="number" min="1" max="150" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdStepsStore} />
+                  <span class="text-micro font-medium text-txtsecondary">Steps</span>
+                  <input type="number" min="1" max="150" class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$sdStepsStore} />
                 </label>
                 <label class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">CFG</span>
-                  <input type="number" min="1" max="30" step="0.5" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdCfgScaleStore} />
+                  <span class="text-micro font-medium text-txtsecondary">CFG</span>
+                  <input type="number" min="1" max="30" step="0.5" class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$sdCfgScaleStore} />
                 </label>
                 <div class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Seed</span>
+                  <span class="text-micro font-medium text-txtsecondary">Seed</span>
                   <div class="flex items-stretch gap-1.5">
-                    <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdSeedStore} />
+                    <input type="number" min="-1" aria-label="Seed" class="w-full min-w-0 px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$sdSeedStore} />
                     <button class="btn btn--sm btn--icon shrink-0" aria-pressed={$sdSeedStore === -1} onclick={() => ($sdSeedStore = -1)} use:tip={"Random seed each render (-1)"} aria-label="Random seed">
                       <Dices class="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
                 <label class="flex flex-col gap-1.5">
-                  <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                  <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                     Batch {@render hint(`Images rendered per prompt (max ${MAX_BATCH}). They render one after another - N images take N× the time - and the seed increments per image, so a pinned seed reproduces the first one.`)}
                   </span>
-                  <input type="number" min="1" max={MAX_BATCH} step="1" class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-surface font-mono text-xs tabular-nums focus:outline-none focus:border-primary" bind:value={$sdBatchStore} />
+                  <input type="number" min="1" max={MAX_BATCH} step="1" class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-sm tabular-nums focus:outline-none focus:border-primary" bind:value={$sdBatchStore} />
                 </label>
               </div>
               {#if modelDefaults}
-                <p class="font-mono text-micro text-txtsecondary tabular-nums">Model default · {modelDefaults.steps} steps · cfg {modelDefaults.cfg}{modelDefaults.sampler ? ` · ${modelDefaults.sampler}` : ""}</p>
+                <p class="text-label text-txtsecondary tabular-nums">Model default · {modelDefaults.steps} steps · cfg {modelDefaults.cfg}{modelDefaults.sampler ? ` · ${modelDefaults.sampler}` : ""}</p>
               {/if}
             </div>
           {/if}
 
           <!-- Advanced: the route, and the knobs most renders never touch. -->
-          <div class="border-b border-card-border-inner">
+          <div>
             <button
-              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium uppercase tracking-wide text-txtsecondary hover:text-txtmain transition-colors"
+              class="w-full flex items-center gap-1.5 px-4 h-10 text-micro font-medium text-txtsecondary hover:text-txtmain transition-colors"
               aria-expanded={showSettings}
               onclick={() => (showSettings = !showSettings)}
             >
@@ -1519,7 +1512,7 @@
             {#if showSettings}
               <div class="px-4 pb-3.5 flex flex-col gap-3" transition:slide={{ duration: 150 }}>
                 <div class="flex flex-col gap-1.5">
-                  <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">API</span>
+                  <span class="text-micro font-medium text-txtsecondary">API</span>
                   <div class="seg w-full" role="group" aria-label="Image API">
                     <button class="flex-1" aria-pressed={$apiModeStore === "sdapi"} onclick={() => ($apiModeStore = "sdapi")}>SDAPI</button>
                     <button class="flex-1" aria-pressed={$apiModeStore === "openai"} onclick={() => ($apiModeStore = "openai")}>OpenAI</button>
@@ -1527,39 +1520,39 @@
                 </div>
                 {#if isSdapi}
                   <div class="flex flex-col gap-1.5">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Tweak strength {@render hint("How far each follow-up may stray from the previous image (non-Kontext models).")}
-                      <span class="ml-auto font-mono normal-case tracking-normal tabular-nums text-txtmain">{$sdDenoiseStore.toFixed(2)}</span>
+                      <span class="ml-auto normal-case tracking-normal tabular-nums text-txtmain">{$sdDenoiseStore.toFixed(2)}</span>
                     </span>
                     <input type="range" min="0" max="1" step="0.05" class="w-full accent-primary" bind:value={$sdDenoiseStore} />
                   </div>
                   <div class="grid grid-cols-2 gap-3">
                     <div class="flex flex-col gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Sampler</span>
+                      <span class="text-micro font-medium text-txtsecondary">Sampler</span>
                       <Select bind:value={$sdSamplerStore} compact options={SAMPLER_OPTIONS} />
                     </div>
                     <div class="flex flex-col gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">Scheduler</span>
+                      <span class="text-micro font-medium text-txtsecondary">Scheduler</span>
                       <Select bind:value={$sdSchedulerStore} compact options={SCHEDULER_OPTIONS} />
                     </div>
                   </div>
                   <label class="flex items-center gap-2 cursor-pointer">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Tone anchor {@render hint("Pin reused-source brightness to the thread's first image so chained edits don't drift darker/brighter. Off = raw model output.")}
                     </span>
                     <span class="ml-auto"><Toggle size="sm" bind:checked={$sdToneAnchorStore} /></span>
                   </label>
                   <label class="flex items-center gap-2 cursor-pointer">
-                    <span class="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wide text-txtsecondary">
+                    <span class="flex items-center gap-1.5 text-micro font-medium text-txtsecondary">
                       Keep resolution {@render hint("Edit at the source image's native size instead of resizing to the selected size.")}
                     </span>
                     <span class="ml-auto"><Toggle size="sm" bind:checked={$sdKeepResStore} /></span>
                   </label>
                   <!-- LoRAs. The list comes from the backend's --lora-model-dir, so it
                        needs the model loaded — fetched on demand, never automatically. -->
-                  <div class="flex flex-col gap-1.5 pt-2.5 border-t border-card-border-inner">
+                  <div class="flex flex-col gap-1.5 pt-2.5">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-micro font-medium uppercase tracking-wide text-txtsecondary">LoRAs</span>
+                      <span class="text-micro font-medium text-txtsecondary">LoRAs</span>
                       {@render hint("Adapters found next to the model file. Listing them loads the model.")}
                       <button
                         class="btn btn--sm btn--ghost ml-auto h-6"
@@ -1587,7 +1580,7 @@
                             min="-2"
                             max="2"
                             step="0.05"
-                            class="w-16 px-1.5 py-0.5 font-mono text-xs tabular-nums rounded-md border border-card-border bg-surface focus:outline-none focus:border-primary disabled:opacity-40"
+                            class="w-16 px-1.5 py-0.5 text-xs tabular-nums rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary disabled:opacity-40"
                             disabled={strength === 0}
                             value={strength}
                             onchange={(e) => setLoraStrength(lora.path, Number((e.currentTarget as HTMLInputElement).value))}
@@ -1610,12 +1603,12 @@
              keeps the session it was queued for and lands there whichever thread
              is on screen when it runs. -->
         {#if queuedHere.length > 0}
-          <div class="shrink-0 px-4 pt-2.5 flex flex-col gap-1 border-t border-card-border-inner">
+          <div class="shrink-0 px-4 pt-2.5 flex flex-col gap-1">
             {#each queuedHere as { job, qi } (qi)}
-              <div class="flex items-center gap-2 rounded-lg bg-surface border border-card-border px-2.5 py-1 text-xs">
+              <div class="flex items-center gap-2 rounded-lg bg-surface px-2.5 py-1 text-xs">
                 <Clock class="w-3.5 h-3.5 shrink-0 text-txtsecondary" />
                 <span class="truncate" use:tip={job.raw}>{job.raw}</span>
-                <span class="ml-auto shrink-0 font-mono text-micro tabular-nums text-txtsecondary" use:tip={"Settings captured when this was queued"}>
+                <span class="ml-auto shrink-0 text-label tabular-nums text-txtsecondary" use:tip={"Settings captured when this was queued"}>
                   {job.params.size}{#if job.params.sdapi} · {job.params.steps}st{/if}
                 </span>
                 <button
@@ -1631,7 +1624,7 @@
           </div>
         {/if}
 
-        <div class="shrink-0 px-4 py-3 flex flex-col gap-2 {queuedHere.length ? '' : 'border-t border-card-border-inner'}">
+        <div class="shrink-0 px-4 py-3 flex flex-col gap-2">
           <div class="flex items-center gap-2">
             <button class="btn btn--primary flex-1 inline-flex items-center justify-center gap-2 h-9" onclick={send} disabled={!prompt.trim() || !$selectedModelStore}>
               {#if isGenerating}<Clock class="w-4 h-4" /> Queue{:else}<Sparkles class="w-4 h-4" /> Generate{/if}
@@ -1641,10 +1634,6 @@
                 <Square class="w-3.5 h-3.5" /> Stop
               </button>
             {/if}
-          </div>
-          <div class="flex items-center gap-3 text-micro text-txtsecondary max-sm:hidden">
-            <span><kbd class="font-mono">Enter</kbd> generate</span>
-            <span><kbd class="font-mono">Shift+Enter</kbd> new line</span>
           </div>
         </div>
       </aside>
@@ -1664,21 +1653,21 @@
           {@const picked = Math.min(pickedImg[ti] ?? 0, Math.max(0, t.images.length - 1))}
           {@const inFlight = !t.images.length && !t.error && genId === $activeImageChatId && ti === turns.length - 1}
           <div class="shrink-0 flex items-center gap-2 px-6 h-10 min-w-0">
-            <span class="font-mono text-micro text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
+            <span class="text-label text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
             {#if t.model}
               <span class="flex items-center gap-1 min-w-0 text-micro font-medium text-txtsecondary">
                 <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{t.model}</span>
               </span>
             {/if}
             {#if t.secs != null}
-              <span class="font-mono text-micro text-txtsecondary tabular-nums">· {fmtDur(t.secs)}</span>
+              <span class="text-label text-txtsecondary tabular-nums">· {fmtDur(t.secs)}</span>
             {/if}
             {#if t.images.length > 1}
               <!-- Batch picker: which image the actions act on. Clicking an image
                    itself means zoom, so the pick lives here. -->
               <span class="seg ml-2" role="group" aria-label="Pick image">
                 {#each t.images as _, ii (ii)}
-                  <button class="font-mono !px-2" aria-pressed={ii === picked} onclick={() => (pickedImg[ti] = ii)}>{ii + 1}</button>
+                  <button class="tabular-nums !px-2" aria-pressed={ii === picked} onclick={() => (pickedImg[ti] = ii)}>{ii + 1}</button>
                 {/each}
               </span>
             {/if}
@@ -1726,29 +1715,19 @@
             {:else if inFlight}
               <!-- In-flight: per-phase glowing icon + label, progress bar, then
                    the steps/time row. -->
-              <div class="w-72 flex flex-col gap-2 rounded-xl border border-card-border bg-surface px-4 py-3.5">
-                <div class="flex items-center gap-2 text-sm text-txtsecondary">
-                  {#if StageIcon}
-                    <StageIcon class="w-4 h-4 reason-glow shrink-0" />
-                  {:else}
-                    <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                  {/if}
-                  <span class="reason-shimmer-white font-medium">{stageLabel || "Generating…"}</span>
-                  {#if (runningParams?.batch ?? batchCount) > 1}
-                    <!-- The step bar restarts once per batch image; say so, or a
-                         bar going back to 0/N looks like a stall/restart. -->
-                    <span class="font-mono text-micro tabular-nums">×{runningParams?.batch ?? batchCount}</span>
-                  {/if}
-                </div>
-                {#if totalSteps > 0}
-                  <div class="h-1.5 w-full rounded bg-card-border overflow-hidden">
-                    <div class="h-full bg-primary transition-all" style="width: {Math.round((step / totalSteps) * 100)}%"></div>
-                  </div>
+              {@const [w, h] = (runningParams?.size ?? $selectedSizeStore).split("x").map(Number)}
+              <div class="flex w-full flex-col items-center gap-3 text-label tabular-nums text-txtsecondary">
+                {#if painting}
+                  <PaintingFire width={w || 1} height={h || 1} done={step} total={totalSteps} left={etaSec} />
+                {:else}
+                  <LiveLine label={stageLabel || "Getting ready"} pct={totalSteps > 0 ? Math.round((step / totalSteps) * 100) : -1} />
                 {/if}
-                <div class="flex items-center justify-between font-mono text-micro text-txtsecondary tabular-nums pt-1.5 border-t border-card-border-inner">
-                  <span>{#if totalSteps > 0}{step}/{totalSteps} steps{/if}{#if etaSec > 0} · ~{fmtDur(etaSec)} left{/if}{#if totalSteps <= 0 && etaSec <= 0}&nbsp;{/if}</span>
-                  <span>{fmtDur(elapsed)}</span>
-                </div>
+                {#if (runningParams?.batch ?? batchCount) > 1}
+                  <!-- The steps restart once per picture of a batch; say so, or going
+                       back to 0 looks like a restart. -->
+                  <span>{runningParams?.batch ?? batchCount} pictures, one after the other</span>
+                {/if}
+                <span>{painting ? `Step ${step} of ${totalSteps}, ` : ""}{fmtDur(elapsed)} so far</span>
               </div>
             {:else}
               <div class="text-sm text-error">No image returned.</div>
@@ -1757,7 +1736,7 @@
 
           <!-- The prompt that made this turn, with what it was fed. -->
           <div class="shrink-0 px-6 pb-3">
-            <div class="group relative max-w-3xl mx-auto flex items-start gap-3 rounded-xl border border-card-border bg-surface px-3.5 py-2.5">
+            <div class="group relative max-w-3xl mx-auto flex items-start gap-3 rounded-xl bg-surface px-3.5 py-2.5">
               {#if t.maskPreview}
                 <button class="block shrink-0 rounded-md overflow-hidden border border-card-border cursor-zoom-in focus:outline-none" onclick={() => (fullscreenImg = t.maskPreview ?? null)} aria-label="View inpaint mask">
                   <img src={t.maskPreview} alt="inpaint mask" class="h-12 w-auto object-contain" />
@@ -1774,7 +1753,7 @@
               {#if editingIdx === ti}
                 <div class="flex-1 min-w-0 flex flex-col gap-2">
                   <textarea
-                    class="w-full px-2.5 py-1.5 rounded-lg border border-card-border bg-background text-[0.8125rem] leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-primary"
+                    class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field text-[0.8125rem] leading-relaxed resize-none overflow-hidden focus:outline-none focus:border-primary"
                     rows="1"
                     bind:value={editText}
                     use:autogrow
@@ -1796,8 +1775,8 @@
         {/if}
 
         {#if turns.length > 0}
-          <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 border-t border-card-border-inner min-w-0">
-            <span class="shrink-0 text-micro font-medium uppercase tracking-wide text-txtsecondary">This thread</span>
+          <div class="shrink-0 flex items-center gap-3 px-6 py-2.5 min-w-0">
+            <span class="shrink-0 text-micro font-medium text-txtsecondary">This thread</span>
             <div bind:this={threadEl} class="flex-1 min-w-0 flex gap-2 overflow-x-auto pretty-scroll py-0.5">
               {#each turns as tt, i (i)}
                 <button
@@ -1809,12 +1788,12 @@
                   {#if tt.images.length}
                     <img src={tt.images[0]} alt="" class="w-full h-full object-cover" />
                     {#if tt.images.length > 1}
-                      <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/60 font-mono text-[0.625rem] text-white tabular-nums">×{tt.images.length}</span>
+                      <span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/60 text-[0.625rem] text-white tabular-nums">×{tt.images.length}</span>
                     {/if}
                   {:else if tt.error}
                     <X class="w-4 h-4 text-error" />
                   {:else if genId === $activeImageChatId && i === turns.length - 1}
-                    <Loader2 class="w-4 h-4 text-primary animate-spin" />
+                    <LedChase />
                   {:else}
                     <ImageIcon class="w-4 h-4 text-txtsecondary opacity-60" />
                   {/if}
@@ -1850,7 +1829,7 @@
   >
     <!-- Actions sit inside the overlay, which closes on any click - so each one
          stops propagation, otherwise downloading would also dismiss the viewer. -->
-    <div class="absolute top-4 right-4 flex items-center gap-1">
+    <div class="absolute top-[calc(1rem+var(--qm-row))] right-4 flex items-center gap-1">
       <button
         class="text-white hover:text-gray-300 w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition-colors"
         onclick={(e) => { e.stopPropagation(); if (fullscreenImg) downloadImage(fullscreenImg); }}

@@ -1,4 +1,4 @@
-// Pure helpers behind the Models table (components/ModelsTable.svelte): the
+// Pure helpers behind the Models table (components/ModelsPanel.svelte): the
 // grouping axes (family → row → quant → variant), plus search / filter / sort.
 // Nothing here touches Svelte state, so it is unit-testable — see
 // modelTable.test.ts.

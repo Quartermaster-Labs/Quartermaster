@@ -12,7 +12,7 @@ commit whatever it touches. GitHub itself takes no icon from the repo: what
 shows next to the repo name is the owner avatar, uploaded in org settings, for
 which icon.png below is the file.
 
-The master is mark.py, not an image: the wheel is declared as geometry and both
+The master is mark.py, not an image: the rope is declared as geometry and both
 the PNGs and the SVGs are emitted from it, so nothing here is ever upscaled and
 favicon.svg is a real vector rather than a PNG in an <image> wrapper. Every
 raster size below is drawn at its own size rather than downsampled from 256, so
@@ -20,18 +20,22 @@ a 16px frame gets its own antialiasing pass instead of a blurred 256.
 
 Which surfaces get the plate, and why (see mark.py for the two forms):
 
-  plated   the .exe resource / tray / installer icon, apple-touch-icon, and the
+  plated   the .exe resource / Windows tray / installer icon, apple-touch-icon, and the
            Android maskable manifest icons. All four sit on a background the app
            does not control, and two of them (iOS flattens onto black, Android
            circle-crops) cannot show transparency at all.
   naked    the in-app title bar mark, the browser tab, and the GitHub Pages
            site (its favicon and the inline header mark on every page). All
            already sit on our own chrome, where a plate would read as a sticker.
+  symbolic the Linux tray, where every icon has the panel's text colour. The
+           naked .ico is there too, for a panel that only takes pixels.
 
 Because the plate is opaque to its own edges it is drawn full-bleed: Windows
 sizes a taskbar icon by its opaque extent, so canvas padding would make the app
-read smaller than its neighbours. The wheel's breathing room is the plate's
-inset, inside the artwork, never on the canvas.
+read smaller than its neighbours. The mark's breathing room is the plate's
+inset, inside the artwork, never on the canvas. The Linux menu icon is the
+exception: icons there do have a margin, and without one it is the biggest in
+the taskbar.
 
 icon.png is no longer an input. It is now an OUTPUT: the 512px plated master,
 for anywhere a plain image of the app icon is wanted. (The v3 bicorne art it
@@ -158,6 +162,13 @@ def png_bytes(img):
     return buf.getvalue()
 
 
+def inset(img, size):
+    """The image centred on an empty canvas."""
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(img, ((size - img.width) // 2, (size - img.height) // 2))
+    return out
+
+
 def ico_bytes(draw):
     """An .ico whose every frame was drawn at its own size, not downsampled."""
     frames = [draw(n) for n in ICO_SIZES]
@@ -175,6 +186,10 @@ def main():
         # installer.iss SetupIconFile all read this one file. Plated: it lands
         # on the taskbar, the tray, and the desktop.
         os.path.join(ROOT, "cmd", "quartermaster", "favicon.ico"): ico_bytes(plated),
+        os.path.join(ROOT, "cmd", "quartermaster", "tray.ico"): ico_bytes(naked),
+        os.path.join(ROOT, "cmd", "quartermaster", "tray-symbolic.svg"): mark.svg_symbolic().encode(),
+        # The Linux menu and taskbar: installed by setup, kept current by the server.
+        os.path.join(ROOT, "internal", "appicon", "quartermaster.png"): png_bytes(inset(plated(460), 512)),
         os.path.join(ROOT, "icon.png"): png_bytes(plated(512)),
         # The browser tab: naked, and served three ways because index.html links
         # all three and browsers disagree about which they prefer.
@@ -187,8 +202,9 @@ def main():
         # zoom on top of that.
         os.path.join(ASSETS, "mark.png"): png_bytes(naked(64)),
         os.path.join(PUBLIC, "apple-touch-icon.png"): png_bytes(plated(180)),
-        os.path.join(PUBLIC, "web-app-manifest-192x192.png"): png_bytes(plated(192)),
-        os.path.join(PUBLIC, "web-app-manifest-512x512.png"): png_bytes(plated(512)),
+        # Android crops these to a circle, hence the smaller mark.
+        os.path.join(PUBLIC, "web-app-manifest-192x192.png"): png_bytes(plated(192, fill=0.62)),
+        os.path.join(PUBLIC, "web-app-manifest-512x512.png"): png_bytes(plated(512, fill=0.62)),
         # The two masters as vectors, for anything that wants to edit or print
         # them. Generated, like everything else: mark.py stays the source.
         os.path.join(HERE, "mark.svg"): mark.svg().encode(),
@@ -201,13 +217,12 @@ def main():
 
     # The site: its favicon, and its inline header mark. Naked, because the
     # site header has its own ground and the site's accent is already this
-    # orange. The header copy is drawn in currentColor plus one variable, so the
-    # light theme's deliberately darker accent applies to the mark too.
+    # orange. The header copy is drawn in currentColor, so the light theme's
+    # deliberately darker accent applies to the mark too.
     if os.path.isdir(SITE_SRC):
         files[os.path.join(SITE_SRC, "mark.svg")] = mark.svg().encode()
         files[os.path.join(SITE_SRC, "mark-inline.svg")] = mark.svg_inline(
-            22, 'data-mark="brand" aria-hidden="true"',
-            {mark.O_BRAND: "currentColor", mark.O_DEEP: "var(--mark-deep)"}).encode()
+            22, 'data-mark="brand" aria-hidden="true"').encode()
         card = social_card()
         if card is not None:
             files[os.path.join(ROOT, "docs", "assets", "social-preview.png")] = png_bytes(card)

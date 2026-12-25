@@ -8,6 +8,27 @@ import { fetchPerformance } from "./api";
 export const latestGpu = writable<GpuStat | null>(null);
 export const latestSys = writable<SysStat | null>(null);
 
+// The newest reading of every device the monitor lists (stores/cards.ts sorts out
+// which of them models run on), and each one's load over the last half hour.
+export const gpuReadings = writable<GpuStat[]>([]);
+export const HISTORY_MS = 30 * 60_000;
+export const cardSamples = writable<Record<number, { t: number; util: number }[]>>({});
+
+function takeGpuStats(stats: GpuStat[]): void {
+  gpuReadings.update((prev) => {
+    const last = new Map(prev.map((s) => [s.id, s]));
+    for (const s of stats) last.set(s.id, s);
+    return [...last.values()];
+  });
+  cardSamples.update((prev) => {
+    const oldest = Date.now() - HISTORY_MS;
+    const next: Record<number, { t: number; util: number }[]> = {};
+    for (const [id, list] of Object.entries(prev)) next[+id] = list.filter((x) => x.t >= oldest);
+    for (const s of stats) (next[s.id] ??= []).push({ t: Date.parse(s.timestamp), util: s.gpu_util_pct });
+    return next;
+  });
+}
+
 // The card (pool) size in MiB, read ONCE per page load from /api/vram-total on
 // first subscribe; 0 until it answers or when there is no GPU telemetry. For the
 // playground, which never runs startPerfPolling: /api/performance is admin-only,
@@ -83,6 +104,7 @@ export function startPerfPolling(intervalMs = 2000): () => void {
       typeof data.guard?.foreign_mb === "number" ? data.guard.foreign_mb : null,
     );
     if (data.gpu_stats?.length) {
+      takeGpuStats(data.gpu_stats);
       const g = data.gpu_stats[data.gpu_stats.length - 1];
       latestGpu.set(g);
       lastTs = g.timestamp;

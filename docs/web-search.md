@@ -5,7 +5,7 @@
 Chat can let the model search the web for fresh or niche facts. Search is an **ordered failover chain**, not a single endpoint: providers are tried top-first, and if one times out, gets rate-limited or returns nothing, the next one runs. That matters because the free, keyless options are scrapers - an agent loop out-runs their bot thresholds and starts collecting CAPTCHAs.
 
 Configure it in playground **Settings -> Web Search**:
-1. Toggle **Web Search** on (the model must support **tool calling**).
+1. Turn **Web search** on (the model must support **tool calling**).
 2. Enable the providers you want, fill in what each needs, and **Test** each row.
 3. Order them with the **arrows** - that's the failover order. Keyed providers only spend quota when everything above them failed, so put free ones first.
 
@@ -17,9 +17,9 @@ Providers:
 - **Google Programmable Search** - best results, hardest cap (100 queries/day free). Needs an API key *and* a search-engine id (cx), from https://programmablesearch.google.com/.
 
 Knobs:
-- **Max / Turn** caps searches per message - once hit, the model has to answer with what it found.
-- **Throttle ms** spaces requests so a rate limiter doesn't trip.
-- **Dedupe Queries** reuses the result when the model repeats a query within a turn.
+- **Max per turn** caps searches per message - once hit, the model has to answer with what it found.
+- **Throttle (ms)** spaces requests so a rate limiter doesn't trip.
+- **Dedupe queries** reuses the result when the model repeats a query within a turn.
 
 **Reading pages.** Turning web search on also gives the model *fetch page*, so it can open a result and read the real thing instead of answering from a snippet. Results are numbered and come back as citation chips under the answer.
 

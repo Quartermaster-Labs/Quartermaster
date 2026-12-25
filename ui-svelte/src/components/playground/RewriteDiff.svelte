@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LedChase from "../LedChase.svelte";
   import { diffWords } from "../../lib/wordDiff";
 
   interface Props {
@@ -35,8 +36,8 @@
     <div class="whitespace-pre-wrap break-words leading-relaxed">
       {#if !rewritten && isStreaming}
         <span class="inline-flex items-center gap-2 italic">
-          <span class="w-1.5 h-1.5 bg-primary rounded-full reason-glow"></span>
-          <span class="reason-shimmer-white font-medium">{modelReady ? "Rewriting…" : "Loading model…"}</span>
+          <LedChase />
+          <span class="font-medium text-txtmain">{modelReady ? "Rewriting…" : "Loading model…"}</span>
         </span>
       {:else}
         {#each rightOps as op, i (i)}

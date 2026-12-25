@@ -13,6 +13,7 @@
     "shots": "node scripts/shots.mjs",
     "build:setup": "vite build --config vite.setup.config.ts",
     "docs": "node scripts/wiki-docs.mjs",
+    "readme-header": "node scripts/readme-header.mjs",
     "site": "node site/build.mjs"
   },
   "devDependencies": {
@@ -32,7 +33,7 @@
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource/figtree": "^6.0.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@types/three": "^0.186.0",
     "abcjs": "^6.7.2",

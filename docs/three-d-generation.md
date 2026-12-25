@@ -31,7 +31,7 @@ Three downloads, arranged as one folder with three children:
 
 The names of the three folders do not matter; being in the same tree does. Autogen treats any directory holding a `pipeline.json` as a package, then looks for the encoder and the remover in that directory, beside it, and anywhere under your models root - the last one so the browser's own layout works, where the encoder arrives under `facebook/` while the package lands under `microsoft/`. Nothing has to be moved after downloading.
 
-**The package.** Browse, switch to the **3D** category, open `microsoft/TRELLIS.2-4B`. Because the repo has no GGUF, the browser offers its loadable files as **one row** (the safetensors plus the manifests that name them) and downloads the set in one go. It is not gated, but it is 16 GB, so start it and let it run.
+**The package.** On **Discover**, switch to **3D**, open `microsoft/TRELLIS.2-4B`. Because the repo has no GGUF, the browser offers its loadable files as **one row** (the safetensors plus the manifests that name them) and downloads the set in one go. It is not gated, but it is 16 GB, so start it and let it run.
 
 **The encoder.** `facebook/dinov3-vitl16-pretrain-lvd1689m`, which *is* gated: accept its licence on the model page, then paste a Hugging Face read token into **Settings -> System -> Hugging Face token** (the same field the browser uses for Llama and friends; `HF_TOKEN` in the environment works too). Without this folder nothing can be generated: the shape stage starts from DINOv3 features, and a package with no encoder next to it is skipped at config generation with `no DINOv3 encoder` as the reason.
 
@@ -41,7 +41,7 @@ The names of the three folders do not matter; being in the same tree does. Autog
 
 Once the folders are in place, the package shows up in `GET /v1/models` (the next config generation scans for it) as a **3D** model with an image-in / 3d-out capability line. It is loaded on first request and holds roughly 11 GB of VRAM while it is resident, so it swaps with your text and image models exactly like they do with each other.
 
-The 3D config form (Models -> **3D** -> the model) is deliberately short: backend, unlisted/skip, and an **Extra args** box. There is no context size, offload or KV-cache knob to set, because none of it applies - the checkpoints are streamed through a bounded stage cache and the image arrives with each request. The flags you are most likely to want live in that box, since they have no equivalent anywhere else in the UI:
+The **Parameters** tab of a 3D model is deliberately short: backend, unlisted/skip, and a box for extra arguments. There is no context size, offload or KV-cache knob to set, because none of it applies - the checkpoints are streamed through a bounded stage cache and the image arrives with each request. The flags you are most likely to want live in that box, since they have no equivalent anywhere else in the UI:
 
 ```
 --pipeline 512 --steps 12 --texture-size 1024

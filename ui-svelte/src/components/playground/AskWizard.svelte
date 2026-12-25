@@ -275,7 +275,7 @@
             {:else if fxTried}
               Could not fetch a {optionCurrencyClash}→{chosenCurrency} rate. Enter your budget in {chosenCurrency}.
             {:else}
-              <span class="reason-shimmer thinking-dots">Converting to {chosenCurrency}</span>
+              <span>Converting to {chosenCurrency}</span>
             {/if}
           </p>
         {/if}

@@ -16,7 +16,7 @@
 
 {#if version}
   <span
-    class="shrink-0 font-mono text-micro tabular-nums text-txtsecondary/60 {cls}"
+    class="shrink-0 text-micro text-txtsecondary {cls}"
     use:tip={`Version: ${version}
 Commit: ${$versionInfo.commit?.substring(0, 7) ?? "unknown"}
 Build date: ${$versionInfo.build_date ?? "unknown"}`}

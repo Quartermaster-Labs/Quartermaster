@@ -51,7 +51,8 @@ on Windows, and shows the `-ask` dialog before it.
 - **Test the look with the real desktop settings.** The theme comes from dconf, so with an empty
   `XDG_CONFIG_HOME` GTK falls back to Adwaita and the radius is wrong.
 - **A drag starts on movement, not on mouse-down** (`bridge.js`). The window manager owns the pointer once
-  a drag begins and would swallow the second half of a double-click.
+  a drag begins and would swallow the second half of a double-click. A chat tab is a frame and does that
+  waiting itself, so for it the page calls `qmDragNow`, which starts at once.
 - **Closing asks the server first** (`-ask-close`): `closing` goes out, `hide` or `close` comes back. It
   hides only while a tray icon is on screen (`trayVisible` in `cmd/quartermaster/tray_linux.go`), because
   GNOME has none and a hidden window there could never come back. No answer means close.

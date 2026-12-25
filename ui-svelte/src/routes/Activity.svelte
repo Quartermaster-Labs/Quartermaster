@@ -1,401 +1,193 @@
 <script lang="ts">
-  import { tip } from "../lib/tooltip";
-  import { formatSpeed, formatDuration, formatRelativeTime } from "../lib/activityFormat";
-  import { metrics, getCapture } from "../stores/api";
-  import ActivityStats from "../components/ActivityStats.svelte";
-  import MetadataTooltip from "../components/MetadataTooltip.svelte";
-  import CaptureDialog from "../components/CaptureDialog.svelte";
-  import { persistentStore } from "../stores/persistent";
+  // The Requests tab of Activity: which model worked when, the requests themselves,
+  // and beside them either the sums or the one that is open.
+  import { Search, X } from "lucide-svelte";
+  import { tick } from "svelte";
+  import { metrics, models } from "../stores/api";
+  import { clock, flights } from "../stores/inflight";
   import { observeWindowIdx, OBSERVE_WINDOWS } from "../stores/observe";
-  import { onMount } from "svelte";
-  import { Search, X, Columns3, GripVertical, Eye, Loader2 } from "lucide-svelte";
-  import type { ActivityLogEntry, ReqRespCapture } from "../lib/types";
+  import { showIdorName } from "../stores/modelPrefs";
+  import { CATEGORY_ICON, requestKind } from "../lib/categoryIcon";
+  import { modelTitle } from "../lib/modelName";
+  import { timeline, times, totals } from "../lib/timeline";
+  import { tip } from "../lib/tooltip";
+  import { ago, capital, span } from "../lib/when";
+  import BusyStrip from "../components/BusyStrip.svelte";
+  import Facts from "../components/Facts.svelte";
+  import RequestDetail from "../components/RequestDetail.svelte";
+  import Split from "../components/Split.svelte";
 
-  type ColumnKey = string;
+  const MAX_LANES = 5;
+  const PAGE = 100;
 
-  interface ColumnDef {
-    key: ColumnKey;
-    // Full name, used by the column picker.
-    label: string;
-    // Header text when it differs from `label`. Headers are what sized the
-    // numeric columns (GENERATED is wider than any count under it), so they
-    // are short here and `hint` carries the full meaning.
-    head?: string;
-    hint?: string;
-    defaultVisible: boolean;
-  }
+  const reach = $derived(OBSERVE_WINDOWS[$observeWindowIdx]?.ms ?? 0);
+  // The strips move on in steps: a column is seconds wide, not one.
+  const now = $derived(Math.ceil($clock / 5000) * 5000);
+  const inReach = $derived([...$metrics].filter((m) => !reach || Date.parse(m.timestamp) >= now - reach).sort((a, b) => b.id - a.id));
 
-  const columns: ColumnDef[] = [
-    { key: "id", label: "ID", defaultVisible: true },
-    { key: "time", label: "Time", defaultVisible: true },
-    { key: "model", label: "Model", defaultVisible: true },
-    { key: "req_path", label: "Path", defaultVisible: false },
-    { key: "resp_status_code", label: "Status", defaultVisible: false },
-    { key: "resp_content_type", label: "Content-Type", defaultVisible: false },
-    { key: "cached", label: "Cached", hint: "prompt tokens from cache", defaultVisible: true },
-    { key: "prompt", label: "Prompt", hint: "new prompt tokens processed", defaultVisible: true },
-    { key: "generated", label: "Generated", head: "Gen", hint: "tokens generated", defaultVisible: true },
-    { key: "prompt_speed", label: "Prompt t/s", head: "PP t/s", hint: "prompt processing speed", defaultVisible: true },
-    { key: "gen_speed", label: "Gen t/s", head: "TG t/s", hint: "token generation speed", defaultVisible: true },
-    { key: "duration", label: "Duration", head: "Dur", hint: "wall time of the request", defaultVisible: true },
-    { key: "capture", label: "Capture", head: "", defaultVisible: true },
-    { key: "meta", label: "Meta", defaultVisible: false },
-  ];
-
-  const defaultVisibleKeys = columns.filter((c) => c.defaultVisible).map((c) => c.key);
-
-  const visibleColumns = persistentStore<ColumnKey[]>("activity-columns", defaultVisibleKeys);
-  const columnOrder = persistentStore<ColumnKey[]>(
-    "activity-column-order",
-    columns.map((c) => c.key)
-  );
-
-  let columnsMenuOpen = $state(false);
-  let dropdownContainer: HTMLDivElement | null = null;
-  let dragKey: ColumnKey | null = $state(null);
-  let dragOverKey: ColumnKey | null = $state(null);
-
-  onMount(() => {
-    function handleKeydown(e: KeyboardEvent) {
-      if (e.key === "Escape" && columnsMenuOpen) {
-        columnsMenuOpen = false;
-      }
-    }
-    function handleClick(e: MouseEvent) {
-      if (columnsMenuOpen && dropdownContainer && !dropdownContainer.contains(e.target as Node)) {
-        columnsMenuOpen = false;
-      }
-    }
-    document.addEventListener("keydown", handleKeydown);
-    document.addEventListener("click", handleClick);
-    return () => {
-      document.removeEventListener("keydown", handleKeydown);
-      document.removeEventListener("click", handleClick);
-    };
-  });
-
-  function toggleColumn(key: ColumnKey) {
-    const current = $visibleColumns;
-    if (current.includes(key)) {
-      if (current.length > 1) {
-        visibleColumns.set(current.filter((k) => k !== key));
-      }
-    } else {
-      visibleColumns.set([...current, key]);
-    }
-  }
-
-  function isColumnVisible(key: ColumnKey): boolean {
-    return $visibleColumns.includes(key);
-  }
-
-  function handleDragStart(e: DragEvent, key: ColumnKey) {
-    dragKey = key;
-    e.dataTransfer?.setData("text/plain", key);
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = "move";
-    }
-  }
-
-  function handleDragOver(e: DragEvent, key: ColumnKey) {
-    e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = "move";
-    }
-    dragOverKey = key;
-  }
-
-  function handleDrop(e: DragEvent, targetKey: ColumnKey) {
-    e.preventDefault();
-    if (!dragKey || dragKey === targetKey) return;
-    const order = [...$columnOrder];
-    const fromIndex = order.indexOf(dragKey);
-    let toIndex = order.indexOf(targetKey);
-    if (fromIndex === -1 || toIndex === -1) return;
-    order.splice(fromIndex, 1);
-    if (fromIndex < toIndex) {
-      toIndex -= 1;
-    }
-    order.splice(toIndex, 0, dragKey);
-    columnOrder.set(order);
-  }
-
-  function handleDragEnd() {
-    dragKey = null;
-    dragOverKey = null;
-  }
-
-  let orderedColumns = $derived(
-    columns.slice().sort((a, b) => {
-      const aIndex = $columnOrder.indexOf(a.key);
-      const bIndex = $columnOrder.indexOf(b.key);
-      if (aIndex === -1 && bIndex === -1) return 0;
-      if (aIndex === -1) return 1;
-      if (bIndex === -1) return -1;
-      return aIndex - bIndex;
-    })
-  );
-
-  let activeVisibleColumns = $derived(
-    columns
-      .filter((c) => isColumnVisible(c.key))
-      .sort((a, b) => {
-        const aIndex = $columnOrder.indexOf(a.key);
-        const bIndex = $columnOrder.indexOf(b.key);
-        if (aIndex === -1 && bIndex === -1) return 0;
-        if (aIndex === -1) return 1;
-        if (bIndex === -1) return -1;
-        return aIndex - bIndex;
-      })
-      .map((c) => c.key)
-  );
-
-  const columnByKey = Object.fromEntries(columns.map((c) => [c.key, c]));
-
-  $effect(() => {
-    const staticKeys = new Set(columns.map((c) => c.key));
-    const order = $columnOrder;
-    const hasStale = order.some((k) => !staticKeys.has(k));
-    const missing = columns.filter((c) => !order.includes(c.key)).map((c) => c.key);
-    if (hasStale || missing.length > 0) {
-      const cleaned = order.filter((k) => staticKeys.has(k));
-      columnOrder.set([...cleaned, ...missing]);
-    }
-  });
-
-  // Free-text row filter (model / path / status), applied on top of the shared
-  // Observe time window.
   let search = $state("");
-
-  let windowMetrics = $derived.by(() => {
-    const ms = OBSERVE_WINDOWS[$observeWindowIdx]?.ms ?? 0;
-    const cutoff = ms <= 0 ? 0 : Date.now() - ms;
-    return [...$metrics]
-      .filter((m) => cutoff === 0 || new Date(m.timestamp).getTime() >= cutoff)
-      .sort((a, b) => b.id - a.id);
-  });
-
-  let sortedMetrics = $derived.by(() => {
+  let only = $state("");
+  const kinds = $derived([...new Set(inReach.map((m) => requestKind(m.req_path).label))]);
+  const failures = $derived(inReach.filter((m) => m.resp_status_code >= 400).length);
+  const chips = $derived([
+    { id: "", label: "All" },
+    ...(kinds.length > 1 ? kinds.map((k) => ({ id: k, label: k })) : []),
+    ...(failures ? [{ id: "!", label: `Failed ${failures}` }] : []),
+  ]);
+  // A chip that has gone (its requests left the time window) filters nothing.
+  const chosen = $derived(chips.some((c) => c.id === only) ? only : "");
+  const rows = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return windowMetrics;
-    return windowMetrics.filter((m) =>
-      `${m.model} ${m.req_path ?? ""} ${m.resp_status_code ?? ""}`.toLowerCase().includes(q),
+    return inReach.filter(
+      (m) =>
+        (!chosen || (chosen === "!" ? m.resp_status_code >= 400 : requestKind(m.req_path).label === chosen)) &&
+        (!q || `${m.model} ${nameOf(m.model)} ${m.req_path} ${m.resp_status_code}`.toLowerCase().includes(q)),
     );
   });
+  let limit = $state(PAGE);
 
-  // Numeric cells get right-aligned tabular figures so magnitudes line up.
-  const NUMERIC = new Set(["id", "cached", "prompt", "generated", "prompt_speed", "gen_speed", "duration", "resp_status_code"]);
-
-  function tokenCell(m: ActivityLogEntry, key: ColumnKey): number {
-    switch (key) {
-      case "prompt": return m.tokens.input_tokens;
-      case "generated": return m.tokens.output_tokens;
-      case "prompt_speed": return m.tokens.prompt_per_second;
-      default: return m.tokens.tokens_per_second;
-    }
+  const byId = $derived(new Map($models.map((m) => [m.id, m])));
+  function nameOf(id: string): string {
+    const m = byId.get(id);
+    return !m || $showIdorName === "id" ? id : modelTitle(m);
   }
 
-  function statusClass(code: number): string {
-    if (!code) return "text-txtsecondary";
-    if (code >= 500) return "text-error";
-    if (code >= 400) return "text-warning";
-    return "text-success";
+  // ---- Which model worked when --------------------------------------------------
+  let cols = $state(0);
+  const from = $derived(reach ? now - reach : inReach.length ? Math.min(...inReach.map((m) => times(m).start)) : now - 60_000);
+  const past = $derived(timeline(rows, from, now, cols || 120));
+  const busyNow = $derived(new Set($flights.map((f) => f.model)));
+  const lanes = $derived([
+    ...past,
+    ...[...busyNow].filter((id): id is string => !!id && !past.some((l) => l.model === id)).map((model) => ({ model, cells: [], busyMs: 0, count: 0 })),
+  ]);
+  const since = $derived(capital(ago(from, now)));
+
+  // ---- The one that is open -------------------------------------------------------
+  let picked = $state(-1);
+  const entry = $derived(picked >= 0 ? $metrics.find((m) => m.id === picked) : undefined);
+  let list: HTMLElement;
+  let detail = $state<HTMLElement | undefined>();
+  async function pick(id: number): Promise<void> {
+    picked = picked === id ? -1 : id;
+    if (picked < 0) return;
+    const at = rows.findIndex((m) => m.id === id);
+    if (at >= limit) limit = at + PAGE;
+    await tick();
+    list.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+    // Stacked (too little room for both): the details are under the list.
+    if (detail && detail.getBoundingClientRect().left < list.getBoundingClientRect().right) detail.scrollIntoView({ block: "start" });
   }
 
-  let selectedCapture = $state<ReqRespCapture | null>(null);
-  let dialogOpen = $state(false);
-  let loadingCaptureId = $state<number | null>(null);
+  const sums = $derived(totals(rows));
+  const n = (x: number) => x.toLocaleString();
+  const sumRows = $derived.by((): [string, string][] => [
+    ["Prompt tokens", sums.read ? `${n(sums.read)}` : "-"],
+    ["Cached tokens", sums.remembered ? `${n(sums.remembered)}` : "-"],
+    ["Generated tokens", sums.written ? `${n(sums.written)}` : "-"],
+    ["Prompt processing", sums.readSpeed ? `${Math.round(sums.readSpeed).toLocaleString()} tokens/s` : "-"],
+    ["Generation", sums.writeSpeed ? `${sums.writeSpeed.toFixed(1)} tokens/s` : "-"],
+    ["Failed", String(sums.failed)],
+  ]);
+  const spared = $derived(sums.read + sums.remembered > 0 ? (sums.remembered / (sums.read + sums.remembered)) * 100 : 0);
 
-  async function viewCapture(id: number) {
-    loadingCaptureId = id;
-    const capture = await getCapture(id);
-    loadingCaptureId = null;
-    selectedCapture = capture;
-    dialogOpen = true;
-  }
-
-  function closeDialog() {
-    dialogOpen = false;
-    selectedCapture = null;
-  }
+  // The kind is on the icon too, so its word is the first thing to go.
+  const GRID =
+    "grid w-full grid-cols-[1rem_5rem_minmax(0,1fr)_6rem_4.5rem_4rem_5.5rem_4rem] items-center gap-3 px-3 narrow:grid-cols-[1rem_minmax(0,1fr)_5.5rem_4.5rem_4rem_5.5rem_4rem] snug:grid-cols-[1rem_minmax(0,1fr)_5.5rem_5.5rem_4rem] tight:grid-cols-[1rem_minmax(0,1fr)_5.5rem_4rem]";
 </script>
 
-<!-- Stats strip and request table are one surface spanning the page: the strip
-     summarises the very rows below it, so a divider separates them rather than
-     a gap, and neither is boxed. -->
-<div class="bg-surface flex flex-col h-full min-h-0 divide-y divide-card-border-inner">
-  <ActivityStats rows={windowMetrics} />
-
-  <div class="flex flex-col flex-1 min-h-0">
-    <!-- Toolbar: row count + search + column picker -->
-    <div class="flex items-center gap-2 px-3 h-10 shrink-0 border-b border-card-border-inner" bind:this={dropdownContainer}>
-      <span class="font-mono text-[0.7rem] uppercase tracking-wide text-txtsecondary">
-        Requests
-        <span class="text-txtmain">{sortedMetrics.length}</span>
-        {#if sortedMetrics.length !== windowMetrics.length}<span class="text-txtsecondary">/ {windowMetrics.length}</span>{/if}
-      </span>
-
-      <div class="relative ml-auto">
-        <Search size={13} class="absolute left-2 top-1/2 -translate-y-1/2 text-txtsecondary pointer-events-none" />
-        <input
-          type="text"
-          bind:value={search}
-          placeholder="filter model / path / status"
-          class="w-56 rounded border border-card-border bg-surface pl-7 pr-6 py-1 font-mono text-xs text-txtmain placeholder:text-txtsecondary/60 focus:outline-none focus:ring-2 focus:ring-primary"
-        />
-        {#if search}
-          <button
-            class="absolute right-1.5 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain"
-            onclick={() => (search = "")}
-            aria-label="Clear filter"
-          ><X size={13} /></button>
-        {/if}
-      </div>
-
-      <div class="relative">
-        <button
-          class="icon-btn"
-          aria-pressed={columnsMenuOpen}
-          onclick={() => (columnsMenuOpen = !columnsMenuOpen)}
-          use:tip={"Select columns"}
-        ><Columns3 size={15} /></button>
-        {#if columnsMenuOpen}
-          <div class="absolute right-0 top-full mt-1 bg-surface border border-card-border rounded-md shadow-lg z-10 py-1 min-w-[16rem]" role="list">
-            <div class="px-3 py-2 text-xs font-medium uppercase tracking-wide text-txtsecondary border-b border-card-border-inner" role="presentation">
-              Columns
-            </div>
-            {#each orderedColumns as col (col.key)}
-              {@const key = col.key}
-              <div
-                class="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-secondary-hover transition-colors {dragOverKey === key && dragKey !== key ? 'bg-primary/10 ring-1 ring-primary/40' : ''} {dragKey === key ? 'opacity-40' : ''}"
-                role="listitem"
-                ondragover={(e) => handleDragOver(e, key)}
-                ondrop={(e) => handleDrop(e, key)}
-              >
-                <span
-                  class="text-txtsecondary select-none cursor-grab"
-                  draggable={true}
-                  role="button"
-                  tabindex="-1"
-                  aria-label="Drag to reorder {col.label}"
-                  ondragstart={(e) => handleDragStart(e, key)}
-                  ondragend={handleDragEnd}
-                ><GripVertical size={13} /></span>
-                <label class="flex items-center gap-2 flex-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isColumnVisible(key)}
-                    onchange={() => toggleColumn(key)}
-                    class="rounded"
-                  />
-                  {col.label}
-                </label>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </div>
-
-    <div class="flex-1 overflow-auto pretty-scroll">
-    <!-- data-table (index.css): drops the per-cell grid the global `table` rule
-         paints, and carries the frame reset that used to need !important here.
-         Rows stay at py-2 rather than the catalogue's py-2.5 - this is a
-         one-line-per-request log, and rows per screen is the point. -->
-    <table class="data-table min-w-full">
-      <thead>
-        <tr class="rule text-left text-micro uppercase tracking-wide text-txtsecondary">
-          {#each activeVisibleColumns as key (key)}
-            {@const col = columnByKey[key]}
-            <th class="sticky top-0 z-[1] bg-surface px-2 first:pl-3 last:pr-3 py-2 font-medium whitespace-nowrap {NUMERIC.has(key) ? 'text-right' : ''}">
-              <!-- The hint rides on the label, not a (?) glyph: an icon per
-                   header was a dozen pixels per column on a width-bound table. -->
-              {#if col?.hint}
-                <span class="cursor-help underline decoration-dotted decoration-txtsecondary/50 underline-offset-2" use:tip={col.hint}>{col.head ?? col.label}</span>
-              {:else}
-                {col?.head ?? col?.label ?? key}
-              {/if}
-            </th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#if sortedMetrics.length === 0}
-          <tr>
-            <td colspan={activeVisibleColumns.length} class="px-4 py-10 text-center text-sm text-txtsecondary">
-              {search ? "No requests match the filter" : "No activity recorded"}
-            </td>
-          </tr>
+<Split>
+  {#if lanes.length}
+    <div class="grid grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)] items-center gap-x-5 gap-y-2.5">
+      {#each lanes.slice(0, MAX_LANES) as l, i (l.model)}
+        <button class="truncate text-left text-sm hover:underline" use:tip={l.model} onclick={() => (search = search === l.model ? "" : l.model)}>{nameOf(l.model)}</button>
+        {#if i === 0}
+          <BusyStrip cells={l.cells} {picked} live={busyNow.has(l.model)} bind:cols onpick={(id) => void pick(id)} />
         {:else}
-          {#each sortedMetrics as metric (metric.id)}
-            <tr class="rule whitespace-nowrap font-mono text-xs hover:bg-secondary/40 transition-colors">
-              {#each activeVisibleColumns as key (key)}
-                <td class="px-2 first:pl-3 last:pr-3 py-2 {NUMERIC.has(key) ? 'text-right tabular-nums' : ''}">
-                  {#if key === "id"}
-                    <span class="text-txtsecondary">{metric.id + 1}</span>
-                  {:else if key === "time"}
-                    <span class="text-txtsecondary tabular-nums" use:tip={new Date(metric.timestamp).toLocaleString()}>{formatRelativeTime(metric.timestamp)}</span>
-                  {:else if key === "model"}
-                    <!-- Capped and truncated: a long quant id set the whole table's minimum
-                         width, and that is what pushed it into a sideways scroll. -->
-                    <span class="block max-w-[18rem] truncate" use:tip={metric.model}>{metric.model}</span>
-                  {:else if key === "req_path"}
-                    <span class="text-txtsecondary">{metric.req_path || "-"}</span>
-                  {:else if key === "resp_status_code"}
-                    <span class={statusClass(metric.resp_status_code)}>{metric.resp_status_code || "-"}</span>
-                  {:else if key === "resp_content_type"}
-                    {metric.resp_content_type || "-"}
-                  {:else if key === "cached"}
-                    {#if metric.tokens.cache_tokens > 0}
-                      <span class="text-success">{metric.tokens.cache_tokens.toLocaleString()}</span>
-                    {:else}
-                      <span class="text-txtsecondary">-</span>
-                    {/if}
-                  {:else if key === "prompt" || key === "generated" || key === "prompt_speed" || key === "gen_speed"}
-                    <!-- An image or speech request has no tokens: a column of
-                         0 / 0.0 beside it read as a measurement of zero. -->
-                    {@const v = tokenCell(metric, key)}
-                    {#if v > 0}
-                      {key.endsWith("_speed") ? formatSpeed(v) : v.toLocaleString()}
-                    {:else}
-                      <span class="text-txtsecondary">-</span>
-                    {/if}
-                  {:else if key === "duration"}
-                    {formatDuration(metric.duration_ms)}
-                  {:else if key === "capture"}
-                    {#if metric.has_capture}
-                      <button
-                        onclick={() => viewCapture(metric.id)}
-                        disabled={loadingCaptureId === metric.id}
-                        class="btn btn--sm btn--quiet btn--icon"
-                        aria-label="View request and response"
-                        use:tip={"View request and response"}
-                      >
-                        {#if loadingCaptureId === metric.id}<Loader2 size={12} class="animate-spin" />{:else}<Eye size={12} />{/if}
-                      </button>
-                    {:else}
-                      <span class="text-txtsecondary">-</span>
-                    {/if}
-                  {:else if key === "meta"}
-                    {#if Object.keys(metric.metadata || {}).length > 0}
-                      <MetadataTooltip metadata={metric.metadata}>
-                        <span class="cursor-help text-txtsecondary hover:text-txtmain">...</span>
-                      </MetadataTooltip>
-                    {:else}
-                      <span class="text-txtsecondary">-</span>
-                    {/if}
-                  {:else}
-                    -
-                  {/if}
-                </td>
-              {/each}
-            </tr>
-          {/each}
+          <BusyStrip cells={l.cells} {picked} live={busyNow.has(l.model)} onpick={(id) => void pick(id)} />
         {/if}
-      </tbody>
-    </table>
+      {/each}
+      <span class="text-label text-txtsecondary">{lanes.length > MAX_LANES ? `and ${lanes.length - MAX_LANES} more` : ""}</span>
+      <div class="flex justify-between text-label text-txtsecondary"><span>{since}</span><span>Now</span></div>
+    </div>
+  {/if}
+
+  <div class="mb-2 mt-7 flex flex-wrap items-center gap-1.5">
+    {#if chips.length > 1}
+      {#each chips as c (c.id)}
+        <button class="h-8 rounded-full px-3 text-sm transition-colors {chosen === c.id ? 'bg-sel font-medium' : 'text-txtsecondary hover:text-txtmain'}" aria-pressed={chosen === c.id} onclick={() => (only = c.id)}>{c.label}</button>
+      {/each}
+    {/if}
+    <div class="relative ml-auto min-w-48 max-w-60 flex-1">
+      <Search size={15} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-txtsecondary" />
+      <input type="text" bind:value={search} placeholder="Model, address or code" aria-label="Find a request" class="h-9 w-full rounded-full bg-field pl-9 pr-8 text-sm placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+      {#if search}<button class="absolute right-3 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain" aria-label="Clear" onclick={() => (search = "")}><X size={14} /></button>{/if}
     </div>
   </div>
-</div>
 
-<CaptureDialog capture={selectedCapture} open={dialogOpen} onclose={closeDialog} />
+  <div class="-mx-3" bind:this={list}>
+    <div class="{GRID} h-8 text-label text-txtsecondary">
+      <span class="col-span-3 narrow:col-span-2">Request</span>
+      <span>When</span>
+      <span class="text-right snug:hidden">Prompt</span>
+      <span class="text-right snug:hidden">Generated</span>
+      <span class="text-right tight:hidden">Speed</span>
+      <span class="text-right">Duration</span>
+    </div>
+    {#if !chosen && !search}
+      {#each $flights as f (f.id)}
+        {@const k = requestKind(f.path)}
+        {@const Icon = CATEGORY_ICON[k.cat]}
+        <div class="{GRID} h-10 text-sm">
+          <Icon size={16} class="text-primary" />
+          <span class="truncate narrow:hidden">{k.label}</span>
+          <span class="truncate">{f.model ? nameOf(f.model) : ""}</span>
+          <span class="text-txtsecondary">Running</span>
+          <span class="snug:hidden"></span><span class="snug:hidden"></span><span class="tight:hidden"></span>
+          <span class="text-right">{span(Math.max(0, $clock - Date.parse(f.started)))}</span>
+        </div>
+      {/each}
+    {/if}
+    {#each rows.slice(0, limit) as m (m.id)}
+      {@const k = requestKind(m.req_path)}
+      {@const Icon = CATEGORY_ICON[k.cat]}
+      <button data-id={m.id} aria-pressed={picked === m.id} class="{GRID} h-10 rounded-md text-left text-sm transition-colors {picked === m.id ? 'bg-surface' : 'hover:bg-surface/60'}" onclick={() => void pick(m.id)}>
+        <span class="{m.resp_status_code >= 400 ? 'text-error' : 'text-txtsecondary'}" use:tip={k.label}><Icon size={16} /></span>
+        <span class="truncate narrow:hidden">{k.label}</span>
+        <span class="truncate" use:tip={m.model}>{nameOf(m.model)}</span>
+        <span class="truncate text-txtsecondary">{capital(ago(Date.parse(m.timestamp), $clock))}</span>
+        <span class="text-right tabular-nums snug:hidden">{m.tokens.input_tokens > 0 ? n(m.tokens.input_tokens) : ""}</span>
+        <span class="text-right tabular-nums snug:hidden">{m.tokens.output_tokens > 0 ? n(m.tokens.output_tokens) : ""}</span>
+        {#if m.resp_status_code >= 400}<span class="text-right text-error tight:hidden">Failed</span>
+        {:else}<span class="whitespace-nowrap text-right tabular-nums tight:hidden">{#if m.tokens.tokens_per_second > 0}{m.tokens.tokens_per_second.toFixed(1)} <span class="text-txtsecondary">/s</span>{/if}</span>{/if}
+        <span class="whitespace-nowrap text-right tabular-nums">{span(m.duration_ms)}</span>
+      </button>
+    {/each}
+  </div>
+  {#if rows.length > limit}
+    <button class="btn mt-3" onclick={() => (limit += PAGE)}>Show more</button>
+  {:else if !rows.length && !$flights.length}
+    <p class="py-3 text-sm text-txtsecondary">
+      {#if inReach.length}Nothing matches. <button class="underline hover:text-txtmain" onclick={() => ((search = ""), (only = ""))}>Show all requests</button>
+      {:else if $metrics.length}Nothing was asked in this time. <button class="underline hover:text-txtmain" onclick={() => observeWindowIdx.set(OBSERVE_WINDOWS.length - 1)}>Show everything</button>
+      {:else}Nothing was asked yet since the server started.{/if}
+    </p>
+  {/if}
+
+  {#snippet side()}
+    <div bind:this={detail}>
+      {#if entry}
+        <RequestDetail {entry} onclose={() => (picked = -1)} />
+      {:else}
+        <h2 class="text-base">{reach ? `The last ${OBSERVE_WINDOWS[$observeWindowIdx].label.replace("min", "minutes").replace("1 hr", "hour")}` : "Since the server started"}</h2>
+        <div class="mt-2 text-[1.6875rem] font-semibold leading-[2.125rem] tracking-[-0.02em]">{n(sums.requests)}</div>
+        <p class="text-sm text-txtsecondary">{sums.requests === 1 ? "request" : "requests"}{$flights.length ? `, ${$flights.length} running now` : ""}</p>
+        {#if spared > 0}
+          <div class="mt-5 h-3 overflow-hidden rounded-full bg-sel" role="img" aria-label="Share of the prompt tokens that came from the KV cache"><div class="h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{spared}%"></div></div>
+          <p class="mt-2 text-sm text-txtsecondary">{Math.round(spared)}% of the prompt tokens came from the KV cache and were not processed again.</p>
+        {/if}
+        <Facts rows={sumRows} class="mt-6" />
+      {/if}
+    </div>
+  {/snippet}
+</Split>

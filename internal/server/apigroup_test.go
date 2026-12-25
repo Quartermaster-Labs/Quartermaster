@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,10 @@ func TestServer_APIVersion(t *testing.T) {
 	}
 	if got["version"] != "1.2.3" || got["commit"] != "deadbeef" || got["build_date"] != "2026-05-19" {
 		t.Errorf("body = %v", got)
+	}
+	// The dashboard titles its page with it.
+	if want, err := os.Hostname(); err == nil && got["host"] != want {
+		t.Errorf("host = %q, want %q", got["host"], want)
 	}
 }
 

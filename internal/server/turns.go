@@ -135,6 +135,8 @@ type activeTurn struct {
 	// long prompt shows a percentage instead of a label that never changes.
 	// Zero total when nothing is being prefilled (or too little to show).
 	prefillDone, prefillTotal int
+	// paint is the picture being made right now (turnsmedia.go), nil otherwise.
+	paint *paintState
 }
 
 // turnManager owns all server-side turn generation for the playground. One
@@ -159,6 +161,10 @@ type turnManager struct {
 	// a request sent now queues INSIDE the process (see watchQueue). Set by
 	// Server.SetPlayground; nil until then, and nil means "never say".
 	slotsFull atomic.Pointer[func(model string) bool]
+
+	// hooks tell the picture and speech tools whether their model is up and what
+	// it is logging. Same lifetime rules as slotsFull.
+	hooks atomic.Pointer[modelStateHooks]
 }
 
 func newTurnManager(pg *Playground, log *logmon.Monitor) *turnManager {
@@ -214,6 +220,12 @@ type turnStart struct {
 	// oversize newest message is read in parts (turnsdigest.go). The client
 	// sends its compaction threshold; 0 (a rewrite turn, an older client) = off.
 	DigestAt float64 `json:"digestAt,omitempty"`
+
+	// Picture and Speech are the models behind create_picture and read_aloud;
+	// Direct runs one of the two without the chat model (turnsmedia.go).
+	Picture *turnPicture `json:"picture,omitempty"`
+	Speech  *turnSpeech  `json:"speech,omitempty"`
+	Direct  *turnDirect  `json:"direct,omitempty"`
 
 	// ctxTokens is the window one conversation gets on this model, resolved by
 	// handleTurnStart from the launch command (0 = unknown, digest off). Never
@@ -414,6 +426,10 @@ func busyLabel(name, query string) string {
 			return "Writing the file"
 		}
 		return "Writing " + short
+	case "create_picture":
+		return "Getting ready to paint"
+	case "read_aloud":
+		return "Reading aloud"
 	}
 	return ""
 }
@@ -536,6 +552,9 @@ func (at *activeTurn) subscribe() (chan turnDelta, []turnDelta, bool) {
 	if at.prefillTotal > 0 {
 		snap = append(snap, turnDelta{Kind: "prefill", Done: at.prefillDone, Total: at.prefillTotal})
 	}
+	if at.paint != nil {
+		snap = append(snap, turnDelta{Kind: "paint", Data: mustJSON(at.paint)})
+	}
 	if len(at.thinkMs) > 0 {
 		snap = append(snap, turnDelta{Kind: "thinkMs", Replace: true, Data: mustJSON(at.thinkMs)})
 	}
@@ -597,6 +616,12 @@ func (s *Server) handleTurnStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start.ctxTokens = s.conversationCtx(start.Model)
+	if start.Picture != nil {
+		start.Picture.key = s.pickSelfKey(start.Picture.Model)
+	}
+	if start.Speech != nil {
+		start.Speech.key = s.pickSelfKey(start.Speech.Model)
+	}
 
 	tm.mu.Lock()
 	if cur, ok := tm.active[user]; ok && !cur.isDone() {
@@ -801,15 +826,18 @@ func (tm *turnManager) run(ctx context.Context, user string, at *activeTurn, sta
 	// History replayed to the model must carry real image/audio bytes: the
 	// client's copy holds /api/media refs once the session round-trips through
 	// extractMedia, and the upstream can't resolve those.
-	start.Messages = tm.pg.inlineMedia(user, start.Messages)
+	start.Messages = tm.pg.inlineMedia(user, dropSearchFiles(start.Messages))
 	tm.startTitler(ctx, at) // titles each reasoning box as it closes (titlegen.go)
 	kind, msg := "done", ""
 	// A message too long for the window is read in parts first (turnsdigest.go).
 	// The estimate can miss (code, CJK), so an overflow refusal on the opening
 	// round runs the digest with llama-server's exact count and retries once;
 	// the refusal comes before any prefill, so the miss costs nothing.
-	digested, err := tm.digestOversize(ctx, user, at, &start, false, 0)
-	if err == nil {
+	var digested bool
+	var err error
+	if start.Direct != nil {
+		err = tm.runDirect(ctx, at, start)
+	} else if digested, err = tm.digestOversize(ctx, user, at, &start, false, 0); err == nil {
 		err = tm.runLoop(ctx, at, start)
 		if !digested && start.DigestAt > 0 && isContextOverflow(err) && at.pristine() {
 			overflow := err
@@ -901,6 +929,7 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 	// each), so cap how many one turn may pull into context.
 	wikiCount, searchCount, ytCount, fetchCount, fxCount := 0, 0, 0, 0, 0
 	filesMade := 0 // create_file calls that produced a file (turnsfiles.go)
+	mediaMade := 0 // pictures and sounds made (turnsmedia.go)
 	// Local tools (no network, no rate limit); the caps here are runaway-loop
 	// stops, not cost controls.
 	dtCount, calcCount, unitCount, wxCount, feedCount := 0, 0, 0, 0, 0
@@ -1054,6 +1083,7 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 		// to prefill whatever they produced before it can write a token.
 		digest := ""
 		fresh := 0 // calls this round that were not repeats
+		madeBefore, others := mediaMade, 0
 		for _, tc := range calls {
 			// Models re-issue a call they already made — the same channel listing
 			// twice in one round, or again next round after ignoring the result.
@@ -1070,6 +1100,9 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 				continue
 			}
 			fresh++
+			if !isMediaTool(tc.Name) {
+				others++
+			}
 
 			citesBefore := citeOffset
 			query := parseToolQuery(tc.Args)
@@ -1098,6 +1131,14 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 				}
 				if file != nil {
 					filesMade++
+				}
+			} else if isMediaTool(tc.Name) {
+				kind, query, resultText, file = tm.dispatchMedia(ctx, at, start, tc, mediaMade)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if file != nil {
+					mediaMade++
 				}
 			} else if tc.Name == "wiki_search" {
 				kind = "wiki"
@@ -1521,6 +1562,12 @@ func (tm *turnManager) runLoop(ctx context.Context, at *activeTurn, start turnSt
 		// next tool's own label.
 		at.setBusy(digest)
 		tm.flush("", at, false, "") // checkpoint after the tool round
+		if mediaMade > madeBefore && others == 0 {
+			// The picture or the sound IS the answer; see turnsmedia.go for why
+			// the model is not asked for a closing line.
+			final = mustJSON(map[string]any{"role": "assistant", "content": mediaDoneText})
+			return nil
+		}
 		if fresh == 0 {
 			dupRounds++
 		} else {

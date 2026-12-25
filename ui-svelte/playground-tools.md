@@ -8,23 +8,34 @@ conversation's KV-stable prefix**, carried on every turn of every chat. That is 
 grouped behind few toggles rather than many, why a tool description never carries a date, and why
 recall is by injection rather than by a read tool.
 
-## Composer mode menu (`components/playground/ToolMenu.svelte`)
+## Modes and switches
 
-The ✨ (`Sparkles`) popover left of the chat composer holds the agent **modes** — things that
-rewire how the assistant answers (Rewrite, Shopping assistant). Plain capability flags (Reasoning,
-Web Search, QM Tools) are checkboxes in the Configs popover, not modes.
+The composer holds only +, the model and Send. Everything that changes how the chat behaves is in the
+**Chat settings** panel, opened from the right end of the chat's title row. First in it is **Mode**
+(`modeItems`): things that rewire how the assistant answers (Rewrite, Shopping
+assistant) or skip it for one message (Picture, Read aloud, see [`playground-chat.md`](playground-chat.md)).
+Below it are the capability switches, web search among them. A mode that is on shows as a tag on the
+composer, so it is never a hidden state.
 
-Items are a `ToolItem[]` (`chatHelpers.ts`) so adding one is a list entry, not markup. The button
-**wears the active mode's own icon** (cart for shopping, pen for rewrite) and tints primary — no
-corner badge; a dot there reads as an unread notification.
+The panel is a card under its button, on `surface` with no lines, and pushes the chat aside. Each option is
+one line with its help in a tooltip, so the card is seen whole; a phone's sheet spells the modes out.
 
-The only other composer icon is the paperclip: **always rendered** (the row must not reshuffle per
+The + button adds a file. It is **always rendered** (the row must not reshuffle per
 model) and **never disabled by the model** — documents need no vision, so `canAttach` (native
 vision, or a `visionTwin` exists) only decides whether image extensions are in the picker's accept
 list. There is **no vision toggle**: choosing an *image* auto-switches to the vision variant
 (`swapToVision` sets + warm-loads the twin, toasts), and switching back is the model picker's job.
 The swap fires on the picked file, not on opening the picker — otherwise attaching a PDF silently
 changed the model.
+
+## Making pictures and recordings (`lib/makeTools.ts`)
+
+`create_picture` and `read_aloud` are advertised only while a model for them is installed, and run on the
+server (`internal/server/turnsmedia.go`). The client sends, with the turn, which model to use and its
+settings (`pictureSetup`: steps, cfg, the size behind each shape), because the per-model picture table
+lives here (`imageGen.ts`); the model only ever chooses a prompt, a shape and "change the last one".
+Both END the turn: a closing "here is your picture" would swap the chat model back in to say nothing.
+Their descriptions tell the model so.
 
 ## Help wiki (`lib/wiki.ts` + `components/WikiModal.svelte`)
 

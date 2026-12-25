@@ -283,7 +283,7 @@
     <nav class="flex gap-6 border-b border-card-border px-8 py-2">
       {#each STEPS as label, i}
         <span
-          class="text-label uppercase tracking-wider"
+          class="text-label "
           class:text-primary={i === step}
           class:font-semibold={i === step}
           class:text-txtsecondary={i !== step}>{i + 1}. {label}</span

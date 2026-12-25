@@ -441,6 +441,17 @@ function upstreamLog(star, ctx) {
 }
 
 /**
+ * Who the pictures belong to. The side menu is headed with the machine's host
+ * name and the build it runs, and both would go on a public page as they are.
+ */
+export async function installIdentity(context, release) {
+  await context.route("**/api/version", async (route) => {
+    const real = await route.fetch().then((r) => r.json()).catch(() => ({}));
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...real, host: "", version: release ?? real.version }) });
+  });
+}
+
+/**
  * Installs the demo on a Playwright browser context.
  *
  * The EventSource replacement has to be an init script rather than a route: see

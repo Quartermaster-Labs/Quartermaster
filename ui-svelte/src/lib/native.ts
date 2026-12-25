@@ -18,6 +18,7 @@ import { isEmbedded, postToShell, embedTabId } from "./embed";
 
 interface NativeWindow {
   qmDrag?: () => Promise<void>;
+  qmDragNow?: () => Promise<void>;
   qmMinimize?: () => Promise<void>;
   qmMaximize?: () => Promise<void>;
   qmClose?: () => Promise<void>;
@@ -43,6 +44,16 @@ export const isNative = typeof w.qmDrag === "function" && !isEmbedded;
 
 export function dragWindow(): void {
   void w.qmDrag?.().catch(() => {});
+}
+
+/**
+ * The same for a drag that already began, in a tab frame. On Linux qmDrag waits
+ * for the mouse to move, and while a frame holds the mouse this document never
+ * sees it move.
+ */
+export function dragWindowNow(): void {
+  if (w.qmDragNow) void w.qmDragNow().catch(() => {});
+  else dragWindow();
 }
 
 // A native drag eats the click that would have become a double-click, so the

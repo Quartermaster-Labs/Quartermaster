@@ -206,19 +206,19 @@ export interface SdProgress {
 export function parseSdProgress(tail: string, expected: number): SdProgress {
   // Live phase = the last marker present in the tail (they print in this order).
   const marks: [number, string, Exclude<SdStagePhase, null>][] = [
-    [tail.lastIndexOf("EDIT mode"), "Encoding image…", "encode"],
-    [tail.lastIndexOf("encode_first_stage completed"), "Encoding prompt…", "cond"],
+    [tail.lastIndexOf("EDIT mode"), "Reading the picture", "encode"],
+    [tail.lastIndexOf("encode_first_stage completed"), "Reading your description", "cond"],
     [
       Math.max(tail.lastIndexOf("get_learned_condition completed"), tail.lastIndexOf("generating image:")),
-      "Sampling",
+      "Painting",
       "sample",
     ],
-    [tail.lastIndexOf("decoding"), "Decoding…", "decode"],
+    [tail.lastIndexOf("decoding"), "Finishing", "decode"],
   ];
   let cur: (typeof marks)[number] | null = null;
   for (const m of marks) if (m[0] >= 0 && (!cur || m[0] > cur[0])) cur = m;
   const phase: SdStagePhase = cur ? cur[2] : null;
-  const label = cur ? cur[1] : "Preparing…";
+  const label = cur ? cur[1] : "Getting ready";
 
   // Newest "N/M - Xs/it" bar. For sampling accept only total===steps (skip a stale
   // encode bar before the first sampler tick); for encode/decode take the VAE bar

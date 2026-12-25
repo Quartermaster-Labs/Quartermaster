@@ -5,8 +5,7 @@
 // look falls out of what the sources are doing, which is why the four states
 // blend into each other instead of cutting between animations:
 //
-//   idle        no source; the odd stray ember rises and dies, and a soft band
-//               drifts over the dot grid (the old standby scanner, kept)
+//   idle        no source; the odd stray ember rises and dies
 //   loading     a low, red ember bed, lit up to the load-progress fraction
 //   prefill     the fire catches left to right as the prompt is processed
 //   generating  full fire; height and wind follow tokens/sec, and every token
@@ -25,6 +24,8 @@ export interface FireInput {
   tps: number;
   /** Cumulative output tokens of the request in flight (drives sparks). */
   tokens: number;
+  /** Share of the width that may burn, from the left (default 1). */
+  fill?: number;
 }
 
 interface Spark {
@@ -54,7 +55,7 @@ export class FireField {
   private pendingSparks = 0;
   private lastTokens = 0;
   private windPhase = 0;
-  /** Seconds of simulated time, for the idle band and the sweep. */
+  /** Seconds of simulated time, for the sweep. */
   t = 0;
   private rand: () => number;
 
@@ -90,7 +91,9 @@ export class FireField {
 
   /** Fraction of the columns that act as a source, and how hot, for a mode. */
   private target(inp: FireInput, c: number): number {
-    const x = (c + 0.5) / this.cols;
+    const fill = inp.fill ?? 1;
+    const x = (c + 0.5) / this.cols / fill;
+    if (x > 1) return 0;
     switch (inp.mode) {
       case "idle":
         return 0;
@@ -126,8 +129,9 @@ export class FireField {
       heat[base + c] = source[c] > 0.01 ? source[c] * (0.8 + 0.2 * this.rand()) : 0;
     }
     // Idle embers: the fire is out, not gone.
+    const lit = Math.max(1, Math.round(cols * Math.min(1, inp.fill ?? 1)));
     if (inp.mode === "idle" && this.rand() < 0.18) {
-      heat[base + Math.floor(this.rand() * cols)] = 0.32 + 0.12 * this.rand();
+      heat[base + Math.floor(this.rand() * lit)] = 0.32 + 0.12 * this.rand();
     }
 
     // Wind: a slow gust, harder the faster tokens are flowing. Leftward bias -
@@ -166,7 +170,7 @@ export class FireField {
       for (let i = 0; i < n; i++) {
         const life = 0.5 + this.rand() * 0.6;
         this.sparks.push({
-          x: this.rand() * cols,
+          x: this.rand() * lit,
           y: rows - 0.5,
           vx: wind * 4 + (this.rand() - 0.5) * 3,
           vy: -(rows * (1.3 + this.rand() * 0.9)),
@@ -183,7 +187,7 @@ export class FireField {
       s.vx += (this.rand() - 0.5) * 6 * dt;
       s.life -= dt;
     }
-    this.sparks = this.sparks.filter((s) => s.life > 0 && s.y > -1);
+    this.sparks = this.sparks.filter((s) => s.life > 0 && s.y > -1 && s.x <= lit);
     if (this.sparks.length > 160) this.sparks.splice(0, this.sparks.length - 160);
   }
 
@@ -199,13 +203,11 @@ export class FireField {
 export interface FirePalette {
   /** Heat stops, ascending; colours as [r, g, b]. */
   stops: [number, [number, number, number]][];
-  /** The unlit dot grid. */
-  base: [number, number, number, number];
   /** Composite for the glow halo: additive on dark, plain on light. */
   glow: GlobalCompositeOperation;
   glowAlpha: number;
   /** Working lane's slot digit: the fire's own orange. Light needs its own,
-   *  since the light theme's accent is brown and reads as idle grey. */
+   *  a little lighter than the theme's accent, which is tuned for text. */
   accent: string;
 }
 
@@ -219,13 +221,12 @@ export const DARK_PALETTE: FirePalette = {
     [0.9, [255, 210, 122]],
     [1.0, [255, 244, 214]],
   ],
-  base: [180, 180, 190, 0.1],
   glow: "lighter",
   glowAlpha: 0.22,
   accent: "rgb(255, 106, 43)",
 };
 
-// On the beige light theme a white-hot core would vanish into the page, so heat
+// On the light theme a white-hot core would vanish into the page, so heat
 // climbs toward a saturated red-orange instead of toward white.
 export const LIGHT_PALETTE: FirePalette = {
   stops: [
@@ -235,7 +236,6 @@ export const LIGHT_PALETTE: FirePalette = {
     [0.7, [214, 80, 22]],
     [1.0, [186, 36, 10]],
   ],
-  base: [40, 30, 20, 0.1],
   glow: "source-over",
   glowAlpha: 0.1,
   accent: "rgb(214, 80, 22)",
@@ -273,10 +273,9 @@ export function paletteRamp(p: FirePalette): string[] {
 
 export interface RenderOpts {
   pitch: number; // CSS px between dot centres
-  dot: number; // CSS px, radius of an unlit dot
+  dot: number; // CSS px, radius of the coolest lit dot
   palette: FirePalette;
   ramp: string[];
-  idleBand: boolean;
   /** Top-left-anchored blocks of cells left dark so a caption can sit there
    *  (the slot digit's block and the shorter one under its reading). */
   holes?: readonly { cols: number; rows: number }[];
@@ -287,12 +286,9 @@ export function gridOrigin(f: FireField, w: number, h: number, pitch: number): {
   return { ox: (w - (f.cols - 1) * pitch) / 2, oy: (h - (f.rows - 1) * pitch) / 2 };
 }
 
-// Unlit-dot alpha steps for the idle band (its brightening is quantized so the
-// grid draws as a few fills, not one per dot).
-const BAND_LEVELS = 8;
-
 /**
- * Draw the field. ctx is expected to be transformed to CSS px already.
+ * Draw the field: lit dots only, on whatever is behind the canvas. ctx is expected
+ * to be transformed to CSS px already.
  *
  * Dots are batched: every dot of one colour and alpha goes into one path and
  * is filled once. A fill per dot was ~8k fill calls and as many fresh colour
@@ -310,11 +306,7 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
     for (const hb of holes) if (c < hb.cols && r < hb.rows) return true;
     return false;
   };
-  const [br, bg, bb, ba] = palette.base;
-  // Standby band: the old idle scanner, now a soft light drifting over the grid.
-  const bandX = ((Math.sin(f.t * 0.55) + 1) / 2) * (cols - 1);
 
-  const unlit: (Path2D | undefined)[] = [];
   const cores: (Path2D | undefined)[] = [];
   const halos: (Path2D | undefined)[] = [];
   const dotAt = (bucket: (Path2D | undefined)[], i: number, x: number, y: number, rad: number) => {
@@ -328,30 +320,16 @@ export function renderFire(ctx: CanvasRenderingContext2D, f: FireField, w: numbe
     for (let c = 0; c < cols; c++) {
       if (inHole(c, r)) continue;
       const heat = f.at(c, r);
+      if (heat < 0.05) continue;
       const x = ox + c * pitch;
       const y = oy + r * pitch;
-      if (heat < 0.05) {
-        let band = 0;
-        if (o.idleBand) {
-          const d = (c - bandX) / (cols * 0.06);
-          band = Math.min(BAND_LEVELS - 1, Math.round(Math.exp(-d * d) * (BAND_LEVELS - 1)));
-        }
-        dotAt(unlit, band, x, y, dot);
-        continue;
-      }
       const lv = Math.min(LEVELS - 1, Math.floor(heat * (LEVELS - 1)));
       dotAt(cores, lv, x, y, dot * (1 + lvHeat(lv) * 0.6));
       if (heat >= 0.5) dotAt(halos, lv, x, y, pitch * GLOW_REACH);
     }
   }
 
-  // Pass 1: unlit grid + lit cores.
-  for (let i = 0; i < BAND_LEVELS; i++) {
-    const p = unlit[i];
-    if (!p) continue;
-    ctx.fillStyle = `rgba(${br},${bg},${bb},${ba + (ba * 2.2 * i) / (BAND_LEVELS - 1)})`;
-    ctx.fill(p);
-  }
+  // Pass 1: lit cores.
   for (let lv = 0; lv < LEVELS; lv++) {
     const p = cores[lv];
     if (!p) continue;
@@ -430,6 +408,28 @@ export function glyphCells(text: string): { cells: [number, number][]; cols: num
     if (!g) continue;
     g.forEach((row, r) => [...row].forEach((px, c) => px === "#" && cells.push([x + c, r])));
     x += 4;
+  }
+  return { cells, cols: Math.max(0, x - 1) };
+}
+
+// 5x7 digits for the one large number a fire can carry (tokens/s).
+const BIG: Record<string, string> = {
+  "0": "01110100011001110101110011000101110", "1": "00100011000010000100001000010001110", "2": "01110100010000100010001000100011111",
+  "3": "11111000100010000010000011000101110", "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110",
+  "6": "00110010001000011110100011000101110", "7": "11111000010001000100010000100001000", "8": "01110100011000101110100011000101110",
+  "9": "01110100011000101111000010001001100",
+};
+export const BIG_ROWS = 7;
+
+/** Lit cells of a number in the large digits, one blank column between digits. */
+export function bigCells(text: string): { cells: [number, number][]; cols: number } {
+  const cells: [number, number][] = [];
+  let x = 0;
+  for (const ch of text) {
+    const g = BIG[ch];
+    if (!g) continue;
+    for (let i = 0; i < 35; i++) if (g[i] === "1") cells.push([x + (i % 5), Math.floor(i / 5)]);
+    x += 6;
   }
   return { cells, cols: Math.max(0, x - 1) };
 }

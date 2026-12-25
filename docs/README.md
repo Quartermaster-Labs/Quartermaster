@@ -22,7 +22,7 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 - [Loading and swapping models](loading-models.md)
 - [The Models page](models-page.md)
 - [Model browser (Hugging Face)](model-browser.md)
-- [Per-model configuration (the cogwheel editor)](model-config.md)
+- [Per-model configuration (the Parameters tab)](model-config.md)
 - [Config variants (normal vs fleet-wide)](config-variants.md)
 - [Hand-editing config.yaml](config-yaml.md)
 - [Automatic config generation](autogen.md)
@@ -57,9 +57,9 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 
 ## Monitoring & VRAM
 
-- [Observe: activity, logs, performance, KV cache](observe.md)
+- [Activity: requests, log, load and saved conversations](observe.md)
 - [GPU memory / VRAM](gpu-memory.md)
-- [KV-cache disk save (survive eviction)](slot-kv-cache.md)
+- [Slot cache (survive eviction)](slot-kv-cache.md)
 
 ## API & access
 

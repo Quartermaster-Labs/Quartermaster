@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
+	"github.com/quartermaster-labs/quartermaster/internal/process"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -576,6 +578,13 @@ func (s *Server) handleAPIVersion(w http.ResponseWriter, r *http.Request) {
 		"commit":     s.build.Commit,
 		"build_date": s.build.Date,
 	}
+	// The machine's name heads the side menu. This route is open to every listener,
+	// so only whoever may use the dashboard is told it.
+	if s.adminAllowed(r) && !isPlaygroundRequest(r) {
+		if host, err := os.Hostname(); err == nil {
+			out["host"] = host
+		}
+	}
 	// Surface the update status so the UI can show an "update available" banner.
 	// blocked/restart come along so the banner can say what will actually happen
 	// (restart itself vs "restart the service to apply") instead of promising a
@@ -796,6 +805,16 @@ func (s *Server) slotsFull(model string) bool {
 	n, ok := s.local.Inflight(id)
 	// n counts the asking request itself, so "full" is more than slots.
 	return ok && n > int64(slots)
+}
+
+// modelState is the process state behind a model id, "" when it is not running.
+func (s *Server) modelState(model string) process.ProcessState {
+	cfg := s.config()
+	id, ok := cfg.RealModelName(model)
+	if !ok {
+		return ""
+	}
+	return s.local.RunningModels()[id]
 }
 
 // conversationCtx is perSlotCtx for a model id, read off the command the model
