@@ -407,7 +407,8 @@ export const INSTALL_NOTE = {
 // saved on a model swap (core/inference/chat_swap_kv.py).
 // Re-check before touching a cell: a stale "No" against a
 // competitor is the fastest way to lose a reader's trust. The rows where they
-// win stay in on purpose, for the same reason.
+// win stay in on purpose, for the same reason. A row all of them answer "yes"
+// to is left out: it helps nobody choose.
 //
 // Each cell is [mark, note]; mark is yes | part | no. The first cell is ours.
 export const COMPARE = {
@@ -482,19 +483,6 @@ export const COMPARE = {
         ["yes", "Or follow any GitHub repo's releases"],
         ["no", "Engine is bundled"],
         ["part", "Choose among its runtime versions"],
-        ["yes", null],
-      ],
-    },
-    {
-      label: "OpenAI and Anthropic APIs",
-      cells: [["yes", null], ["yes", null], ["yes", null], ["yes", null]],
-    },
-    {
-      label: "Speculative decoding",
-      cells: [
-        ["yes", "MTP picked automatically"],
-        ["yes", null],
-        ["yes", null],
         ["yes", null],
       ],
     },
