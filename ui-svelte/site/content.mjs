@@ -53,7 +53,7 @@ export const PATHS = [
     link: "Connect something",
   },
   {
-    title: "For your household",
+    title: "For everyone at home",
     body: "A chat app with web search, pictures and voice, on any phone or laptop in your network. Everyone has a login and a history of their own.",
     href: "#home",
     link: "Look around the chat app",
@@ -63,7 +63,7 @@ export const PATHS = [
 // Each entry in `shots` is a file in docs/assets/. One that is missing is dropped
 // at build time with a warning, so a section falls back to its words.
 export const SETTINGS = {
-  title: "It works out the settings",
+  title: "It does the VRAM math for you",
   body:
     "Every GGUF file describes its own architecture. Quartermaster reads that, measures the VRAM that " +
     "is free, and computes the context size, the GPU layers, the KV cache and what goes to RAM instead. " +
@@ -83,7 +83,7 @@ export const SETTINGS = {
 };
 
 export const API = {
-  title: "One API, many models",
+  title: "All your models, behind one API",
   body:
     "The model in a request picks the model. If it is not loaded it gets loaded, and only what no longer " +
     "fits is evicted. Anything with a base URL setting connects.",
@@ -109,10 +109,10 @@ export const API = {
 // The chat app, for someone who has never heard of a GGUF. Rooms are named as in
 // the app's side menu (PlaygroundSidebar.svelte PLACES), with its icons.
 export const HOME = {
-  title: "A chat app for the household",
+  title: "Your own private ChatGPT",
   body:
-    "It works like the ones you already know. The difference is where it runs: the conversations stay on " +
-    "your computer, and nobody charges for them by the month.",
+    "A chat app for everyone at home, each with their own login. It runs on your computer, so the " +
+    "conversations stay there and nobody charges for them by the month.",
   rooms: [
     { file: "pg-chat.webp", icon: "chats", label: "Chats", text: "Ask anything, and have files written for you as PDF, HTML, Markdown or CSV. It has read the manual, so ask it how Quartermaster works too." },
     { file: "pg-tools.webp", icon: "search", label: "Web search", text: "Looks things up in the middle of a chat and shows the pages it read. Shopping mode compares prices across stores." },
@@ -130,7 +130,7 @@ export const HOME = {
 };
 
 export const ENGINES = {
-  title: "Models and engines",
+  title: "Any model, any engine",
   body:
     "The models run in the engines you already know. Quartermaster starts them when they are needed and " +
     "stops them when they are idle.",
@@ -157,20 +157,20 @@ export const ENGINES = {
 
 export const HEADS = {
   compare: {
-    title: "Next to Ollama and LM Studio",
+    title: "Why not just Ollama or LM Studio?",
     body:
       "Both are good at getting one model running. Quartermaster is built for the machine that runs " +
       "several, of different kinds, on a fixed amount of VRAM. Checked against their docs in September " +
       "2026; tell us if something has gone stale.",
   },
   install: {
-    title: "Install it",
+    title: "Get it running",
     body: "One program and one config file, which it writes itself. The setup program fetches the engines for your graphics card and asks where your models are.",
   },
   faq: { title: "Before you download" },
   docs: {
-    title: "The manual ships inside the app",
-    body: "It is the same text here and behind Help, and the chat can search it. The quickest way to learn Quartermaster is to ask it.",
+    title: "Stuck? Ask the app",
+    body: "The manual ships inside it, and the chat can search it. Ask why your model was evicted or what a flag does. Or read the same text here.",
   },
 };
 
@@ -178,7 +178,7 @@ export const HEADS = {
 // the only place in the body copy that names llama-swap (renderStory links it);
 // the footer carries the attribution on every page.
 export const STORY = {
-  title: "Why it exists",
+  title: "I got tired of writing config files",
   paragraphs: [
     "Every model meant another hand-written block of config: how much context, how many layers on the " +
       "GPU, whether the experts go on the CPU. Then a new quant landed and I did it again. Sometimes I " +

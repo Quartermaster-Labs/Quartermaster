@@ -19,12 +19,12 @@ a badge is ever stuck on stale data, bump this number rather than waiting. -->
 <p align="center">
   <a href="https://github.com/Quartermaster-Labs/Quartermaster/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Quartermaster-Labs/Quartermaster?style=for-the-badge&amp;labelColor=242425&amp;color=ff6a2b&amp;label=Release&amp;cacheSeconds=3600&amp;logo=github&amp;logoColor=ff6a2b"></a>
   <a href="#quick-start"><img alt="Runs on Windows, Linux and macOS" src="https://img.shields.io/badge/Runs%20on-Windows%20%7C%20Linux%20%7C%20macOS-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
-  <a href="#it-works-out-the-settings"><img alt="GPU: NVIDIA, AMD or Intel" src="https://img.shields.io/badge/GPU-NVIDIA%20%7C%20AMD%20%7C%20Intel-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="#it-does-the-vram-math-for-you"><img alt="GPU: NVIDIA, AMD or Intel" src="https://img.shields.io/badge/GPU-NVIDIA%20%7C%20AMD%20%7C%20Intel-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
 </p>
 
 <p align="center">
   <a href="#api"><img alt="OpenAI and Anthropic API" src="https://img.shields.io/badge/API-OpenAI%20%2B%20Anthropic-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
-  <a href="#it-works-out-the-settings"><img alt="Launch flags are computed" src="https://img.shields.io/badge/Flags-Computed-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
+  <a href="#it-does-the-vram-math-for-you"><img alt="Launch flags are computed" src="https://img.shields.io/badge/Flags-Computed-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
   <a href="#faq"><img alt="No telemetry" src="https://img.shields.io/badge/Telemetry-None-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
   <a href="LICENSE.md"><img alt="MIT license" src="https://img.shields.io/badge/License-MIT-ff6a2b?style=for-the-badge&amp;labelColor=242425"></a>
 </p>
@@ -49,7 +49,7 @@ fits your graphics card, starts each model with settings computed for it, and sw
 as they are asked for.
 
 - **For your tools:** one OpenAI- and Anthropic-compatible API in front of every model you have.
-- **For your household:** a chat app with web search, pictures and voice, and a login per person, on
+- **For everyone at home:** a chat app with web search, pictures and voice, and a login per person, on
   any phone or laptop in your network.
 
 It is one program and one config file. The models themselves run in the engines you already know
@@ -88,7 +88,7 @@ Add `--gpus all` for NVIDIA. AMD and Intel are in the [Docker notes](docker/app/
 The [installation guide](docs/installing.md) has the rest: servers without a screen, the bare binary,
 running as a service, and what macOS asks about unsigned downloads.
 
-## It works out the settings
+## It does the VRAM math for you
 
 <p>
 <picture>
@@ -110,7 +110,7 @@ free, and computes the context size, the GPU layers, the KV cache and what goes 
   leaves room for something else on the card.
 - **More than one GPU** counts as one budget, and a model is split across the cards.
 
-## One API, many models
+## All your models, behind one API
 
 - **Swaps on demand.** The `model` in a request picks the model. If it is not loaded it gets loaded, and
   only what no longer fits is evicted.
@@ -125,7 +125,7 @@ free, and computes the context size, the GPU layers, the KV cache and what goes 
 - **Safe on your network.** API keys can be limited to certain models, and the dashboard answers only on
   the machine itself until you open it up.
 
-## A chat app for the household
+## Your own private ChatGPT
 
 <p>
 <picture>
@@ -134,7 +134,7 @@ free, and computes the context size, the GPU layers, the KV cache and what goes 
 </picture>
 </p>
 
-It has its own port, and everyone gets their own login and history. There is a room for each kind of
+A chat app for everyone at home. It has its own port, and each person gets their own login and history. There is a room for each kind of
 model:
 
 | | |
@@ -155,7 +155,7 @@ model:
 | <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-music-light.webp"><img alt="A song with its four stems" src="docs/assets/pg-music.webp"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/assets/pg-decision-light.webp"><img alt="The answer of a decision model" src="docs/assets/pg-decision.webp"></picture> |
 | A song, a repainted chorus and its four stems | A decision model's answer, as probabilities |
 
-## Models and engines
+## Any model, any engine
 
 <p>
 <picture>
