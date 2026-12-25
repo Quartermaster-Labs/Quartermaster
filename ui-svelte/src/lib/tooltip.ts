@@ -194,6 +194,8 @@ export function tip(node: HTMLElement, content: TipContent) {
     update(next: TipContent) {
       text = next;
       syncNative();
+      // Nothing to say any more, like a button whose panel is now open.
+      if (!plain(text)) return onLeave();
       if (activeTarget === node && tipEl) {
         fill(tipEl, text);
         place(node, tipEl);

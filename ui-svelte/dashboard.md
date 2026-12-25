@@ -33,7 +33,7 @@ not fit is said in words ("There is no room for it beside ..., so that is unload
 ## `/` — Home (`routes/Home.svelte`)
 
 `CardStage` (each card as wide as its share of the memory: a fire over its bar), the running models
-with Unload, the latest requests (`RequestList`), and `MachineFacts` at the right. With nothing
+with Unload and, for a text model, its speeds (`lib/speeds.ts`: live, else the last request's), the latest requests (`RequestList`), and `MachineFacts` at the right. With nothing
 running it offers `QuickLoad`: one entry per **`modelKey`**, the most-loaded variant of it.
 
 A request's kind is read from its path, not from its model's category (an LLM can answer an

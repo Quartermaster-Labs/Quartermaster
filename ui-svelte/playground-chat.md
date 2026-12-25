@@ -17,8 +17,7 @@ and a no-think transform came back visibly worse), **web search**
 (`lib/webSearch.ts` → `/api/websearch`), a live KV context-usage bar, and **auto-compaction**
 (`lib/chatCompact.ts`: `summarizeConversation`/`summarizeInPlace`/`titleInPlace`, `COMPACT_AT`/`KEEP_RECENT`).
 
-Pure helpers live in `chatHelpers.ts` (`quotePrefix`, `TEMP_STEPS`/`TEMP_LABELS` +
-`nearestTempIdx`, `dateLineFor`/`dateChangeNote`/`localDay`, `REWRITE_SYSTEM`, attach limits + `validateImageFile`/
+Pure helpers live in `chatHelpers.ts` (`quotePrefix`, `dateLineFor`/`dateChangeNote`/`localDay`, `REWRITE_SYSTEM`, attach limits + `validateImageFile`/
 `fileToDataUrl`).
 
 ### An empty chat

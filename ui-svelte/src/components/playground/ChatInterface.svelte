@@ -66,7 +66,7 @@
   import { getTextContent, getImageUrls, forModel } from "../../lib/types";
   import { buildBasePrompt } from "../../lib/systemPrompt";
   import type { ChatMessage, ContentPart } from "../../lib/types";
-  import { Check, Plus, Globe, Image as ImageIcon, ImagePlus, AudioLines, Mic, Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, HelpCircle, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
+  import { Check, Plus, Globe, Image as ImageIcon, ImagePlus, AudioLines, Mic, Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
   import {
     acceptAttr,
     buildFileBlock,
@@ -96,8 +96,9 @@
   import { scrollFade } from "../../lib/scrollFade";
   import { dropZone } from "../../lib/dropZone";
   import Select from "../Select.svelte";
+  import KnobSlider from "../KnobSlider.svelte";
   import Toggle from "../Toggle.svelte";
-  import { quotePrefix, fmtTokens, TEMP_STEPS, TEMP_LABELS, nearestTempIdx, dateLineFor, dateChangeNote, localDay, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type PaintState, type ToolItem } from "./chatHelpers";
+  import { quotePrefix, fmtTokens, dateLineFor, dateChangeNote, localDay, REWRITE_SYSTEM, MAX_IMAGES_PER_MESSAGE, validateImageFile, fileToDataUrl, type PaintState, type ToolItem } from "./chatHelpers";
 
   // Modes are per-conversation: switching chats drops back to a plain chat rather
   // than silently carrying rewrite/shopping into the new one. (They already reset
@@ -1889,154 +1890,119 @@
   }
 </script>
 
-{#snippet cfgTip(text: string)}
-  <span class="inline-flex shrink-0 cursor-help text-txtsecondary/70 hover:text-txtsecondary" use:tooltip={text}>
-    <HelpCircle class="w-3.5 h-3.5" />
-  </span>
-{/snippet}
-
-{#snippet toolRow(id: string, Icon: typeof Search, name: string, desc: string, help: string, checked: boolean, set: (v: boolean) => void)}
-  <label class="grid grid-cols-[1rem_1fr_auto] gap-2.5 items-start py-2 cursor-pointer" for={id}>
-    <Icon class="w-4 h-4 mt-0.5 text-txtsecondary" />
-    <span class="min-w-0">
-      <span class="flex items-center gap-1.5 text-[0.8125rem] text-txtmain">{name} {@render cfgTip(help)}</span>
-      <span class="block text-micro leading-snug text-txtsecondary mt-0.5">{desc}</span>
-    </span>
+{#snippet toolRow(id: string, Icon: typeof Search, name: string, help: string, checked: boolean, set: (v: boolean) => void)}
+  <label class="flex h-9 cursor-pointer items-center gap-2.5 text-[0.8125rem] text-txtmain" for={id}>
+    <Icon class="h-4 w-4 shrink-0 text-txtsecondary" />
+    <span class="min-w-0 flex-1 truncate" use:tooltip={{ title: name, text: help }}>{name}</span>
     <Toggle {id} {checked} onchange={set} />
   </label>
 {/snippet}
 
-<!-- Config sidebar: the chat's per-user knobs, docked right of the thread. It
-     pushes the column rather than floating over it, so the last message and the
-     composer stay readable while a knob is being turned. -->
+<!-- The chat's settings: a card under the button that opens it. It pushes the column
+     rather than floating over it, so the last message and the composer stay readable
+     while something is being changed. One line each, so that it is seen whole. -->
 {#snippet chatSettingsPanel()}
-  <aside class="w-[18.75rem] h-full flex flex-col min-h-0 bg-rail border-l border-card-border-inner">
-    <div class="flex items-center gap-2 pl-4 pr-2 h-10 border-b border-card-border-inner shrink-0">
-      <SlidersHorizontal class="w-3.5 h-3.5 text-txtsecondary" />
-      <span class="text-micro font-medium text-txtsecondary">Chat settings</span>
-      <button class="icon-btn ml-auto" onclick={() => (showSettings = false)} use:tooltip={"Close"} aria-label="Close chat settings">
-        <X class="w-4 h-4" />
+  <aside aria-label="Chat settings" class="pretty-scroll flex max-h-full w-[18.75rem] flex-col gap-4 overflow-y-auto rounded-2xl bg-surface p-4 max-md:h-full max-md:max-w-full max-md:rounded-none">
+    <!-- A phone's sheet covers the button that opened it. -->
+    <div class="flex items-center md:hidden">
+      <span class="text-sm font-medium">Chat settings</span>
+      <button class="icon-btn ml-auto" onclick={() => (showSettings = false)} aria-label="Close chat settings"><X class="h-4 w-4" /></button>
+    </div>
+
+    <!-- What the message box does. One at a time; picking the lit one again goes
+         back to plain chat, as does the X on the box itself. -->
+    <div>
+      <div class="mb-1 text-label text-txtsecondary">Mode</div>
+      {#each modeItems as item (item.key)}
+        {@const Icon = item.icon}
+        <button
+          type="button"
+          class="-mx-2 flex min-h-9 w-[calc(100%+1rem)] items-center gap-2.5 rounded-lg px-2 text-left text-[0.8125rem] transition-colors {item.active ? 'bg-sel' : 'hover:bg-surface-2'}"
+          aria-pressed={item.active}
+          use:tooltip={{ title: item.label, text: item.description }}
+          onclick={() => {
+            item.onToggle();
+            // The sheet covers the box it just changed.
+            if ($narrowStore) showSettings = false;
+          }}
+        >
+          <Icon class="h-4 w-4 shrink-0 {item.active ? 'text-primary' : 'text-txtsecondary'}" />
+          <span class="min-w-0 flex-1 max-md:py-1.5">
+            {item.label}
+            <!-- Nothing to hover with there. -->
+            <span class="block text-micro leading-snug text-txtsecondary md:hidden">{item.description}</span>
+          </span>
+          {#if item.active}<Check class="h-4 w-4 shrink-0 text-primary" />{/if}
+        </button>
+      {/each}
+    </div>
+
+    <KnobSlider label="Temperature" max={1.5} step={0.1} value={$temperatureStore} show={(v) => v.toFixed(1)} onvalue={(v) => temperatureStore.set(Math.round(v * 10) / 10)}>
+      {#snippet name()}
+        <span class="text-[0.8125rem]" use:tooltip={{ title: "Temperature", flag: "temperature", text: "How freely the next word is picked. Low stays with the likeliest one, high varies more and wanders sooner. 0 always takes the likeliest." }}>Temperature</span>
+      {/snippet}
+    </KnobSlider>
+
+    <div>
+      <span
+        class="mb-2 inline-block text-[0.8125rem]"
+        use:tooltip={{
+          title: "Reasoning",
+          text: effortLadder.length > 0
+            ? "How hard this model thinks before it answers. The levels come from its own chat template. A change rewrites the top of the system prompt, so the whole chat is processed again: pick one and stay on it. The reasoning budget does not apply to these levels."
+            : "Let the model think before it answers. This model's template has no effort levels, so it is on or off.",
+        }}>Reasoning</span
+      >
+      <!-- A segmented row reads at a glance; past five rungs the labels stop
+           fitting, so a long ladder falls back to the dropdown. -->
+      {#if effortChoices.length <= 5}
+        <div class="seg w-full bg-background" role="group" aria-label="Reasoning effort">
+          {#each effortChoices as opt (opt.value)}
+            <button class="flex-auto whitespace-nowrap px-1.5" aria-pressed={effort === opt.value} onclick={() => reasoningEffortStore.set(opt.value)}>{opt.label}</button>
+          {/each}
+        </div>
+      {:else}
+        <Select
+          value={effort}
+          onchange={(v) => reasoningEffortStore.set(v)}
+          ariaLabel="Reasoning effort"
+          class="w-full normal-case"
+          options={effortChoices.map((opt) => ({ value: opt.value, label: opt.label }))}
+        />
+      {/if}
+    </div>
+
+    <div>
+      <div class="mb-1 text-label text-txtsecondary">Tools</div>
+      {@render toolRow("chat-websearch", Search, "Web search", "Let the model search the web for fresh facts. Needs a model that can call tools. The search address and its limits are in Settings.", $webSearchStore, (v) => webSearchStore.set(v))}
+      {@render toolRow("chat-extratools", CloudSun, "Weather & feeds", "Let the model read the live weather (Open-Meteo) and any RSS or Atom feed.", $extraToolsStore, (v) => extraToolsStore.set(v))}
+      {@render toolRow("chat-memory", BrainCircuit, "Memory", "Let the model remember lasting facts about you across chats. They are added to every chat's system prompt; read, edit and delete them in Settings, Memory.", $memoryStore, (v) => memoryStore.set(v))}
+      {@render toolRow("chat-qmtools", Wrench, "QM tools", "Let the model inspect and tune this Quartermaster: list the models, read VRAM and configuration, change settings. Needs a model that can call tools, and -generate for changes.", $qmToolsStore, (v) => qmToolsStore.set(v))}
+    </div>
+
+    <div>
+      <span class="mb-2 inline-block text-[0.8125rem]" use:tooltip={{ title: "Instructions", text: "Standing instructions for this chat only, on top of the built-in prompt. Saved with the chat." }}>Instructions</span>
+      <button
+        type="button"
+        class="w-full rounded-lg bg-background px-3 py-2.5 text-left text-xs leading-snug transition-colors hover:bg-surface-2 {activeSession?.instructions?.trim() ? 'text-txtmain' : 'text-txtsecondary'}"
+        onclick={openSysPrompt}
+      >
+        <span class="line-clamp-3">{activeSession?.instructions?.trim() || "Add instructions for this chat"}</span>
       </button>
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll">
-      <!-- What the message box does. One at a time; picking the lit one again goes
-           back to plain chat, as does the X on the box itself. -->
-      <div class="px-2 pb-2 pt-3 border-b border-card-border-inner">
-        <div class="mb-1 px-2 text-micro font-medium text-txtsecondary">What to do</div>
-        {#each modeItems as item (item.key)}
-          {@const Icon = item.icon}
-          <button
-            type="button"
-            class="grid w-full grid-cols-[1rem_1fr_auto] items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors {item.active ? 'bg-sel' : 'hover:bg-surface'}"
-            aria-pressed={item.active}
-            onclick={() => {
-              item.onToggle();
-              // The sheet covers the box it just changed.
-              if ($narrowStore) showSettings = false;
-            }}
-          >
-            <Icon class="mt-0.5 h-4 w-4 {item.active ? 'text-primary' : 'text-txtsecondary'}" />
-            <span class="min-w-0">
-              <span class="block text-[0.8125rem] text-txtmain">{item.label}</span>
-              <span class="block text-micro leading-snug text-txtsecondary">{item.description}</span>
-            </span>
-            {#if item.active}<Check class="mt-0.5 h-4 w-4 text-primary" />{/if}
-          </button>
-        {/each}
-      </div>
-
-      <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary" for="temperature">
-          Temperature {@render cfgTip("Higher gives the model more freedom to be creative and varied; lower keeps it focused and predictable.")}
-          <span class="ml-auto normal-case tracking-normal text-xs font-medium text-txtmain">{TEMP_LABELS[nearestTempIdx($temperatureStore)]}</span>
-        </label>
+    {#if $shoppingStore}
+      <div>
+        <label class="mb-2 inline-block text-[0.8125rem]" for="chat-shopping-prefs" use:tooltip={{ title: "Shopping preferences", text: "Where you buy: country, currency and the shops you prefer. The assistant searches these first instead of asking every time." }}>Shopping preferences</label>
         <input
-          id="temperature"
-          type="range"
-          min="0"
-          max={TEMP_STEPS.length - 1}
-          step="1"
-          class="w-full accent-primary"
-          value={nearestTempIdx($temperatureStore)}
-          oninput={(e) => temperatureStore.set(TEMP_STEPS[+e.currentTarget.value])}
+          id="chat-shopping-prefs"
+          type="text"
+          class="w-full rounded-lg border border-transparent bg-background px-3 py-2 text-xs focus:border-primary focus:outline-none"
+          placeholder="Romania, RON, emag.ro and altex.ro"
+          bind:value={$shoppingPrefsStore}
         />
-        <!-- One tick per stop: the slider is a 5-way choice, not a continuum. -->
-        <div class="flex justify-between px-[0.4rem] -mt-0.5" aria-hidden="true">
-          {#each TEMP_STEPS as _, i (i)}
-            <span class="w-1 h-1 rounded-full {i <= nearestTempIdx($temperatureStore) ? 'bg-primary' : 'bg-txtsecondary/50'}"></span>
-          {/each}
-        </div>
-        <div class="flex justify-between mt-1.5 text-micro text-txtsecondary">
-          <span>{TEMP_LABELS[0]}</span>
-          <span>{TEMP_LABELS[TEMP_LABELS.length - 1]}</span>
-        </div>
       </div>
-
-      <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary">
-          <Brain class="w-3.5 h-3.5" /> Reasoning {@render cfgTip(
-            effortLadder.length > 0
-              ? "How hard this model thinks before answering. The levels come from the model's own chat template. Changing it rewrites the top of the system prompt, so it re-reads the conversation, so pick one and stay on it. Thinking Budget does not apply at these levels."
-              : "Let the model think before answering (for reasoning-capable models). This model's template has no effort levels, so it is on or off.",
-          )}
-        </div>
-        <!-- A segmented row reads at a glance; past five rungs the labels stop
-             fitting 300px, so a long ladder falls back to the dropdown. -->
-        {#if effortChoices.length <= 5}
-          <div class="seg w-full" role="group" aria-label="Reasoning effort">
-            {#each effortChoices as opt (opt.value)}
-              <button class="flex-1" aria-pressed={effort === opt.value} onclick={() => reasoningEffortStore.set(opt.value)}>{opt.label}</button>
-            {/each}
-          </div>
-        {:else}
-          <Select
-            value={effort}
-            onchange={(v) => reasoningEffortStore.set(v)}
-            ariaLabel="Reasoning effort"
-            class="w-full normal-case"
-            options={effortChoices.map((opt) => ({ value: opt.value, label: opt.label }))}
-          />
-        {/if}
-      </div>
-
-      <div class="px-4 py-2.5 border-b border-card-border-inner">
-        <div class="mt-1 mb-0.5 text-micro font-medium text-txtsecondary">Tools</div>
-        {@render toolRow("chat-websearch", Search, "Web search", "Search the web for fresh facts.", "Let the model search the web (via SearXNG) for fresh facts. Needs a tool-calling model. URL + rate limits are in the side-rail Settings.", $webSearchStore, (v) => webSearchStore.set(v))}
-        {@render toolRow("chat-extratools", CloudSun, "Weather & feeds", "Live weather and any RSS/Atom feed.", "Let the model read the live weather (Open-Meteo) and any RSS/Atom feed.", $extraToolsStore, (v) => extraToolsStore.set(v))}
-        {@render toolRow("chat-memory", BrainCircuit, "Memory", "Remember lasting facts about you across chats.", "Let the model remember lasting facts about you across conversations. Remembered facts are added to every chat's system prompt; read, edit and delete them in Settings → Memory.", $memoryStore, (v) => memoryStore.set(v))}
-        {@render toolRow("chat-qmtools", Wrench, "QM tools", "Inspect and tune this Quartermaster.", "Let the model inspect and tune this Quartermaster instance - list installed models, read live VRAM/config, and change settings (hot-reloads, no eviction). Needs a tool-calling model. Requires -generate for edits.", $qmToolsStore, (v) => qmToolsStore.set(v))}
-      </div>
-
-      <div class="px-4 py-3.5 border-b border-card-border-inner">
-        <div class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary">
-          Instructions {@render cfgTip("Standing instructions for THIS chat only, layered on top of the built-in prompt. Saved with the conversation.")}
-        </div>
-        <button
-          type="button"
-          class="w-full text-left px-3 py-2.5 rounded-lg border border-dashed border-btn-border text-xs leading-snug hover:border-primary transition-colors {activeSession?.instructions?.trim() ? 'text-txtmain' : 'text-txtsecondary'}"
-          onclick={openSysPrompt}
-        >
-          <span class="line-clamp-3">{activeSession?.instructions?.trim() || "Add instructions for this chat…"}</span>
-        </button>
-      </div>
-
-      {#if $shoppingStore}
-        <div class="px-4 py-3.5 border-b border-card-border-inner">
-          <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary" for="chat-shopping-prefs">
-            <ShoppingCart class="w-3.5 h-3.5" /> Shopping preferences
-            {@render cfgTip("Where you buy: country, currency and the shops you prefer. Standing setting - the assistant searches these first instead of asking every time.")}
-          </label>
-          <input
-            id="chat-shopping-prefs"
-            type="text"
-            class="w-full px-2.5 py-1.5 rounded-md border border-card-border bg-background focus:outline-none focus:border-primary text-xs"
-            placeholder="e.g. Romania, RON, prefer emag.ro and altex.ro"
-            bind:value={$shoppingPrefsStore}
-          />
-        </div>
-      {/if}
-    </div>
+    {/if}
   </aside>
 {/snippet}
 
@@ -2081,7 +2047,7 @@
       onclick={() => (showSettings = !showSettings)}
       aria-pressed={showSettings}
       aria-label="Chat settings"
-      use:tooltip={"Chat settings: what to do, web search, tools, reasoning"}
+      use:tooltip={showSettings ? "" : "Chat settings: mode, temperature, reasoning, tools"}
     >
       <SlidersHorizontal class="h-[1.0625rem] w-[1.0625rem]" />
     </button>
@@ -2564,7 +2530,7 @@
         onclick={() => (showSettings = false)}
       ></button>
       <div
-        class="shrink-0 h-full overflow-hidden max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:max-w-full max-md:shadow-xl"
+        class="shrink-0 h-full overflow-hidden md:pb-5 md:pr-5 max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:max-w-full max-md:shadow-xl"
         transition:slide={{ axis: "x", duration: 200 }}
       >
         {@render chatSettingsPanel()}

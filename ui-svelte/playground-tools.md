@@ -11,11 +11,14 @@ recall is by injection rather than by a read tool.
 ## Modes and switches
 
 The composer holds only +, the model and Send. Everything that changes how the chat behaves is in the
-**Chat settings** panel, opened from the right end of the chat's title row. First in it is **What to
-do** (`modeItems`), the modes: things that rewire how the assistant answers (Rewrite, Shopping
+**Chat settings** panel, opened from the right end of the chat's title row. First in it is **Mode**
+(`modeItems`): things that rewire how the assistant answers (Rewrite, Shopping
 assistant) or skip it for one message (Picture, Read aloud, see [`playground-chat.md`](playground-chat.md)).
 Below it are the capability switches, web search among them. A mode that is on shows as a tag on the
 composer, so it is never a hidden state.
+
+The panel is a card under its button, on `surface` with no lines, and pushes the chat aside. Each option is
+one line with its help in a tooltip, so the card is seen whole; a phone's sheet spells the modes out.
 
 The + button adds a file. It is **always rendered** (the row must not reshuffle per
 model) and **never disabled by the model** — documents need no vision, so `canAttach` (native

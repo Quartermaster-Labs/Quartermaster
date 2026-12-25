@@ -2,12 +2,12 @@
 // side menu, the Home page, the Models list. The model page has the detailed version
 // (lib/inference.svelte.ts).
 import { derived, writable } from "svelte/store";
-import { inFlightRequests, liveRequests, models } from "./api";
+import { inFlightRequests, liveRequests, metrics, models } from "./api";
 import { persistentStore } from "./persistent";
 import { modelCategory } from "../lib/modelUtils";
 import { laneFromStream } from "../lib/slotLanes";
 import type { FireMode } from "../lib/fireField";
-import type { Model, ModelStatus } from "../lib/types";
+import type { ActivityLogEntry, Model, ModelStatus } from "../lib/types";
 
 // ---- Loading ---------------------------------------------------------------
 // No backend reports load progress, so it is estimated from how long this model took
@@ -84,6 +84,8 @@ export interface Activity {
   progress: number;
   /** Tokens/s summed over its requests; 0 = unknown, or not a text model. */
   tps: number;
+  /** The same for reading the prompt. */
+  promptTps: number;
   tokens: number;
   /** Requests it is working on. */
   requests: number;
@@ -105,7 +107,7 @@ const WORK: Record<string, string> = {
 };
 
 export function activityOf(m: Model, reqs: Parameters<typeof laneFromStream>[1][], load?: LoadState): Activity {
-  const base = { progress: -1, tps: 0, tokens: 0, requests: reqs.length };
+  const base = { progress: -1, tps: 0, promptTps: 0, tokens: 0, requests: reqs.length };
   if (m.state === "starting") return { ...base, mode: "loading", progress: load?.progress ?? -1, label: "Loading" };
   if (m.state === "stopping") return { ...base, mode: "idle", label: "Unloading" };
   if (!reqs.length) return { ...base, mode: "idle", label: "Ready" };
@@ -125,7 +127,7 @@ export function activityOf(m: Model, reqs: Parameters<typeof laneFromStream>[1][
   const seen = lanes.filter((l) => l.progress >= 0);
   // A request that streams nothing shows no phase, so it is only "working".
   if (!seen.length) return { ...base, mode: "generating", label: "Working" };
-  return { ...base, mode: "prefill", progress: seen.reduce((a, l) => a + l.progress, 0) / seen.length, label: "Processing prompt" };
+  return { ...base, mode: "prefill", progress: seen.reduce((a, l) => a + l.progress, 0) / seen.length, promptTps: seen.reduce((a, l) => a + l.promptTps, 0), label: "Processing prompt" };
 }
 
 export const isUp = (m: Model): boolean => !m.peerID && (m.state === "ready" || m.state === "starting" || m.state === "stopping");
@@ -133,6 +135,13 @@ export const isUp = (m: Model): boolean => !m.peerID && (m.state === "ready" || 
 export const running = derived(models, ($m) =>
   $m.filter(isUp).sort((a, b) => (b.estVramGB || b.sizeGB || 0) - (a.estVramGB || a.sizeGB || 0) || a.id.localeCompare(b.id)),
 );
+
+/** Each model's newest finished request that says how fast it went. */
+export const lastRun = derived(metrics, ($log) => {
+  const out: Record<string, ActivityLogEntry> = {};
+  for (const m of $log) if (!out[m.model] && m.tokens.tokens_per_second > 0) out[m.model] = m;
+  return out;
+});
 
 export const activity = derived([running, liveRequests, loads, inFlightRequests], ([$run, $live, $loads, $inflight]) => {
   const out: Record<string, Activity> = {};
