@@ -43,4 +43,14 @@
       send("pick", title, start);
     });
   window.qmPicked = (path) => picked(path);
+
+  // The window's corner radius in pixels, 0 while it is maximized or tiled. The
+  // cutting itself is in ui-svelte/src/index.css. Asked for on every load, sent
+  // again whenever it changes.
+  window.qmCorners = (radius) => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-rounded", radius > 0);
+    root.style.setProperty("--qm-corner", radius + "px");
+  };
+  send("corners");
 })();

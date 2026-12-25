@@ -9,6 +9,7 @@ on Windows, and shows the `-ask` dialog before it.
 |---|---|
 | `main_linux.go` | The window: state, page messages, links, downloads, permissions, crash reload. |
 | `ask_linux.go` | `-ask <package>`: the dialog that offers to install WebKitGTK. GTK only. |
+| `corners_linux.go` | Round corners in the radius of the desktop's theme, square while maximized or tiled. |
 | `gtk_linux.go` | GTK and WebKitGTK loaded with `purego` at run time, plus `onMain`. |
 | `bridge.js` | The `qm*` functions `ui-svelte/src/lib/native.ts` looks for. |
 | `internal/appwindow` | The parent's side: embeds, unpacks, starts, talks to and stops this program. |
@@ -43,6 +44,11 @@ on Windows, and shows the `-ask` dialog before it.
   `~/.local/share/<program name>`, which is the packaged install's own directory.
 - **The hidden custom title bar is deliberate.** It makes GTK draw the shadow and resize edges, which
   an undecorated window does not have.
+- **The page cuts its own corners** (`data-rounded` in `ui-svelte/src/index.css`). GTK rounds only the
+  shadow. `clip-path` there costs 16% of the scrolling frame rate on integrated graphics; `overflow` with
+  `contain: paint` costs nothing. A clip in GTK would copy every frame out of the graphics card.
+- **Test the look with the real desktop settings.** The theme comes from dconf, so with an empty
+  `XDG_CONFIG_HOME` GTK falls back to Adwaita and the radius is wrong.
 - **A drag starts on movement, not on mouse-down** (`bridge.js`). The window manager owns the pointer once
   a drag begins and would swallow the second half of a double-click.
 - **Closing the window ends the process.** There is no tray on Linux to bring a hidden one back from.

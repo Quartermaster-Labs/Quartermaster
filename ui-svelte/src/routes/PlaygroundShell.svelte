@@ -812,7 +812,7 @@
        (a flex sibling, not an overlay), so the thread stays readable beside the
        list. It slides on the x axis; the drawer's fixed width keeps its rows
        from reflowing while the wrapper's width animates. -->
-  <main class="relative flex-1 min-w-0 flex md:rounded-tl-lg md:border-t md:border-l border-border bg-background overflow-hidden">
+  <main class="relative flex-1 min-w-0 flex md:rounded-tl-lg md:border-l border-border bg-background overflow-hidden">
     {#if $historyOpenStore && hasHistory($selectedTabStore)}
       <!-- Phones: a sheet over the pane with a scrim, not a pushed column (a
            260px column would leave the thread ~130px wide). -->
