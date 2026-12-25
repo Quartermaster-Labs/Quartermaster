@@ -58,3 +58,35 @@ export function popupStyle(pos: PopupPos): string {
   const vertical = pos.above ? `bottom:${pos.viewportH - pos.top}px` : `top:${pos.top}px`;
   return `left:${pos.left}px; width:${pos.width}px; max-height:${pos.maxHeight}px; ${vertical}`;
 }
+
+interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Where a menu of its own size goes: under its button with the right edges in line, moved
+ * sideways to stay in the window, and above the button when only there it fits. Visual pixels.
+ */
+export function placeMenu(r: Box, menu: { width: number; height: number }, win: { width: number; height: number }) {
+  const below = win.height - r.bottom - GAP - EDGE;
+  const above = r.top - GAP - EDGE;
+  const flip = menu.height > below && above > below;
+  const maxHeight = Math.max(0, flip ? above : below);
+  return {
+    left: Math.max(EDGE, Math.min(r.right - menu.width, win.width - menu.width - EDGE)),
+    top: flip ? r.top - GAP - Math.min(menu.height, maxHeight) : r.bottom + GAP,
+    maxHeight,
+  };
+}
+
+/** `placeMenu` for an open menu, as the inline style of a `position: fixed` element. */
+export function menuStyle(anchor: HTMLElement, menu: HTMLElement): string {
+  // Its natural height, not one an earlier placement capped.
+  menu.style.maxHeight = "";
+  const z = cssZoom(anchor);
+  const at = placeMenu(anchor.getBoundingClientRect(), menu.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+  return `left:${at.left / z}px; top:${at.top / z}px; max-height:${at.maxHeight / z}px`;
+}

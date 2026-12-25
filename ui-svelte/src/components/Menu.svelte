@@ -12,6 +12,7 @@
 <script lang="ts">
   // A button with a short list of actions under it.
   import { Ellipsis } from "lucide-svelte";
+  import { menuStyle } from "../lib/popupPlace";
   import { tip } from "../lib/tooltip";
   let { items, label = "More", class: cls = "icon-btn", icon: Icon = Ellipsis }: { items: readonly (MenuItem | null)[]; label?: string; class?: string; icon?: typeof Ellipsis } = $props();
 
@@ -19,13 +20,31 @@
   let root: HTMLElement;
   let list = $state<HTMLElement | undefined>();
   $effect(() => {
-    if (!open) return;
-    list?.querySelector<HTMLElement>("button")?.focus();
+    if (!open || !list) return;
+    const place = () => list?.setAttribute("style", menuStyle(root, list));
+    place();
+    list.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     const down = (e: PointerEvent) => {
       if (!root.contains(e.target as Node)) open = false;
     };
+    // It is fixed to the window, so it has to follow its button through a scroll itself, and
+    // goes away with it.
+    const scroll = (e: Event) => {
+      const at = e.target as Node;
+      if (!at.contains(root)) return;
+      const r = root.getBoundingClientRect();
+      const view = at instanceof Element ? at.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+      if (r.right <= view.left || r.left >= view.right || r.bottom <= view.top || r.top >= view.bottom) open = false;
+      else place();
+    };
     window.addEventListener("pointerdown", down, true);
-    return () => window.removeEventListener("pointerdown", down, true);
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", place);
+    };
   });
   function onkeydown(e: KeyboardEvent): void {
     if (!open) return;
@@ -48,7 +67,7 @@
     <Icon size={17} />
   </button>
   {#if open}
-    <div bind:this={list} role="menu" class="absolute right-0 top-full z-40 mt-1.5 w-64 rounded-lg border border-border bg-background p-1.5 shadow-xl">
+    <div bind:this={list} role="menu" class="pretty-scroll fixed z-[60] w-64 overflow-y-auto rounded-lg border border-border bg-background p-1.5 shadow-xl">
       {#each items as it, i (i)}
         {#if it}
           <button

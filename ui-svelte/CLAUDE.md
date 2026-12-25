@@ -508,6 +508,8 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   (`lib/room.ts`) marks a column `data-room="narrow snug tight"` (under 52 / 40 / 28rem) and `index.css`
   has the variants `narrow:`, `snug:`, `tight:`. Not CSS container queries: their layout containment
   moves `position: fixed` dropdowns in older engines.
+- **A popup is `position: fixed`, placed by `lib/popupPlace.ts`.** An `absolute` one is cut by the first
+  scrolling panel around it, sideways too: `overflow-y: auto` clips both ways.
 - **Text beside a control needs a floor or a wrap.** A shrinking flex child turns a sentence into a
   one-word column (`KnobSlider`'s note did).
 - **Names come from the engine, explanations go in a tooltip.** Launch settings are all in
@@ -549,8 +551,8 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   multiplies by that same zoom again. `el.style.left = rect.left + "px"` therefore lands at
   `rect.left * scale` — right at 100%, and drifting further from the target the further it sits from
   the top-left corner. That is what untethered every tooltip and popup at any other interface size.
-  `lib/uiZoom.ts` (`cssZoom`, `toLocalPx`) is the correction; `lib/tooltip.ts`, `lib/popupPlace.ts` (`Select` +
-  `Combobox`) and the chat reply anchors all go through it. Ratio math like
+  `lib/uiZoom.ts` (`cssZoom`, `toLocalPx`) is the correction; `lib/tooltip.ts`, `lib/popupPlace.ts` (`Select`,
+  `Combobox`, `Menu`) and the chat reply anchors all go through it. Ratio math like
   `(e.clientX - r.left) / r.width` is already zoom-safe — both operands are visual — and needs none
   of this.
 - **`h-screen` is `100vh / var(--qm-scale)`** (`index.css`), so a full-height root fits at any scale. Nothing
