@@ -74,10 +74,13 @@ interface Led {
   size: (w: number, h: number) => void;
   /** One step. dt = 0: only draw what is there. */
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number, dt: number) => void;
+  /** With reduced motion a canvas stands still, unless this says something the
+   *  reader asked for is under way. Call wake() when it starts. */
+  asked?: () => boolean;
 }
 
 /** A canvas that is sharp at any pixel ratio, and asleep while out of sight or still. */
-function led(canvas: HTMLCanvasElement, host: Led): { paint: () => void } {
+function led(canvas: HTMLCanvasElement, host: Led): { wake: () => void } {
   let w = 0;
   let h = 0;
   let seen = false;
@@ -88,7 +91,9 @@ function led(canvas: HTMLCanvasElement, host: Led): { paint: () => void } {
   const paint = (): void => {
     if (ctx && w && h) host.draw(ctx, w, h, 0);
   };
+  const awake = (): boolean => seen && (!still.matches || !!host.asked?.());
   const frame = (now: number): void => {
+    if (!awake()) return;
     raf = requestAnimationFrame(frame);
     acc += Math.min(0.25, (now - last) / 1000);
     last = now;
@@ -100,7 +105,7 @@ function led(canvas: HTMLCanvasElement, host: Led): { paint: () => void } {
   const run = (): void => {
     cancelAnimationFrame(raf);
     last = performance.now();
-    if (seen && !still.matches) raf = requestAnimationFrame(frame);
+    if (awake()) raf = requestAnimationFrame(frame);
   };
   new ResizeObserver(() => {
     w = canvas.clientWidth;
@@ -117,7 +122,7 @@ function led(canvas: HTMLCanvasElement, host: Led): { paint: () => void } {
   }).observe(canvas);
   still.addEventListener("change", run);
   repaint.add(paint);
-  return { paint };
+  return { wake: run };
 }
 
 // ── the stage: the window's width is a graphics card ───────────────────────
@@ -212,25 +217,14 @@ function startStage(el: HTMLElement): void {
       target = add(m, 0);
       phase = on.some((l) => l.leaving) ? "evict" : "load";
     }
-    if (still.matches) settle();
     say();
+    if (still.matches) fire.wake();
   }
 
   function drop(l: Loaded): void {
     if (l.m.tps) saved.add(l.m.id);
     l.bar.remove();
     on.splice(on.indexOf(l), 1);
-  }
-
-  /** Reduced motion: the result, without the way there. */
-  function settle(): void {
-    for (const l of [...on]) {
-      if (l.leaving) drop(l);
-    }
-    target.gb = target.m.gb;
-    phase = "work";
-    for (let i = 0; i < 90; i++) burn(1 / 30);
-    fire.paint();
   }
 
   const loadTime = (m: StageModel): number => 0.7 + m.gb / 16;
@@ -292,7 +286,7 @@ function startStage(el: HTMLElement): void {
       : phase === "read" ? (restored ? "chat restored from disk in 0.35 s" : "reading the prompt")
       : phase === "rest" ? "loaded, waiting for the next request"
       : m.tps ? `${m.tps} tokens/s`
-      : m.steps ? `step ${Math.min(m.steps, 1 + Math.floor((still.matches ? 3 : t) * 1.7))} of ${m.steps}`
+      : m.steps ? `step ${Math.min(m.steps, 1 + Math.floor(t * 1.7))} of ${m.steps}`
       : `${m.doing?.toLowerCase()}${chat ? ", beside the chat model" : ""}`;
     const items = [
       ...on.map((l) => [l.m.helper ? "seg-talk" : "seg-model", l.m.name, gbText(l.gb)]),
@@ -324,8 +318,12 @@ function startStage(el: HTMLElement): void {
   target = add(cfg.models[0], cfg.models[0].gb);
 
   let pitch = 9;
+  let tick = 0;
   const fire = led(canvas, {
     hz: 30,
+    // Reduced motion: nothing moves by itself. A press still shows the swap, that is
+    // what it asks for, with a slower fire that then stands still again.
+    asked: () => !auto && !(phase === "work" && t > 6.5),
     size: (w, h) => {
       pitch = w < 700 ? 7 : w > 1800 ? 11 : 9;
       field.resize(Math.floor(w / pitch), Math.floor((h - 4) / pitch));
@@ -335,7 +333,7 @@ function startStage(el: HTMLElement): void {
     draw: (ctx, w, h, dt) => {
       if (dt && !paused) {
         advance(dt);
-        burn(dt);
+        if (!still.matches || ++tick % 2 === 0) burn(dt);
         say();
       }
       const palette = isDark() ? DARK_PALETTE : LIGHT_PALETTE;
