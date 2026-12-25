@@ -157,11 +157,11 @@ export const ENGINES = {
 
 export const HEADS = {
   compare: {
-    title: "Why not just Ollama or LM Studio?",
+    title: "Why not Ollama, LM Studio or Unsloth?",
     body:
-      "Both are good at getting one model running. Quartermaster is built for the machine that runs " +
-      "several, of different kinds, on a fixed amount of VRAM. Checked against their docs in September " +
-      "2026; tell us if something has gone stale.",
+      "Ollama and LM Studio are good at getting one model running, and Unsloth Studio at training your " +
+      "own. Quartermaster is built for the machine that runs several, of different kinds, on a fixed " +
+      "amount of VRAM. Checked in December 2026; tell us if something has gone stale.",
   },
   install: {
     title: "Get it running",
@@ -397,32 +397,38 @@ export const INSTALL_NOTE = {
   after: " takes Go 1.26+ and Node 24 for the UI, one binary out the other end.",
 };
 
-// Fact-checked 2026-09-23 against Ollama v0.34.3 and LM Studio 0.4.25, from
-// their own docs and changelogs (docs.ollama.com/faq, /context-length,
-// /api/anthropic-compatibility, ollama v0.32.6 release notes;
-// lmstudio.ai/docs ttl-and-auto-evict, anthropic-compat, app-privacy,
-// changelog). Re-check before touching a cell: a stale "No" against a
+// Fact-checked 2026-12-25 against Ollama v0.40.26, LM Studio 0.4.32 and Unsloth
+// Studio v0.1.941-beta, from their own docs and changelogs (docs.ollama.com/faq,
+// /context-length, /api/openai-compatibility, ollama v0.32.6 and v0.40.22
+// release notes; lmstudio.ai/docs ttl-and-auto-evict, anthropic-compat,
+// changelog; unsloth.ai/docs/new/studio, /basics/api, /new/changelog). Two
+// Unsloth cells come from its source, the docs being silent: loading by request
+// is off by default (utils/openai_auto_switch_settings.py), and the chat's KV is
+// saved on a model swap (core/inference/chat_swap_kv.py).
+// Re-check before touching a cell: a stale "No" against a
 // competitor is the fastest way to lose a reader's trust. The rows where they
 // win stay in on purpose, for the same reason.
 //
 // Each cell is [mark, note]; mark is yes | part | no. The first cell is ours.
 export const COMPARE = {
-  cols: ["Quartermaster", "Ollama", "LM Studio"],
+  cols: ["Quartermaster", "Ollama", "LM Studio", "Unsloth Studio"],
   rows: [
     {
       label: "Context length fitted to your VRAM, per model",
       cells: [
         ["yes", "Computed from the GGUF and what is free"],
         ["part", "One default by total VRAM: 4k under 24 GB"],
-        ["no", "Fixed default, set by hand"],
+        ["no", "Set by hand"],
+        ["yes", null],
       ],
     },
     {
       label: "KV cache and MoE experts placed for you",
       cells: [
         ["yes", null],
-        ["no", "KV type is an env var, no expert offload"],
+        ["no", "KV type is an env var, for every model"],
         ["no", "Both are manual toggles"],
+        ["part", "Experts yes, KV type by hand"],
       ],
     },
     {
@@ -431,30 +437,34 @@ export const COMPARE = {
         ["yes", "Evicts only what no longer fits"],
         ["yes", null],
         ["part", "One on-demand model at a time"],
+        ["part", "Off until you turn it on"],
       ],
     },
     {
       label: "A long chat survives its model being swapped out",
       cells: [
         ["yes", "KV cache saved to disk and restored"],
+        ["part", "On its MLX engine only"],
         ["no", "Not in their docs"],
-        ["no", "Not in their docs"],
+        ["yes", null],
       ],
     },
     {
       label: "Image generation, speech and transcription",
       cells: [
         ["yes", "Same catalog, same API"],
-        ["no", "Image generation was removed in 0.32.6"],
+        ["part", "Speech and transcription, no images"],
         ["no", null],
+        ["yes", null],
       ],
     },
     {
       label: "Uses your GGUF files where they already are",
       cells: [
         ["yes", null],
-        ["no", "Imported and copied into its own store"],
+        ["no", "Imported into its own store"],
         ["part", "Expects its own folder layout"],
+        ["yes", null],
       ],
     },
     {
@@ -463,6 +473,7 @@ export const COMPARE = {
         ["yes", "Web search, images and voice included"],
         ["no", "API only over the network"],
         ["no", "API only over the network"],
+        ["yes", null],
       ],
     },
     {
@@ -471,17 +482,19 @@ export const COMPARE = {
         ["yes", "Or follow any GitHub repo's releases"],
         ["no", "Engine is bundled"],
         ["part", "Choose among its runtime versions"],
+        ["yes", null],
       ],
     },
     {
       label: "OpenAI and Anthropic APIs",
-      cells: [["yes", null], ["yes", null], ["yes", null]],
+      cells: [["yes", null], ["yes", null], ["yes", null], ["yes", null]],
     },
     {
       label: "Speculative decoding",
       cells: [
         ["yes", "MTP picked automatically"],
-        ["part", "Apple Silicon only"],
+        ["yes", null],
+        ["yes", null],
         ["yes", null],
       ],
     },
@@ -489,6 +502,7 @@ export const COMPARE = {
       label: "Curated model library, one click to pull",
       cells: [
         ["part", "Hugging Face search, no curated list"],
+        ["yes", null],
         ["yes", null],
         ["yes", null],
       ],
@@ -499,6 +513,16 @@ export const COMPARE = {
         ["no", "llama.cpp with Metal"],
         ["yes", null],
         ["yes", null],
+        ["yes", null],
+      ],
+    },
+    {
+      label: "Train and fine-tune models",
+      cells: [
+        ["no", null],
+        ["no", null],
+        ["no", null],
+        ["yes", "What Unsloth is known for"],
       ],
     },
     {
@@ -507,6 +531,7 @@ export const COMPARE = {
         ["yes", "MIT"],
         ["yes", "MIT"],
         ["part", "App is closed, SDKs are MIT"],
+        ["yes", "AGPL-3.0 and Apache 2.0"],
       ],
     },
   ],

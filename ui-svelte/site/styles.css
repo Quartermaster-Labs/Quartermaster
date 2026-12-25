@@ -353,10 +353,10 @@ html:not(.js) .story { grid-template-columns: 1fr; }
   .side summary { display: block; padding: 0.1rem 0.75rem; font-weight: 500; cursor: pointer; }
   .side[open] summary { margin-bottom: 1.2rem; }
 
-  /* A row becomes a block of three; every cell says whose it is. */
+  /* A row becomes a block, two by two; every cell says whose it is. */
   .cmp, .cmp tbody, .cmp th { display: block; }
   .cmp thead { display: none; }
-  .cmp tbody tr { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 0 0.25rem; }
+  .cmp tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem; }
   .cmp tr + tr { margin-top: 1.75rem; }
   .cmp tbody th { grid-column: 1 / -1; padding: 0 0 0.6rem; font-size: 1.125rem; font-weight: 600; }
   .cmp td { padding: 0.6rem 0.7rem; font-size: 0.875rem; }
@@ -376,7 +376,7 @@ html:not(.js) .story { grid-template-columns: 1fr; }
   .ask .chip { padding: 0.55rem 0.75rem; }
   .now { margin-left: 0; margin-right: auto; }
   .stage-foot { flex-direction: column; }
-  .legend { flex-direction: column; min-height: 6.6rem; }
+  .legend { flex-direction: column; min-height: 8.9rem; }
   .shot { border-radius: 18px; }
   .shot img { border-radius: 12px; }
   .foot { grid-template-columns: 1fr; }
@@ -385,6 +385,7 @@ html:not(.js) .story { grid-template-columns: 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+  .pause { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

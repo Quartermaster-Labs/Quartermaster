@@ -206,9 +206,10 @@ loaded models stay loaded.
 
 ## FAQ
 
-**How is it different from Ollama or LM Studio?**
-Both are good at getting one model running. Quartermaster is built for the machine that runs several, of
-different kinds, on a fixed amount of VRAM. The website
+**How is it different from Ollama, LM Studio or Unsloth Studio?**
+Ollama and LM Studio are good at getting one model running, and Unsloth Studio at training your own.
+Quartermaster is built for the machine that runs several, of different kinds, on a fixed amount of VRAM.
+The website
 [compares them row by row](https://quartermaster-labs.github.io/Quartermaster/#compare), including where
 the others win.
 
