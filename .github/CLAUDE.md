@@ -109,6 +109,15 @@ it, so no image is retagged either. Dispatch it from the feature branch: the tag
 then pins a commit that a squash-merge orphans, so delete the tag and the
 prerelease once testing is done.
 
+**A patch release from an older commit** (first done for `v1.15.1`): branch off
+the last tag, push it, dispatch `release.yml` with `--ref <branch>`. Check
+`git diff <tag> main -- .github/workflows` first: if it is not empty the tag push
+is rejected (rule 2 above). `pages.yml` builds the default branch on a `release`
+event for this case; it used to build the tag, which would have put the old
+website back. The workflow file itself comes from the tag, so a tag cut from a
+commit older than this change still does that: run
+`gh workflow run pages.yml --ref main` after publishing one.
+
 ## The Docker image
 
 Built by `docker.yml` from `docker/app/Dockerfile`. User-facing docs live in
