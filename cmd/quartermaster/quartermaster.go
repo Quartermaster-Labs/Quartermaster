@@ -24,6 +24,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/event"
 	"github.com/quartermaster-labs/quartermaster/internal/logmon"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
+	"github.com/quartermaster-labs/quartermaster/internal/priority"
 	"github.com/quartermaster-labs/quartermaster/internal/process"
 	"github.com/quartermaster-labs/quartermaster/internal/server"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
@@ -95,6 +96,10 @@ func listenerAddrsChanged(a, b config.Config) bool {
 }
 
 func main() {
+	// First, so that every child this process ever starts inherits the result.
+	// Reported further down, once the log file is open.
+	raised, raiseErr := priority.Raise()
+
 	flagConfig := flag.String("config", "", "path to config file (required)")
 	flagListen := flag.String("listen", "", "listen address (default :8080 or :8443 for TLS)")
 	flagCertFile := flag.String("tls-cert-file", "", "TLS certificate file")
@@ -334,6 +339,12 @@ func main() {
 	}
 	if *flagNoGenerate && *flagGenerate != "" {
 		startupNote("-no-generate: " + configPath + " is loaded as it is on disk, never regenerated (config editing in the UI is off)")
+	}
+	if raised != "" {
+		startupNote(raised)
+	}
+	if raiseErr != nil {
+		startupNote("could not raise to normal priority, disk reads may stay throttled: " + raiseErr.Error())
 	}
 	autogen.DetectGpuCompute(startupNote)
 
