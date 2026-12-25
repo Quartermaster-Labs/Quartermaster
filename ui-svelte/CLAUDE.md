@@ -74,7 +74,7 @@ changing anything under `ui-svelte/`.
 | `src/lib/` | Framework-agnostic helpers: API client modules, shared `types.ts`, markdown/histogram utilities, the `scrollFade` action. |
 | `forms.css` | Settings rows (`.cfg-*`) and the dialog frame (`.qm-dlg*`). |
 | `index.css` | Theme tokens, dark/light variables, shared component classes (`.btn`, `.seg`, `.card`, `.composer-*`, `.scroll-fade-y`). |
-| `site/` | The public GitHub Pages site — `build.mjs` (generator), `content.mjs` (landing copy), `styles.css`. Standalone: plain node + the repo's existing remark/rehype deps, no Svelte, no Vite. Its `/docs` half is the same wiki corpus as the Help modal. |
+| `site/` | The public GitHub Pages site — `build.mjs` (generator), `content.mjs` (landing copy, the README's story in the README's order), `styles.css` (its own copy of the app's tokens), `site.ts` (the one script: theme, tabs, copy, the hero's graphics card with the real `fireField.ts`, the mark in dots), bundled by Vite into `assets/site.js`. No Svelte. Works without scripts and makes no outside request. Its `/docs` half is the same wiki corpus as the Help modal. |
 | `vite.config.ts`, `svelte.config.js`, `tsconfig.json` | Build / compiler / TS configuration. |
 
 ## State / API
