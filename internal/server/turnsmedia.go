@@ -565,7 +565,14 @@ func (p *Playground) mediaBytes(user, ref string) ([]byte, error) {
 	if m == nil || m[0] != ref || m[1] != "image" || !pgUserRe.MatchString(user) {
 		return nil, errors.New("not a picture of this chat")
 	}
-	return os.ReadFile(filepath.Join(p.mediaDir(user), m[1], m[2]+"."+m[3]))
+	// The pattern already rules out "/" and ".."; opening inside the folder also
+	// refuses a link that leads out of it.
+	f, err := os.OpenInRoot(p.mediaDir(user), filepath.Join(m[1], m[2]+"."+m[3]))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
 }
 
 // dropSearchFiles takes the file cards out of a replayed history. Their media
