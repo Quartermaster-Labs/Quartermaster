@@ -14,6 +14,7 @@
   import { selectedTabStore, selectedModelStore, type PlaygroundTab } from "../stores/playground";
   import { userPref } from "../stores/prefs";
   import { isEmbedded, embedTabId, postToShell } from "../lib/embed";
+  import { noMenu } from "../lib/windowRow";
   import { guardWindowDrop } from "../lib/dropZone";
   import Login from "./Login.svelte";
   import PlaygroundShell from "./PlaygroundShell.svelte";
@@ -144,6 +145,11 @@
   $effect(() => {
     if (!isEmbedded) return;
     postToShell({ type: "qm-tab-state", tab: embedTabId, label: threadTitle || "Playground", busy });
+  });
+
+  // Sign-in and loading have no side menu for the window's tabs to start beside.
+  $effect(() => {
+    if (!$me || !chatsLoaded) noMenu();
   });
 
   $effect(() => {

@@ -8,14 +8,13 @@ Routing is hash-based (`svelte-spa-router`); the router table lives in `App.svel
 
 ## The frame
 
-`components/Sidebar.svelte`: Home, Search (Ctrl+K, `SearchPalette`), Models, Discover, Activity, API
-keys, then the running models with a small fire each, then the memory bars (one per graphics card,
+`components/Sidebar.svelte`: Home, Models, Discover, Activity, API keys, then the running models with a small fire each, then the memory bars (one per graphics card,
 plus main memory), then chat, version, downloads, help, settings. It folds to icons, by hand or
 under 900px. There is no status strip across the top any more: everything it said is here.
 
-Every page starts with `PageTop` (name, one quiet line, actions), then `PageTabs` if it has any, then
-`Split`: the main column with a panel of details at the right. `Split` stacks when the window is too
-narrow for both.
+A page starts with `PageTop` (its tabs or search, then its actions; no title, and Home has none at all),
+then `Split`: the main column with a panel of details at the right. `Split` fills the page's height and
+stacks when its own column is too narrow for both (`lib/room.ts`).
 
 **Bars show amounts, LEDs show activity.** Amounts: `MemoryBar`, `PlanBars`. Activity: `FireField`,
 `BusyStrip`. `CardStage` puts one over the other.
@@ -279,7 +278,7 @@ why the form cannot be filled in offline. Two consequences for anyone editing it
 `ModelDetail.svelte` for the picked model (what it takes, load / adjust, its variants, its files,
 where it lives). Arrow keys walk the list; Enter opens the model's page.
 
-Categories are grouped by modality: **Text** (Chat, Embeddings, Decisions), **Visual** (Pictures,
+Categories are grouped by modality: **Text** (Chat, Embeddings, Decisions), **Visual** (Image,
 Video, 3D, Cut-outs), **Audio** (Music, Voices, Transcription), with chips for the categories of the
 open group. `tab` is still the LEAF category (deep links, folder pickers, `LORA_TABS` read it); the
 group is derived. Empty groups and chips are hidden, except the active one, and all show on an empty

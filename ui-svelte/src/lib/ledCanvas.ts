@@ -18,6 +18,7 @@ const REDUCED_HZ = 6;
 export function ledCanvas(canvas: HTMLCanvasElement, host: LedHost): () => void {
   let w = 0;
   let h = 0;
+  let acc = 1;
   const resize = () => {
     w = canvas.clientWidth;
     h = canvas.clientHeight;
@@ -28,6 +29,7 @@ export function ledCanvas(canvas: HTMLCanvasElement, host: LedHost): () => void 
     canvas.height = Math.max(1, Math.round(h * ratio));
     canvas.getContext("2d")?.setTransform(ratio, 0, 0, ratio, 0, 0);
     host.size?.(w, h);
+    acc = 1; // a new size is an empty canvas: draw at the next frame
   };
   const unsub = pixelRatio.subscribe(resize);
   const ro = new ResizeObserver(resize);
@@ -36,7 +38,6 @@ export function ledCanvas(canvas: HTMLCanvasElement, host: LedHost): () => void 
 
   let raf = 0;
   let last = performance.now();
-  let acc = 1;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.25, (now - last) / 1000);

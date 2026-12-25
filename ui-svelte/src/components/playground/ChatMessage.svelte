@@ -1473,7 +1473,7 @@
     tabindex="-1"
   >
     <button
-      class="absolute top-4 right-4 p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+      class="absolute top-[calc(1rem+var(--qm-row))] right-4 p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
       onclick={() => closeModal()}
       use:tip={"Close"}
     >

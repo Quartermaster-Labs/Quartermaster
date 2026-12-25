@@ -65,6 +65,7 @@
   import MusicInterface from "../components/playground/MusicInterface.svelte";
   import PlaygroundSidebar, { PLACES } from "../components/playground/PlaygroundSidebar.svelte";
   import { fade } from "svelte/transition";
+  import { ownsWindowRow, windowDrag } from "../lib/windowRow";
 
   let showSettings = $state(false);
   // Which settings category the modal's side-nav has selected.
@@ -497,6 +498,8 @@
   </div>
 
   <main class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <!-- The window's top row: it draws the open tabs and its buttons here. -->
+    {#if ownsWindowRow}<div class="h-11 shrink-0" use:windowDrag></div>{/if}
     <!-- Transcription and Decisions draw no PaneHeader, so on a phone they would
          have no way to reach the menu. Give them a bare band with the button. -->
     {#if $selectedTabStore === "audio" || $selectedTabStore === "decision"}

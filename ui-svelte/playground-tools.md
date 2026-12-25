@@ -8,16 +8,14 @@ conversation's KV-stable prefix**, carried on every turn of every chat. That is 
 grouped behind few toggles rather than many, why a tool description never carries a date, and why
 recall is by injection rather than by a read tool.
 
-## Composer mode menu (`components/playground/ToolMenu.svelte`)
+## Modes and switches
 
-The ✨ (`Sparkles`) popover on the composer's row holds the **modes**: things that rewire how the
-assistant answers (Rewrite, Shopping assistant) or skip it for one message (Picture, Read aloud, see
-[`playground-chat.md`](playground-chat.md)). Web search is the globe beside it; the other capability
-flags are in the Configs popover.
-
-Items are a `ToolItem[]` (`chatHelpers.ts`) so adding one is a list entry, not markup. The button
-**wears the active mode's own icon** (cart for shopping, pen for rewrite) and tints primary — no
-corner badge; a dot there reads as an unread notification.
+The composer holds only +, the model and Send. Everything that changes how the chat behaves is in the
+**Chat settings** panel, opened from the right end of the chat's title row. First in it is **What to
+do** (`modeItems`), the modes: things that rewire how the assistant answers (Rewrite, Shopping
+assistant) or skip it for one message (Picture, Read aloud, see [`playground-chat.md`](playground-chat.md)).
+Below it are the capability switches, web search among them. A mode that is on shows as a tag on the
+composer, so it is never a hidden state.
 
 The + button adds a file. It is **always rendered** (the row must not reshuffle per
 model) and **never disabled by the model** — documents need no vision, so `canAttach` (native

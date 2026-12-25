@@ -1321,7 +1321,7 @@
     aria-modal="true"
     tabindex="-1"
   >
-    <button class="absolute top-4 right-4 text-white hover:text-gray-300 w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition-colors" onclick={() => (fullscreenVid = null)} aria-label="Close">
+    <button class="absolute top-[calc(1rem+var(--qm-row))] right-4 text-white hover:text-gray-300 w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition-colors" onclick={() => (fullscreenVid = null)} aria-label="Close">
       <X class="w-6 h-6" />
     </button>
     <!-- svelte-ignore a11y_media_has_caption -->

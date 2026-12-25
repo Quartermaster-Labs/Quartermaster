@@ -4,7 +4,7 @@
   // the models folder. On completion the server regenerates the config and
   // hot-reloads, so the model appears in the Models table without a restart.
   import { onMount, onDestroy, tick } from "svelte";
-  import { AlertTriangle, Check, Download, Lock, RefreshCw, Search, SlidersHorizontal, X } from "lucide-svelte";
+  import { AlertTriangle, Check, Download, FolderOpen, Lock, RefreshCw, Search, SlidersHorizontal, X } from "lucide-svelte";
   import PageTabs from "../components/PageTabs.svelte";
   import PageTop from "../components/PageTop.svelte";
   import HubAvatar from "../components/HubAvatar.svelte";
@@ -889,18 +889,7 @@
     <div class="card m-4 text-sm text-txtsecondary">The model browser is unavailable in this build.</div>
   {:else}
     <PageTop title="Discover">
-      {#snippet actions()}
-        <!-- Where everything on this page ends up. -->
-        <button class="btn" onclick={openModelsFolder} use:tip={modelsRoot || "Where downloads go"}>{canReveal ? "Open folder" : "See folder"}</button>
-      {/snippet}
-    </PageTop>
-    <!-- The same kinds, in the same order, as the Models page. The narrowing is
-         done hub-side (see searchFilters in internal/hub/hf.go): a 30-row page
-         filtered here would leave most tabs empty. -->
-    <PageTabs tabs={BROWSE_CATEGORIES} active={kind} onpick={setKind} label="Kind of model" />
-
-    <div class="flex shrink-0 flex-wrap items-center gap-2 pb-3 pl-7 pr-5 pt-4 max-md:px-4">
-      <div class="relative h-10 w-[30rem] max-w-full">
+      <div class="relative h-[2.1875rem] min-w-0 max-w-[30rem] flex-1">
         <Search size={17} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-txtsecondary" />
         <input
           class="h-full w-full rounded-full bg-field pl-10 pr-9 text-[0.9375rem] placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -915,10 +904,10 @@
           <button class="absolute right-3.5 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain" aria-label="Clear the search" onclick={() => ((query = ""), void runSearch())}><X size={15} /></button>
         {/if}
       </div>
-      <div class="seg" role="group" aria-label="Order">
+      <div class="seg shrink-0 narrow:[&>button]:px-2" role="group" aria-label="Order">
         {#each SORTS as s (s.id)}<button type="button" aria-pressed={sort === s.id} onclick={() => setSort(s.id)}>{s.label}</button>{/each}
       </div>
-      <div class="relative">
+      <div class="relative shrink-0">
         <!-- The count keeps a narrowed list from looking like an empty hub. -->
         <button type="button" class="btn inline-flex items-center gap-1.5" aria-expanded={showFilters} onclick={() => (showFilters = !showFilters)}>
           <SlidersHorizontal size={15} />Filters{filterCount ? `, ${filterCount}` : ""}
@@ -927,7 +916,7 @@
           <!-- Click-away backdrop: it swallows the closing click. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="fixed inset-0 z-40" onclick={() => (showFilters = false)}></div>
-          <div class="absolute left-0 top-11 z-50 flex w-[21rem] flex-col gap-5 rounded-xl bg-surface-2 p-5 shadow-xl">
+          <div class="absolute left-0 top-11 z-50 flex w-[21rem] narrow:left-auto narrow:right-0 flex-col gap-5 rounded-xl bg-surface-2 p-5 shadow-xl">
             <label class="flex items-center gap-3 text-sm">
               <span class="min-w-0 flex-1">New releases only<span class="block text-label text-txtsecondary">Published in the last {TRENDY_DAYS} days</span></span>
               <Toggle checked={filters.trendy} onchange={(on) => setFilter("trendy", on)} />
@@ -971,23 +960,30 @@
         {/if}
       </div>
       <button class="icon-btn" onclick={() => runSearch(true)} disabled={searching} use:tip={"Ask again"} aria-label="Refresh"><RefreshCw size={16} class={searching ? "animate-spin" : ""} /></button>
-      {#if finishedVisible}
-        <!-- Only while a finished download is still news (see finishedVisible). -->
-        <p class="ml-auto flex items-center gap-1 text-sm text-txtsecondary">
-          <Check size={15} class="text-success" />Downloaded. <a class="underline hover:text-txtmain" href="/models" use:link>See your models</a>
-          <button class="icon-btn" aria-label="Dismiss" onclick={dismissDone}><X size={14} /></button>
-        </p>
-      {/if}
-    </div>
+      {#snippet actions()}
+        <button class="icon-btn" onclick={openModelsFolder} aria-label={canReveal ? "Open the models folder" : "Which folder"} use:tip={`Downloads go to ${modelsRoot || "the models folder"}`}><FolderOpen size={16} /></button>
+      {/snippet}
+    </PageTop>
+    <!-- The same kinds, in the same order, as the Models page. The narrowing is
+         done hub-side (see searchFilters in internal/hub/hf.go): a 30-row page
+         filtered here would leave most tabs empty. -->
+    <PageTabs tabs={BROWSE_CATEGORIES} active={kind} onpick={setKind} label="Kind of model" />
+    {#if finishedVisible}
+      <!-- Only while a finished download is still news (see finishedVisible). -->
+      <p class="flex shrink-0 items-center gap-1 px-7 pt-3 snug:px-4 text-sm text-txtsecondary">
+        <Check size={15} class="text-success" />Downloaded. <a class="underline hover:text-txtmain" href="/models" use:link>See your models</a>
+        <button class="icon-btn" aria-label="Dismiss" onclick={dismissDone}><X size={14} /></button>
+      </p>
+    {/if}
 
     {#if err}
-      <div class="mx-7 mb-3 flex shrink-0 items-start gap-2 rounded-lg bg-error/10 px-4 py-3 text-sm text-error max-md:mx-4"><AlertTriangle size={16} class="mt-0.5 shrink-0" />{err}</div>
+      <div class="mx-7 my-3 flex shrink-0 items-start gap-2 rounded-lg bg-error/10 px-4 py-3 text-sm text-error snug:mx-4"><AlertTriangle size={16} class="mt-0.5 shrink-0" />{err}</div>
     {/if}
 
     <!-- A gallery until a model is open, then the same list as one column beside it:
          the columns are as many as fit, so nothing else changes. -->
-    <div class="flex min-h-0 flex-1 {opened ? 'border-t border-border' : ''}">
-      <div bind:this={resultsEl} onscroll={onResultsScroll} class="pretty-scroll min-h-0 overflow-y-auto pb-6 {opened ? 'w-[21rem] shrink-0 border-r border-border px-3 pt-3 max-lg:hidden' : 'flex-1 px-4 max-md:px-1'}">
+    <div class="flex min-h-0 flex-1">
+      <div bind:this={resultsEl} onscroll={onResultsScroll} class="pretty-scroll min-h-0 overflow-y-auto pb-6 {opened ? 'w-[21rem] shrink-0 border-r border-border px-3 pt-3 narrow:hidden' : 'flex-1 px-4 pt-3 snug:px-1'}">
         <div class="grid gap-1" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr))">
           <!-- audio.cpp's families lead, as ordinary rows: they are Hugging Face
                models too, only picked by hand. Downloads and likes belong to the
@@ -1027,7 +1023,7 @@
       </div>
 
       {#if opened}
-        <div class="pretty-scroll min-w-0 flex-1 overflow-y-auto px-7 pb-10 pt-6 max-md:px-4">
+        <div class="pretty-scroll min-w-0 flex-1 overflow-y-auto px-7 pb-10 pt-6 snug:px-4">
           {#if selectedAudio}
             <AudioCppDetail family={selectedAudio} onclose={closeOpen} />
           {:else if loadingModel || !selected}
@@ -1110,9 +1106,9 @@
                 {#each repoFiles as q (q.group)}
                   {@const st = rowState(q)}
                   {@const sizable = !q.projector && !q.aux && !isHelper(q)}
-                  <div class="grid min-h-11 grid-cols-[minmax(0,13rem)_minmax(4rem,1fr)_4.5rem_minmax(0,13rem)_4.5rem] items-center gap-4 border-b border-border/60 text-sm last:border-b-0 max-md:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]">
+                  <div class="grid min-h-11 grid-cols-[minmax(0,13rem)_minmax(4rem,1fr)_4.5rem_minmax(0,13rem)_4.5rem] items-center gap-4 border-b border-border/60 text-sm last:border-b-0 snug:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]">
                     <span class="truncate {q === best ? 'font-medium' : ''}" use:tip={q.label}>{shortFile(q.label, selected.name)}</span>
-                    <span class="max-md:hidden">
+                    <span class="snug:hidden">
                       {#if sizable && targetVramGB}
                         {@const gb = q.sizeBytes / 2 ** 30}
                         <span class="relative block h-1.5 rounded-full bg-sel" role="img" aria-label="{sizeText(q.sizeBytes)} of the {targetVramGB} GB it may use">
@@ -1122,7 +1118,7 @@
                       {/if}
                     </span>
                     <span class="text-right tabular-nums">{sizeText(q.sizeBytes)}</span>
-                    <span class="truncate max-md:hidden {sizable ? estimateClass(q, verdictFor(q.sizeBytes, targetVramGB)) : 'text-txtsecondary'}" use:tip={sizable ? estimateTitle(q) : q.projector ? "Lets the model see pictures or hear. Download it together with a model file, not instead of one." : isHelper(q) ? "Goes with a model file to make it faster. Not a model by itself." : "Not a model by itself."}>
+                    <span class="truncate snug:hidden {sizable ? estimateClass(q, verdictFor(q.sizeBytes, targetVramGB)) : 'text-txtsecondary'}" use:tip={sizable ? estimateTitle(q) : q.projector ? "Lets the model see pictures or hear. Download it together with a model file, not instead of one." : isHelper(q) ? "Goes with a model file to make it faster. Not a model by itself." : "Not a model by itself."}>
                       {q.aux ? "Extra file" : q.projector ? "For pictures" : isHelper(q) ? "Helper file" : capital(estimateLabel(q, verdictFor(q.sizeBytes, targetVramGB)))}
                     </span>
                     <span class="flex justify-end">

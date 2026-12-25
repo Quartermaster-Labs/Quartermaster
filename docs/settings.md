@@ -17,7 +17,7 @@ Playground **Settings** (the gear at the foot of the side menu) has four section
 
 **System Prompt**: choose **Built-in default** (Quartermaster's shipped persona), **None** (no system prompt at all), or one of your own presets. A preset bundles the persona plus its own web-search, wiki, YouTube and citation instructions, each editable section by section; the built-in default and its shipped tool prompts are never modified.
 
-**Temperature** is not here - it is in **Chat settings**, the sliders button under the message box.
+**Temperature** is not here - it is in **Chat settings**, the sliders button at the right of the chat's title.
 
 These are the **playground** per-user settings (the assistant's Quartermaster tools can adjust them for you). The **dashboard** has a separate Settings modal for server-wide config - memory budget (Target VRAM / Headroom / Max RAM), idle unload, KV-cache disk save, and Backends - each covered in its own article.
 

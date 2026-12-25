@@ -4,7 +4,7 @@
 
 import { normalizeImageFile } from "../../lib/imageNormalize";
 
-// One entry in the composer's tool menu (ToolMenu.svelte). Lives here rather
+// One thing the message box can do (Chat settings, What to do). Lives here rather
 // than in the component because a Svelte instance script can't export types.
 // The icon type is borrowed from a lucide icon (they are still legacy class
 // components, so svelte's `Component` doesn't match them).

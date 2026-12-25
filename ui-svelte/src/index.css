@@ -13,6 +13,12 @@
 @import "@fontsource/jetbrains-mono/latin-500.css";
 @import "@fontsource/jetbrains-mono/latin-700.css";
 
+/* Too little room in the column this is in, not in the window: lib/room.ts marks
+   the column. Below 52, 40 and 28 rem; each comes on top of the one before. */
+@custom-variant narrow (&:where([data-room~="narrow"] *));
+@custom-variant snug (&:where([data-room~="snug"] *));
+@custom-variant tight (&:where([data-room~="tight"] *));
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
@@ -1042,21 +1048,15 @@
 
 /* ---- native app window (internal/nativewin, `quartermaster -app`) --------- */
 
-/* The window has no caption of its own, so App.svelte draws a 2rem title bar
-   above everything. That bar takes real space, but the app measures its
-   full-height roots in `h-screen` (100vh) in a dozen places -- the dashboard
-   shell, the playground shell, Login, both loading states -- so a bar in normal
-   flow would push each of them 2rem past the bottom of the window.
-
-   Shortening `h-screen` under the marker attribute fixes all of them at once,
-   and threads no height prop through any component. `[data-native] .h-screen`
-   outranks Tailwind's own `.h-screen` on specificity (0,2,0 vs 0,1,0), so
-   ordering against the utility layer does not matter.
-
-   main.ts sets the attribute only for the dashboard bundle. The wizard's title
-   bar lives INSIDE its h-screen root, so it must not be subtracted twice. */
-[data-native] {
-  --qm-titlebar-h: 2rem;
+/* The window has no caption, so the page's first row is the window's top row and
+   the tabs and the window buttons are drawn over it (components/TitleBar.svelte,
+   lib/windowRow.ts). How far a full-window overlay in a tab has to stay clear of
+   that row: the window draws over the tab's frame, so nothing in it can cover it. */
+:root {
+  --qm-row: 0px;
+}
+[data-embedded] {
+  --qm-row: 2.75rem;
 }
 
 /* The Linux window's round corners. The window behind the page is see-through
@@ -1118,11 +1118,4 @@
      tracks the bar. Kept as a second declaration so an engine without dvh
      keeps the vh line above. */
   height: calc(100dvh / var(--qm-scale));
-}
-
-/* The title bar is INSIDE the zoomed document, so its 2rem is already scaled
-   while 100vh is not -- divide first, then subtract. Same specificity as the
-   rule above, so this one has to stay after it. */
-[data-native] .h-screen {
-  height: calc(100vh / var(--qm-scale) - var(--qm-titlebar-h));
 }

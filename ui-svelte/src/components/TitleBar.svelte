@@ -1,70 +1,59 @@
 <script lang="ts">
-  // The app window's title bar. The window has no caption of its own
-  // (internal/nativewin strips it), so this strip IS the caption: the whole
-  // width drags, double-click maximises (counted in `titleBarMouseDown` -- a
-  // native drag swallows the click a dblclick event would need), and the
-  // buttons on the right are the real system verbs.
+  // The app window's first row: the tabs, from the side menu's edge on, and the
+  // three window buttons. The window has no caption (internal/nativewin strips it).
   //
-  // It is a strip of its own because it has to outlive every page: loading, the
-  // sign-in and a tab in front are all states the window can be closed from. It
-  // is the page's own tone and says nothing; the name lives in the side menu.
+  // The row is the tabs' alone, with or without a chat open: every page starts one
+  // row lower, so nothing moves when a tab opens or closes. It is drawn over the
+  // page because a tab in front is a frame that fills the window: the frame leaves
+  // the same row empty and says where its side menu ends (lib/windowRow.ts).
   import * as native from "../lib/native";
+  import { cssZoom } from "../lib/uiZoom";
+  import { rowEdge, defaultEdge, windowDrag } from "../lib/windowRow";
   import { isDarkMode } from "../stores/theme";
+  import { uiScale } from "../stores/uiScale";
+  import { activeTabId, appTabs } from "../stores/appTabs";
   import WindowControls from "./WindowControls.svelte";
   import TabStrip from "./TabStrip.svelte";
   import { playgroundPort } from "../stores/playgroundAuth";
   import { playgroundURL } from "../lib/nav";
 
-  // Only the dashboard has tabs to show.
+  // Only the dashboard has tabs.
   let { home = false }: { home?: boolean } = $props();
 
-  // The window's two top corners belong to DWM, not to this bar: the rounded
+  const front = $derived($appTabs.find((t) => t.id === $activeTabId));
+  const own = $derived($rowEdge.height ? $rowEdge : (void $uiScale, defaultEdge()));
+  const edge = $derived(front?.row ?? own);
+  // Screen pixels to this document's.
+  const zoom = $derived((void $uiScale, void edge, cssZoom(document.documentElement)));
+
+  // The window's two top corners belong to DWM, not to the page: the rounded
   // mask leaves a stub of window frame there that the page cannot paint over,
   // and in the default frame colour it reads as a small white dot in each
-  // corner. Handing the frame this bar's own rendered colour hides both.
+  // corner. Handing the frame the page's own colour hides both.
   //
-  // Read from the element rather than from a token, so it stays right whatever
+  // Read from an element rather than from a token, so it stays right whatever
   // `bg-chrome` resolves to, and re-read on every theme flip. The rAF is not
   // decoration: `data-theme` is set by an effect of its own, and reading the
-  // computed style in the same tick can catch the colour the bar is leaving.
-  let bar = $state<HTMLElement | null>(null);
+  // computed style in the same tick can catch the colour the page is leaving.
+  let swatch = $state<HTMLElement | null>(null);
   $effect(() => {
     void $isDarkMode;
-    const el = bar;
+    const el = swatch;
     if (!el) return;
-    const id = requestAnimationFrame(() =>
-      native.setCaptionColor(getComputedStyle(el).backgroundColor),
-    );
+    const id = requestAnimationFrame(() => native.setCaptionColor(getComputedStyle(el).backgroundColor));
     return () => cancelAnimationFrame(id);
   });
 </script>
 
-<!-- Nothing at all in a browser tab. The whole component is behind the feature
-     test rather than just the buttons, or a browser would get an empty 2rem
-     strip above the app and lose 2rem of viewport to it. -->
 {#if native.isNative}
   <header
-    bind:this={bar}
-    class="titlebar flex h-8 shrink-0 items-center gap-2 bg-chrome pl-2"
-    onmousedown={native.titleBarMouseDown}
-    role="presentation"
+    class="pointer-events-none fixed inset-x-0 top-0 z-30 flex"
+    style="height: {edge.height / zoom}px; padding-left: {edge.left / zoom}px; --winbtn-h: {edge.height}px"
   >
-    {#if home}
-      <TabStrip playgroundURL={playgroundURL($playgroundPort)} />
-    {/if}
-    <!-- Grows to fill, so the empty bar is all drag handle. -->
-    <div class="flex-1"></div>
-    <WindowControls />
+    <span bind:this={swatch} class="hidden bg-chrome"></span>
+    <div class="pointer-events-auto flex min-w-0 flex-1 items-center px-3" use:windowDrag>
+      {#if home}<TabStrip playgroundURL={playgroundURL($playgroundPort)} />{/if}
+    </div>
+    <div class="pointer-events-auto"><WindowControls /></div>
   </header>
 {/if}
-
-<style>
-  /* Dragging a frameless window is a mousedown that never becomes a click: the
-     window manager takes the mouse mid-gesture. Without this the pointer sweeps
-     a text selection across the bar on the way, and it stays highlighted after
-     the drag ends. */
-  .titlebar {
-    user-select: none;
-    -webkit-user-select: none;
-  }
-</style>

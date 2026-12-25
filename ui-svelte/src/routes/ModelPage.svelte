@@ -1,5 +1,6 @@
 <script lang="ts">
   // One model: what it is doing, its parameters, its requests, its log.
+  import { room } from "../lib/room";
   import { link } from "svelte-spa-router";
   import { ChevronRight, Pin, PinOff } from "lucide-svelte";
   import { getModelConfig, metrics, models, type ModelConfig } from "../stores/api";
@@ -113,9 +114,9 @@
 {/snippet}
 
 <div class="flex h-full flex-col">
-  <PageTop {title}>
+  <PageTop {title} named>
     {#if name.quant && $showIdorName !== "id"}<span class="shrink-0 text-sm text-txtsecondary">{name.quant}</span>{/if}
-    <span class="min-w-0 truncate text-sm text-txtsecondary">{status}</span>
+    <span class="min-w-0 shrink-[1000] truncate text-sm text-txtsecondary">{status}</span>
     {#snippet actions()}
       <div class="contents" bind:this={slot}></div>
       {#if model && tab !== "parameters"}
@@ -150,7 +151,7 @@
   {:else}
     <PageTabs tabs={TABS} active={tab} onpick={(t) => openModel(id, t)} label="About this model" />
     {#if tab === "requests"}
-      <div class="pretty-scroll min-h-0 flex-1 overflow-y-auto px-7 py-4 max-md:px-4"><RequestList modelId={id} limit={200} /></div>
+      <div class="pretty-scroll min-h-0 flex-1 overflow-y-auto px-7 py-4 snug:px-4"><div use:room><RequestList modelId={id} limit={200} /></div></div>
     {:else if tab === "log"}
       <div class="min-h-0 flex-1"><ModelLog modelId={id} {up} /></div>
     {:else if tab === "now"}
@@ -187,12 +188,12 @@
         {/if}
 
         {#if up && !live.loading && isText}
-          <div class="mt-6 grid grid-cols-[8.5rem_11rem_minmax(0,1fr)] gap-y-4 max-sm:grid-cols-2">
+          <div class="mt-6 grid grid-cols-[8.5rem_11rem_minmax(0,1fr)] gap-y-4 snug:grid-cols-2">
             {@render fact(live.ttftMs > 0 ? `${(live.ttftMs / 1000).toFixed(2)} s` : "-", "to the first word")}
             {@render fact(live.promptTps > 0 ? `${Math.round(live.promptTps).toLocaleString()} tokens/s` : "-", "reading speed")}
             {#if live.ctxMax > 0}
-              <div class="max-sm:col-span-2">
-                <div class="flex text-sm leading-[1.5625rem]"><span class="text-txtsecondary">Conversation</span><span class="ml-auto">{tokensK(live.ctxUsed)} of {tokensK(live.ctxMax)}</span></div>
+              <div class="snug:col-span-2">
+                <div class="flex gap-2 text-sm leading-[1.5625rem]"><span class="text-txtsecondary">Conversation</span><span class="ml-auto">{tokensK(live.ctxUsed)} of {tokensK(live.ctxMax)}</span></div>
                 <div class="mt-2 h-2 overflow-hidden rounded-full bg-sel" role="img" aria-label="How full the context is">
                   <div class="h-full rounded-full bg-primary transition-[width] duration-300" style="width: {Math.min(100, (live.ctxUsed / live.ctxMax) * 100)}%"></div>
                 </div>

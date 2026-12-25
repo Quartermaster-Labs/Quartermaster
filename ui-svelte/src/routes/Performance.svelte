@@ -122,10 +122,10 @@
   }
   const clockAt = (t: number) => new Date(t).toLocaleTimeString(undefined, now - from > 3 * 3600_000 ? { hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const when = $derived(at >= 0 ? clockAt(from + ((now - from) * at) / (N - 1)) : "");
-  const GRID = "grid grid-cols-[8.5rem_9rem_minmax(0,1fr)] items-center gap-4 max-md:grid-cols-[1fr_auto] max-md:gap-y-1";
+  const GRID = "grid grid-cols-[8.5rem_9rem_minmax(0,1fr)] items-center gap-4 snug:grid-cols-[1fr_auto] snug:gap-y-1";
 </script>
 
-<div class="px-7 pb-10 pt-3 max-md:px-4">
+<div class="px-7 pb-10 pt-3 snug:px-4">
   {#each groups as g (g.title)}
     <h2 class="mb-1 mt-5 text-base">{g.title}</h2>
     {#each g.rows as r (r.name)}
@@ -134,7 +134,7 @@
         <span class="text-sm text-txtsecondary">{r.name}</span>
         <span class="text-[0.9375rem] font-medium tabular-nums">{reading(r)}</span>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="relative h-14 cursor-crosshair max-md:col-span-2" style="color:{r.colour ?? 'var(--color-seg-model)'}" onpointermove={move} onpointerleave={() => (at = -1)}>
+        <div class="relative h-14 cursor-crosshair snug:col-span-2" style="color:{r.colour ?? 'var(--color-seg-model)'}" onpointermove={move} onpointerleave={() => (at = -1)}>
           <svg viewBox="0 0 {N - 1} 100" preserveAspectRatio="none" class="h-full w-full overflow-visible" role="img" aria-label="{r.name} over time, now {reading(r)}">
             <path d={p.area} fill="currentColor" opacity="0.14" />
             <path d={p.line} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
@@ -147,8 +147,8 @@
   {/each}
   {#if groups.length}
     <div class="{GRID} pt-1 text-label text-txtsecondary">
-      <span class="max-md:hidden"></span><span class="max-md:hidden"></span>
-      <div class="relative flex justify-between max-md:col-span-2">
+      <span class="snug:hidden"></span><span class="snug:hidden"></span>
+      <div class="relative flex justify-between snug:col-span-2">
         <span class={at >= 0 ? "invisible" : ""}>{clockAt(from)}</span><span class={at >= 0 ? "invisible" : ""}>Now</span>
         {#if at >= 0}<span class="absolute -translate-x-1/2 text-txtmain" style="left:{Math.min(96, Math.max(4, (at / (N - 1)) * 100))}%">{when}</span>{/if}
       </div>

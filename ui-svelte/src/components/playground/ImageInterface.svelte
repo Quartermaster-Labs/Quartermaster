@@ -1829,7 +1829,7 @@
   >
     <!-- Actions sit inside the overlay, which closes on any click - so each one
          stops propagation, otherwise downloading would also dismiss the viewer. -->
-    <div class="absolute top-4 right-4 flex items-center gap-1">
+    <div class="absolute top-[calc(1rem+var(--qm-row))] right-4 flex items-center gap-1">
       <button
         class="text-white hover:text-gray-300 w-10 h-10 flex items-center justify-center rounded-full hover:bg-white/10 transition-colors"
         onclick={(e) => { e.stopPropagation(); if (fullscreenImg) downloadImage(fullscreenImg); }}

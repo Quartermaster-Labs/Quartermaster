@@ -1,19 +1,29 @@
 <script lang="ts">
-  // The first row of every page: its name, one quiet line about it, its actions.
+  // The first row of every page: its tabs or its own controls, then its actions.
+  // No title: the side menu says where one is. `named` is for a page the menu does
+  // not list, a model's own.
+  // In the app window it sits under the tabs' row (TitleBar).
   import type { Snippet } from "svelte";
+  import { isNative } from "../lib/native";
   interface Props {
+    /** For screen readers, and shown when `named`. */
     title: string;
+    named?: boolean;
+    /** One quiet line about the page. */
     sub?: string;
-    /** Between the title and the actions. */
+    /** A line under the row; tabs in the row bring their own underline to it. */
+    line?: boolean;
     children?: Snippet;
     actions?: Snippet;
   }
-  let { title, sub = "", children, actions }: Props = $props();
+  let { title, named = false, sub = "", line = false, children, actions }: Props = $props();
 </script>
 
-<header class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 pl-7 pr-5 max-md:pl-4 max-md:pr-3">
-  <h2 class="min-w-0 truncate">{title}</h2>
+<header
+  class="flex shrink-0 items-center gap-x-3 pl-7 pr-5 snug:pl-4 snug:pr-3 {isNative ? 'h-12' : 'h-14'} {line ? 'border-b border-border' : ''}"
+>
+  <h2 class={named ? "min-w-0 truncate" : "sr-only"}>{title}</h2>
   {#if sub}<span class="min-w-0 truncate text-sm text-txtsecondary">{sub}</span>{/if}
   {@render children?.()}
-  {#if actions}<div class="ml-auto flex items-center gap-2">{@render actions()}</div>{/if}
+  {#if actions}<div class="ml-auto flex shrink-0 items-center gap-2">{@render actions()}</div>{/if}
 </header>

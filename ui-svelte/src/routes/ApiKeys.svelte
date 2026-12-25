@@ -16,7 +16,7 @@
   // behind the ? in the toolbar rather than on top of the list. tooltip.ts
   // renders with white-space:pre-line, so the blank lines survive.
   const HELP = [
-    "Let other apps reach your models over the OpenAI-compatible API.",
+    "Apps reach your models over the OpenAI-compatible API.",
     "An unscoped key can call everything; a scoped one only sees the models you pick.",
     "The dashboard and Playground never need one.",
   ].join("\n\n");
@@ -158,7 +158,7 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <PageTop title="API keys">
+  <PageTop title="API keys" sub="A key lets another app use your models">
     <button type="button" class="icon-btn -ml-1 shrink-0" use:tip={HELP} aria-label="What API keys are for"><HelpCircle size={16} /></button>
     {#snippet actions()}
       {#if available}
@@ -178,7 +178,7 @@
 
     <!-- One surface spanning the page: the create form and every key are rows on
          it, hairline-separated, rather than a stack of floating boxes. -->
-    <div class="min-h-0 flex-1 overflow-auto pretty-scroll divide-y divide-card-border-inner border-t border-border px-7 max-md:px-4">
+    <div class="min-h-0 flex-1 overflow-auto pretty-scroll divide-y divide-card-border-inner border-t border-border px-7 snug:px-4">
       {#if creating}
         <div class="py-4">
           <div class="mb-3 flex items-center gap-2">

@@ -6,7 +6,7 @@
 
 ## The list
 
-- The tabs along the top split the models by kind: **Text** (Chat, Embeddings, Decisions), **Visual** (Pictures, Video, 3D, Cut-outs) and **Audio** (Music, Voices, Transcription), each with its count. A second row picks the kind inside the tab when there is more than one.
+- The tabs along the top split the models by kind: **Text** (Chat, Embeddings, Decisions), **Visual** (Image, Video, 3D, Cut-outs) and **Audio** (Music, Voices, Transcription), each with its count. A second row picks the kind inside the tab when there is more than one.
 - **All / Running / Not loaded** narrows the list.
 - **Find a model** filters by name. Press `/` to jump to it, Escape to clear it.
 - Each row has the name, the file type and how many files and variants there are, a bar with how much of your graphics memory it takes, the size of the file, and the memory it needs once loaded. A model that is running has a small fire above its bar.

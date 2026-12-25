@@ -19,10 +19,12 @@
   // The playground's one place for going somewhere: its rooms, then the saved
   // threads of the room you are in. The dashboard's Sidebar is its sibling;
   // sizes and tones match on purpose.
-  import { CircleQuestionMark, LogOut, PanelLeft, Search, Settings, SquarePen, Trash2 } from "lucide-svelte";
+  import { CircleQuestionMark, LogOut, PanelLeft, Settings, SquarePen, Trash2 } from "lucide-svelte";
   import mark from "../../assets/mark.png";
   import { tip } from "../../lib/tooltip";
   import { cssZoom } from "../../lib/uiZoom";
+  import { embedTabId, isEmbedded, postToShell } from "../../lib/embed";
+  import { menuEdge, ownsWindowRow, windowDrag } from "../../lib/windowRow";
   import { askConfirm } from "../../lib/confirm";
   import { byDay, chatsSaying, isThreadKind, newChat, THREADS, threadThumb, type ThreadKind } from "../../lib/playgroundThreads";
   import { narrowStore, navOpenStore, selectedTabStore } from "../../stores/playground";
@@ -101,6 +103,7 @@
     if (ok) THREADS[k].remove(id);
   }
 
+  // Ctrl K only: the one way to find an old chat by what was said in it.
   let searching = $state(false);
   function find(q: string): Hit[] {
     const needle = q.toLowerCase();
@@ -124,6 +127,7 @@
       searching = !searching;
     }
   }
+  const toDashboard = () => postToShell({ type: "qm-tab-window", tab: embedTabId, act: "home" });
   const row = "flex h-[2.1875rem] max-md:h-11 w-full shrink-0 items-center gap-[0.6875rem] rounded-md text-sm transition-colors";
   const tone = (on: boolean) => (on ? "bg-surface font-medium" : "hover:bg-surface");
 </script>
@@ -131,10 +135,18 @@
 <svelte:window onresize={measure} {onkeydown} />
 
 <aside
-  class="flex h-full shrink-0 flex-col bg-chrome pt-3.5 pb-2 max-md:w-72 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] {small ? 'w-14 px-2' : 'w-64 px-3'}"
+  use:menuEdge
+  class="flex h-full shrink-0 flex-col bg-chrome pb-2 max-md:w-72 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] {small ? 'w-14 px-2' : 'w-64 px-3'}"
 >
-  <div class="mb-2 flex h-9 shrink-0 items-center gap-2.5 {small ? 'justify-center' : 'pl-2.5 pr-1'}">
-    {#if small && !narrow}
+  <!-- In the app window this is the left end of the window's top row. -->
+  <div use:windowDrag class="mb-2 flex shrink-0 items-center gap-2.5 {small ? 'justify-center' : 'pl-2.5 pr-1'} {ownsWindowRow ? 'h-11' : 'mt-3.5 h-9'}">
+    {#if isEmbedded}
+      <!-- A tab of the app window: the name is the way back to the dashboard. -->
+      <button data-drag class="flex min-w-0 cursor-pointer items-center gap-2.5 text-left {small ? 'icon-btn' : 'flex-1'}" onclick={toDashboard} aria-label="Back to the dashboard" use:tip={"Back to the dashboard"}>
+        <img src={mark} alt="" class="h-6 w-6 shrink-0 object-contain" draggable="false" />
+        {#if !small}<span class="truncate text-[0.96875rem] font-semibold">{$appTitle || "Quartermaster"}</span>{/if}
+      </button>
+    {:else if small && !narrow}
       <button class="icon-btn" onclick={() => collapsedPref.set(false)} aria-label="Show the side menu" use:tip={"Show the side menu"}>
         <img src={mark} alt="" class="h-6 w-6 object-contain" draggable="false" />
       </button>
@@ -142,7 +154,7 @@
       <img src={mark} alt="" class="h-6 w-6 shrink-0 object-contain" draggable="false" />
     {/if}
     {#if !small}
-      <span class="min-w-0 flex-1 truncate text-[0.96875rem] font-semibold">{$appTitle || "Quartermaster"}</span>
+      {#if !isEmbedded}<span class="min-w-0 flex-1 truncate text-[0.96875rem] font-semibold">{$appTitle || "Quartermaster"}</span>{/if}
       <button class="icon-btn shrink-0 max-md:hidden" onclick={() => collapsedPref.set(true)} aria-label="Hide the side menu" use:tip={"Hide the side menu"}>
         <PanelLeft size={17} />
       </button>
@@ -150,13 +162,14 @@
   </div>
 
   <div class="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
+    {#if isEmbedded && small && !narrow}
+      <button class="{row} {tone(false)} justify-center" onclick={() => collapsedPref.set(false)} aria-label="Show the side menu" use:tip={"Show the side menu"}>
+        <PanelLeft size={17} class="shrink-0 text-txtsecondary" />
+      </button>
+    {/if}
     <button class="{row} {tone(onNewChat)} {small ? 'justify-center' : 'px-[0.6875rem]'}" onclick={startChat} aria-current={onNewChat ? "page" : undefined} aria-label="New chat" use:tip={small ? "New chat" : ""}>
       <SquarePen size={17} class="shrink-0 text-txtsecondary" />
       {#if !small}<span>New chat</span>{/if}
-    </button>
-    <button class="{row} {tone(false)} {small ? 'justify-center' : 'px-[0.6875rem]'}" onclick={() => (searching = true)} aria-label="Search" use:tip={small ? "Search (Ctrl K)" : ""}>
-      <Search size={17} class="shrink-0 text-txtsecondary" />
-      {#if !small}<span>Search</span><span class="ml-auto text-label text-txtsecondary max-md:hidden">Ctrl K</span>{/if}
     </button>
 
     <nav class="flex flex-col gap-[3px] pt-3" aria-label="Playground">

@@ -6,8 +6,8 @@
 
 ## Finding a model
 
-- It opens already showing the most downloaded repos. Type in the box and the list narrows as you type; **Enter** searches at once and the refresh button next to the box re-runs the current list.
-- The tabs along the top are the kinds from the **Models** page (**Chat**, **Pictures**, **Video**, **3D**, **Cut-outs**, **Music**, **Voices**, **Transcription**, **Embeddings**, **Decisions**), plus **All**. Each searches only that kind of model.
+- It opens already showing the most downloaded repos. Type in the box and the list narrows as you type; **Enter** searches at once and the refresh button in the same row re-runs the current list.
+- The tabs under it are the kinds from the **Models** page (**Chat**, **Image**, **Video**, **3D**, **Cut-outs**, **Music**, **Voices**, **Transcription**, **Embeddings**, **Decisions**), plus **All**. Each searches only that kind of model.
 - **Popular / Liked / Newest** beside the box sets the order.
 - The list keeps loading as you scroll. Switching tabs and back restores where you were for a few minutes.
 - Some models ask you to accept their terms first. Their page says so: do that on Hugging Face, and add a token (below).

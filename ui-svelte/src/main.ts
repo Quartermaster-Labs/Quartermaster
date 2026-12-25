@@ -7,15 +7,14 @@ import "highlight.js/styles/github-dark.css";
 import App from "./App.svelte";
 import { mount } from "svelte";
 import { isNative, installExternalLinkHandler, signalAppReady } from "./lib/native";
+import { isEmbedded } from "./lib/embed";
 import { initUIScale } from "./stores/uiScale";
 
-// Marks the document as running inside the app window, which index.css keys the
-// title-bar height off. Set before mount so the first paint is already the right
-// size -- flipping it afterwards makes every full-height view visibly resize.
-//
-// The wizard bundle deliberately does NOT set this: its title bar is part of its
-// own h-screen root, so shortening h-screen there would subtract the bar twice.
+// Marks a document whose first row is the app window's top row: the window itself,
+// or a tab's frame in it. index.css keys the room for the window buttons off these.
+// Set before mount, so the first paint is already laid out right.
 if (isNative) document.documentElement.setAttribute("data-native", "");
+if (isEmbedded) document.documentElement.setAttribute("data-embedded", "");
 
 // Applied before mount for the same reason as the attribute above: a scale set
 // after the first paint makes the entire app visibly jump. Also binds

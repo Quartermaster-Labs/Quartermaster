@@ -168,11 +168,11 @@
      one or two of them tiling the whole area, split by the resizer. -->
 <div class="flex flex-col h-full w-full">
   <!-- Toolbar -->
-  <div class="flex items-center gap-2 pl-7 pr-5 min-h-12 shrink-0 max-md:px-4">
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-7 pr-5 min-h-12 shrink-0 snug:px-4">
     {#if header}
       {@render header()}
     {:else}
-      <h6 class="truncate">{title}</h6>
+      <h6 class="shrink-0">{title}</h6>
     {/if}
     {#if subtitle}
       <span

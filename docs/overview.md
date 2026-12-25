@@ -10,7 +10,7 @@ It finds the model files you have on disk, works out sensible settings for each 
 
 **Two web UIs**, plus a desktop window on Windows and Linux (the dashboard in its own app window, with a tray icon):
 
-- The **dashboard** on the main port: Home, Models, Discover, Activity, API keys and Settings, in a menu at the left. **Search** (Ctrl+K) jumps to any page or model.
+- The **dashboard** on the main port: Home, Models, Discover, Activity, API keys and Settings, in a menu at the left.
 - The **playground** on its own port: **Chats**, **Pictures**, **Video**, **Voice**, **Music**, **3D**, **Transcription** and **Decisions**.
 
 **Where to go next**

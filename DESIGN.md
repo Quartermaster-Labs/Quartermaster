@@ -47,7 +47,7 @@ Switched by `data-theme` on the root; neither is a derived copy of the other.
 | Block (`surface`) | `#242425` | `#f4f3f1` |
 | Accent (`primary`) | `#ff6a2b` | `#d04a08` |
 
-The frame (title bar, side menu) is the page's own tone: one plane, nothing drawn between them in
+The frame (top row, side menu) is the page's own tone: one plane, nothing drawn between them in
 the playground, one hairline beside the menu on the dashboard.
 
 ## Colour tokens
@@ -133,7 +133,7 @@ One host (`lib/ledCanvas.ts`), only lit dots, **never a dark plate behind them**
 | `LedScene` | the chat is thinking: seven little films, 22x14 dots, a new one every 3 s |
 | `PaintingFire` | a picture being made; the height of the fire is what is left to do |
 | `LedChase` | a small wait inside a row, and the answer still being written |
-| `LedMark` | the Q on an empty chat |
+| `LedMark` | the Q on an empty chat or a page with nothing running: one run of light on appearing, then one every 30 s |
 | the audio player's waveform | how far a recording has played |
 
 `LiveLine` is the one way to say "wait": a scene and what is being waited for, in words. The fire is

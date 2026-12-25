@@ -35,6 +35,7 @@
     ttsModels,
     voiceByModelStore,
     legacyVoiceStore,
+    narrowStore,
   } from "../../stores/playground";
   import { memories, loadMemories } from "../../stores/memories";
   import {
@@ -65,7 +66,7 @@
   import { getTextContent, getImageUrls, forModel } from "../../lib/types";
   import { buildBasePrompt } from "../../lib/systemPrompt";
   import type { ChatMessage, ContentPart } from "../../lib/types";
-  import { Plus, Globe, Image as ImageIcon, ImagePlus, AudioLines, Mic, Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, HelpCircle, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
+  import { Check, Plus, Globe, Image as ImageIcon, ImagePlus, AudioLines, Mic, Paperclip, MessagesSquare, X, Search, Brain, Clock, PenLine, Sparkles, HelpCircle, Wrench, Reply, Quote, ShoppingCart, CloudSun, BrainCircuit, FileText, Loader2, AlertTriangle, SlidersHorizontal } from "lucide-svelte";
   import {
     acceptAttr,
     buildFileBlock,
@@ -90,7 +91,6 @@
   import { slide } from "svelte/transition";
   import LedMark from "../LedMark.svelte";
   import LiveLine from "../LiveLine.svelte";
-  import ToolMenu from "./ToolMenu.svelte";
   import { modelCategory } from "../../lib/modelUtils";
   import { EFFORT_OFF, effortOptions, resolveEffort, requestEffort } from "../../lib/effort";
   import { scrollFade } from "../../lib/scrollFade";
@@ -160,7 +160,7 @@
   // Composer tool menu: agent MODES only — each one rewires how the assistant
   // answers, and the menu button wears the active mode's icon. Plain capability
   // flags (reasoning, web search, qm tools) belong in the Chat settings panel.
-  const toolMenuItems = $derived<ToolItem[]>([
+  const modeItems = $derived<ToolItem[]>([
     ...(pictures.length
       ? [{
           key: "picture",
@@ -208,7 +208,7 @@
       },
     },
   ]);
-  const activeMode = $derived(toolMenuItems.find((i) => i.active));
+  const activeMode = $derived(modeItems.find((i) => i.active));
 
   // Ensure a valid active conversation exists, migrating the legacy single-chat
   // store the first time. The store (chatSessions) is the single source of truth
@@ -1920,6 +1920,32 @@
     </div>
 
     <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll">
+      <!-- What the message box does. One at a time; picking the lit one again goes
+           back to plain chat, as does the X on the box itself. -->
+      <div class="px-2 pb-2 pt-3 border-b border-card-border-inner">
+        <div class="mb-1 px-2 text-micro font-medium text-txtsecondary">What to do</div>
+        {#each modeItems as item (item.key)}
+          {@const Icon = item.icon}
+          <button
+            type="button"
+            class="grid w-full grid-cols-[1rem_1fr_auto] items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors {item.active ? 'bg-sel' : 'hover:bg-surface'}"
+            aria-pressed={item.active}
+            onclick={() => {
+              item.onToggle();
+              // The sheet covers the box it just changed.
+              if ($narrowStore) showSettings = false;
+            }}
+          >
+            <Icon class="mt-0.5 h-4 w-4 {item.active ? 'text-primary' : 'text-txtsecondary'}" />
+            <span class="min-w-0">
+              <span class="block text-[0.8125rem] text-txtmain">{item.label}</span>
+              <span class="block text-micro leading-snug text-txtsecondary">{item.description}</span>
+            </span>
+            {#if item.active}<Check class="mt-0.5 h-4 w-4 text-primary" />{/if}
+          </button>
+        {/each}
+      </div>
+
       <div class="px-4 py-3.5 border-b border-card-border-inner">
         <label class="flex items-center gap-1.5 mb-2.5 text-micro font-medium text-txtsecondary" for="temperature">
           Temperature {@render cfgTip("Higher gives the model more freedom to be creative and varied; lower keeps it focused and predictable.")}
@@ -2046,6 +2072,18 @@
         <span class="block h-full rounded-full transition-all" style="width: {Math.max(ctxRatio * 100, 3)}%; background: {ctxColor};"></span>
       </span>
       <span class="text-label tabular-nums text-txtsecondary">{ctxEstimate != null ? "~" : ""}{fmtTokens(ctxUsed)} of {fmtTokens(ctxN)}</span>
+    </button>
+  {/if}
+  {#if hasModels}
+    <button
+      type="button"
+      class="icon-btn {showSettings ? 'bg-secondary text-txtmain' : ''}"
+      onclick={() => (showSettings = !showSettings)}
+      aria-pressed={showSettings}
+      aria-label="Chat settings"
+      use:tooltip={"Chat settings: what to do, web search, tools, reasoning"}
+    >
+      <SlidersHorizontal class="h-[1.0625rem] w-[1.0625rem]" />
     </button>
   {/if}
 {/snippet}
@@ -2458,29 +2496,6 @@
             ariaLabel="Speed"
             onchange={(v) => chatTtsRateStore.set(Number(v))}
           />
-        {/if}
-        {#if !mode}
-          <button
-            type="button"
-            class="composer-icon-btn {$webSearchStore ? 'text-primary' : ''}"
-            onclick={() => webSearchStore.set(!$webSearchStore)}
-            aria-pressed={$webSearchStore}
-            aria-label="Search the web"
-            use:tooltip={$webSearchStore ? "Can search the web" : "Does not search the web"}
-          >
-            <Globe class="h-[1.125rem] w-[1.125rem]" />
-          </button>
-          <ToolMenu items={toolMenuItems} />
-          <button
-            type="button"
-            class="composer-icon-btn {showSettings ? 'bg-secondary text-txtmain' : ''}"
-            onclick={() => (showSettings = !showSettings)}
-            aria-pressed={showSettings}
-            aria-label="Chat settings"
-            use:tooltip={"Chat settings"}
-          >
-            <SlidersHorizontal class="h-[1.125rem] w-[1.125rem]" />
-          </button>
         {/if}
       {/snippet}
 

@@ -27,6 +27,8 @@
     addEventListener("mouseup", stop, true);
     return Promise.resolve();
   };
+  // For a tab's frame, which has seen the mouse move itself.
+  window.qmDragNow = () => send("drag");
   window.qmMinimize = () => send("minimize");
   window.qmMaximize = () => send("maximize");
   window.qmClose = () => send("close");

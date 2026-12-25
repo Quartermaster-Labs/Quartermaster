@@ -2,7 +2,7 @@
   // The one place for going somewhere and for what the machine is doing: pages,
   // running models, pinned models, memory. Pages repeat none of it.
   import { link, location } from "svelte-spa-router";
-  import { Activity, Compass, House, KeyRound, Layers, MessageCircle, CircleQuestionMark, PanelLeft, Search, Settings } from "lucide-svelte";
+  import { Activity, Compass, House, KeyRound, Layers, MessageCircle, CircleQuestionMark, PanelLeft, Settings } from "lucide-svelte";
   import mark from "../assets/mark.png";
   import { tip } from "../lib/tooltip";
   import { cssZoom } from "../lib/uiZoom";
@@ -12,7 +12,7 @@
   import { buildRows, pickQuant } from "../lib/modelTable";
   import { modelCategory } from "../lib/modelUtils";
   import { CATEGORY_ICON } from "../lib/categoryIcon";
-  import { isNative } from "../lib/native";
+  import { menuEdge, ownsWindowRow, windowDrag } from "../lib/windowRow";
   import { inFlightRequests, loadCounts, models, unloadAllModels, versionInfo } from "../stores/api";
   import { activity, running } from "../stores/activity";
   import { cardsInUse } from "../stores/cards";
@@ -26,7 +26,6 @@
   import DownloadsMenu from "./DownloadsMenu.svelte";
   import FireField from "./FireField.svelte";
   import MemoryBar from "./MemoryBar.svelte";
-  import SearchPalette from "./SearchPalette.svelte";
   import SettingsModal from "./SettingsModal.svelte";
   import { settingsOpen } from "../stores/route";
   import UpdatePill from "./UpdatePill.svelte";
@@ -34,7 +33,6 @@
   import WikiModal from "./WikiModal.svelte";
 
   let showWiki = $state(false);
-  let showSearch = $state(false);
 
   // Narrow windows get the icon strip whatever the user chose; the choice itself
   // is kept for when there is room again.
@@ -64,12 +62,6 @@
     { path: "/browse", label: "Discover", icon: Compass, note: "", match: (p: string) => p.startsWith("/browse") },
     { path: "/activity", label: "Activity", icon: Activity, note: $inFlightRequests ? `${$inFlightRequests} now` : "", match: (p: string) => /^\/(activity|observe|logs|performance)/.test(p) },
     { path: "/api-keys", label: "API keys", icon: KeyRound, note: "", match: (p: string) => p.startsWith("/api-keys") },
-  ]);
-  const searchPages = $derived([
-    ...pages.map((p) => ({ label: p.label, path: p.path, icon: p.icon })),
-    { label: "Chat", run: () => openPlayground(), icon: MessageCircle },
-    { label: "Settings", run: () => settingsOpen.set(true), icon: Settings },
-    { label: "Help", run: () => (showWiki = true), icon: CircleQuestionMark },
   ]);
   const here = $derived($location);
   const onModel = $derived.by(() => {
@@ -122,20 +114,15 @@
   // the progress back up.
   $effect(() => resumePolling($versionInfo.update_phase));
 
-  function onkeydown(e: KeyboardEvent): void {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      showSearch = !showSearch;
-    }
-  }
   const row = "flex h-[2.1875rem] w-full shrink-0 items-center gap-[0.6875rem] rounded-md text-sm transition-colors";
   const tone = (on: boolean) => (on ? "bg-surface font-medium text-txtmain" : "text-txtmain hover:bg-surface");
 </script>
 
-<svelte:window onresize={measure} {onkeydown} />
+<svelte:window onresize={measure} />
 
-<aside class="flex h-full shrink-0 flex-col bg-chrome {small ? 'w-14 px-2' : 'w-64 px-3'} pb-2 {isNative ? 'pt-1' : 'pt-3.5'}">
-  <div class="flex h-9 shrink-0 items-center gap-2.5 {small ? 'justify-center' : 'pl-2.5 pr-1'} mb-2">
+<aside use:menuEdge class="flex h-full shrink-0 flex-col bg-chrome {small ? 'w-14 px-2' : 'w-64 px-3'} pb-2">
+  <!-- In the app window this is the left end of the window's top row. -->
+  <div use:windowDrag class="flex shrink-0 items-center gap-2.5 {small ? 'justify-center' : 'pl-2.5 pr-1'} mb-2 {ownsWindowRow ? 'h-11' : 'mt-3.5 h-9'}">
     {#if small && !narrow}
       <button class="icon-btn" onclick={() => collapsedPref.set(false)} aria-label="Show the side menu" use:tip={`${title}. ${markState.text}`}>
         <img src={mark} alt="" class="h-6 w-6 object-contain {markState.cls}" draggable="false" />
@@ -156,7 +143,7 @@
 
   <div class="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
     <nav class="flex flex-col gap-[3px]" aria-label="Pages">
-      {#each pages as p, i (p.path)}
+      {#each pages as p (p.path)}
         {@const on = p.match(here)}
         <a
           href={p.path}
@@ -169,12 +156,6 @@
           <p.icon size={17} class="shrink-0 {on ? '' : 'text-txtsecondary'}" />
           {#if !small}<span class="truncate">{p.label}</span><span class="ml-auto text-label font-normal text-txtsecondary">{p.note}</span>{/if}
         </a>
-        {#if i === 0}
-          <button class="{row} {tone(false)} {small ? 'justify-center' : 'px-[0.6875rem]'}" onclick={() => (showSearch = true)} aria-label="Search" use:tip={small ? "Search (Ctrl K)" : ""}>
-            <Search size={17} class="shrink-0 text-txtsecondary" />
-            {#if !small}<span>Search</span><span class="ml-auto text-label text-txtsecondary">Ctrl K</span>{/if}
-          </button>
-        {/if}
       {/each}
     </nav>
 
@@ -285,6 +266,5 @@
   </div>
 </aside>
 
-<SearchPalette bind:open={showSearch} pages={searchPages} />
 <WikiModal bind:open={showWiki} />
 <SettingsModal bind:open={$settingsOpen} />

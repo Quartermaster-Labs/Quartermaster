@@ -183,11 +183,12 @@
   let wide = $state(true);
   let root: HTMLElement;
   $effect(() => {
-    const q = window.matchMedia("(min-width: 64rem)");
-    const on = () => (wide = q.matches);
+    // Where Split would put the panel under the list instead.
+    const on = () => root.offsetWidth && (wide = root.offsetWidth >= 40 * 16);
     on();
-    q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
+    const ro = new ResizeObserver(on);
+    ro.observe(root);
+    return () => ro.disconnect();
   });
   function pickRow(r: ModelRow): void {
     if (wide) current = r.key;
@@ -234,9 +235,16 @@
 {/snippet}
 
 <div bind:this={root} class="flex h-full flex-col">
-  <PageTop title="Models">
+  <PageTop title="Models" line>
+    <PageTabs
+      bare
+      tabs={visibleGroups.map((g) => ({ id: g.id, label: g.label, count: groupCount(g) }))}
+      active={group}
+      onpick={(id) => pickGroup(MODEL_GROUPS.find((g) => g.id === id)!)}
+      label="Kinds of model"
+    />
     {#snippet actions()}
-      <label class="flex h-[2.1875rem] w-60 items-center gap-2 rounded-full bg-surface px-3.5 focus-within:ring-2 focus-within:ring-primary max-sm:w-40">
+      <label class="flex h-[2.1875rem] w-60 items-center gap-2 rounded-full bg-surface px-3.5 focus-within:ring-2 focus-within:ring-primary narrow:w-36">
         <Search size={15} class="shrink-0 text-txtsecondary" />
         <input
           data-search
@@ -260,26 +268,14 @@
           { label: $showUnlisted ? "Hide unlisted models" : "Show unlisted models", run: () => showUnlisted.update((p) => !p) },
         ]}
       />
-      <button class="btn btn--primary" onclick={() => push("/browse")}><Plus size={15} />Add a model</button>
+      <button class="btn btn--primary" onclick={() => push("/browse")}><Plus size={15} />Add<span class="-ml-1 narrow:sr-only">a model</span></button>
     {/snippet}
   </PageTop>
-  <PageTabs
-    tabs={visibleGroups.map((g) => ({ id: g.id, label: g.label, count: groupCount(g) }))}
-    active={group}
-    onpick={(id) => pickGroup(MODEL_GROUPS.find((g) => g.id === id)!)}
-    label="Kinds of model"
-  >
-    <div class="seg max-sm:hidden" role="group" aria-label="Which models">
-      {#each [["all", "All"], ["loaded", "Running"], ["idle", "Not loaded"]] as const as [id, label] (id)}
-        <button aria-pressed={stateFilter === id} onclick={() => (stateFilter = id)}>{label}</button>
-      {/each}
-    </div>
-  </PageTabs>
-
   <Split side={selected && wide ? side : undefined}>
     <div class="-mx-3.5 -mt-1.5">
+      <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-2">
       {#if visibleChips.length > 1}
-        <div class="mb-3 flex flex-wrap gap-1 px-2" role="group" aria-label="What they do">
+        <div class="flex flex-wrap gap-1" role="group" aria-label="What they do">
           {#each visibleChips as c (c)}
             <button
               class="h-8 rounded-full px-3 text-sm transition-colors {tab === c ? 'bg-sel font-medium' : 'text-txtsecondary hover:text-txtmain'}"
@@ -289,10 +285,16 @@
           {/each}
         </div>
       {/if}
+        <div class="seg ml-auto" role="group" aria-label="Which models">
+          {#each [["all", "All"], ["loaded", "Running"], ["idle", "Not loaded"]] as const as [id, label] (id)}
+            <button aria-pressed={stateFilter === id} onclick={() => (stateFilter = id)}>{label}</button>
+          {/each}
+        </div>
+      </div>
       <div class="flex h-7 items-center px-3.5 text-label text-txtsecondary">
         {@render head("name", "Name", "min-w-0 flex-1")}
-        <span class="mr-4 w-[10.625rem] max-md:hidden">{cardGB ? `Of ${gbText(cardGB)}` : ""}</span>
-        {@render head("size", "File", "w-[4.5rem] justify-end max-sm:hidden")}
+        <span class="mr-4 w-[10.625rem] snug:hidden">{cardGB ? `Of ${gbText(cardGB)}` : ""}</span>
+        {@render head("size", "File", "w-[4.5rem] justify-end tight:hidden")}
         {@render head("vram", "Loaded", "w-[5.25rem] justify-end")}
       </div>
       {#each families as f (f.key)}
@@ -317,11 +319,11 @@
               <span class="block truncate text-sm font-medium {r.unlisted ? 'text-txtsecondary' : ''}" use:tip={m.id}>{$showIdorName === "id" ? r.label : nameParts(s.entry.base).title}</span>
               <span class="block truncate text-label text-txtsecondary">{under(r, m, s.entry)}</span>
             </span>
-            <span class="mr-4 w-[10.625rem] shrink-0 max-md:hidden">
+            <span class="mr-4 w-[10.625rem] shrink-0 snug:hidden">
               {#if isUp(m)}<FireField mode={a?.mode ?? "idle"} progress={a?.progress} tps={a?.tps} tokens={a?.tokens} pitch={5} history={[0]} class="mb-1 h-[26px]" />{/if}
               {#if cardGB}<MemoryBar height={6} totalGB={cardGB} segments={[{ gb: Math.min(gb, cardGB), color: isUp(m) ? "var(--color-seg-model)" : "var(--color-seg-work)" }]} label={`${gbText(gb)} of ${gbText(cardGB)}`} />{/if}
             </span>
-            <span class="w-[4.5rem] shrink-0 text-right text-sm text-txtsecondary max-sm:hidden">{m.sizeGB ? gbText(m.sizeGB) : ""}</span>
+            <span class="w-[4.5rem] shrink-0 text-right text-sm text-txtsecondary tight:hidden">{m.sizeGB ? gbText(m.sizeGB) : ""}</span>
             <span class="w-[5.25rem] shrink-0 text-right text-sm">{gb ? gbText(gb) : ""}</span>
           </button>
         {/each}

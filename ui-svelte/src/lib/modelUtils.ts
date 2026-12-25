@@ -21,7 +21,7 @@ export type ModelCategory = "llm" | "image" | "video" | "3d" | "segment" | "musi
 // Sub-menu order under the Models tab. LLM is the catch-all default.
 export const MODEL_CATEGORIES: { id: ModelCategory; label: string }[] = [
   { id: "llm", label: "Chat" },
-  { id: "image", label: "Pictures" },
+  { id: "image", label: "Image" },
   { id: "video", label: "Video" },
   { id: "3d", label: "3D" },
   { id: "segment", label: "Cut-outs" },

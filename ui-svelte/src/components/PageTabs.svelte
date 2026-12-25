@@ -1,18 +1,19 @@
 <script lang="ts" generics="T extends string">
-  // Underlined tabs under a page's title.
+  // Underlined tabs: a row of their own, or `bare` inside a PageTop.
   import type { Snippet } from "svelte";
   interface Props {
     tabs: readonly { id: T; label: string; count?: number }[];
     active: T;
     onpick: (id: T) => void;
     label?: string;
+    bare?: boolean;
     children?: Snippet;
   }
-  let { tabs, active, onpick, label = "Sections", children }: Props = $props();
+  let { tabs, active, onpick, label = "Sections", bare = false, children }: Props = $props();
 </script>
 
-<div class="flex h-10 shrink-0 items-stretch gap-6 border-b border-border pl-7 pr-5 max-md:gap-4 max-md:pl-4 max-md:pr-3">
-  <div class="flex min-w-0 items-stretch gap-6 overflow-x-auto max-md:gap-4 [scrollbar-width:none]" role="tablist" aria-label={label}>
+<div class="flex items-stretch gap-6 narrow:gap-4 {bare ? 'min-w-0 self-stretch' : 'h-10 shrink-0 border-b border-border pl-7 pr-5 snug:pl-4 snug:pr-3'}">
+  <div class="flex min-w-0 items-stretch gap-6 overflow-x-auto narrow:gap-4 [scrollbar-width:none]" role="tablist" aria-label={label}>
     {#each tabs as t (t.id)}
       <button
         type="button"

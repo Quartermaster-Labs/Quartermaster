@@ -44,10 +44,10 @@
   {@const Icon = CATEGORY_ICON[k.cat]}
   <button class={row} disabled={!f.has_body} onclick={() => openFlight(f.id)}>
     <Icon size={16} class="shrink-0 text-primary" />
-    <span class="w-20 shrink-0 truncate">{k.label}</span>
+    <span class="w-20 shrink-0 truncate {modelId ? '' : 'snug:hidden'}">{k.label}</span>
     {#if !modelId}<span class="min-w-0 flex-1 truncate" use:tip={f.model}>{f.model ? nameOf(f.model) : ""}</span>{/if}
     <span class="w-24 shrink-0 text-txtsecondary">Running</span>
-    <span class="min-w-0 {modelId ? 'flex-1' : 'w-28'} max-sm:hidden"></span>
+    <span class="min-w-0 {modelId ? 'flex-1' : 'w-28'} snug:hidden"></span>
     <span class="ml-auto w-28 shrink-0 text-right">{span(Math.max(0, $clock - Date.parse(f.started)))}</span>
   </button>
 {/each}
@@ -57,10 +57,10 @@
   {@const bad = m.resp_status_code >= 400}
   <button class={row} disabled={!m.has_capture} onclick={() => openDone(m.id)}>
     <Icon size={16} class="shrink-0 text-txtsecondary" />
-    <span class="w-20 shrink-0 truncate" use:tip={m.req_path}>{k.label}</span>
+    <span class="w-20 shrink-0 truncate {modelId ? '' : 'snug:hidden'}" use:tip={m.req_path}>{k.label}</span>
     {#if !modelId}<span class="min-w-0 flex-1 truncate" use:tip={m.model}>{nameOf(m.model)}</span>{/if}
     <span class="w-24 shrink-0 text-txtsecondary" use:tip={new Date(m.timestamp).toLocaleString()}>{capital(ago(Date.parse(m.timestamp), $clock))}</span>
-    <span class="min-w-0 {modelId ? 'flex-1' : 'w-28'} truncate max-sm:hidden">
+    <span class="min-w-0 {modelId ? 'flex-1' : 'w-28'} truncate snug:hidden">
       {#if bad}<span class="text-error">Failed, {m.resp_status_code}</span>
       {:else if m.tokens.output_tokens > 0}{m.tokens.output_tokens.toLocaleString()} <span class="text-txtsecondary">tokens</span>{/if}
     </span>

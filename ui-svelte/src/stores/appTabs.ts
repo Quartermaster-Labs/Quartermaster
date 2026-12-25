@@ -1,13 +1,14 @@
 // The app window's tab strip.
 //
 // Browser-shaped, with one difference: the DASHBOARD IS NOT A TAB. It is what
-// the window is, and the wordmark on the title bar is always the way back to it
+// the window is, and the name at the top of a tab's side menu is the way back to it
 // (activeTabId "" means the dashboard is showing). Tabs are the things opened on
 // top of it -- today the playground, on its own port, in a frame.
 //
 // Shell side only. The frames' half of the wire lives in lib/embed.ts.
 import { get, writable } from "svelte/store";
 import { embedURL } from "../lib/embed";
+import { defaultEdge, type RowEdge } from "../lib/windowRow";
 
 export interface AppTab {
   id: string;
@@ -19,6 +20,8 @@ export interface AppTab {
   label: string;
   /** Frame is generating -- the strip's bolt. */
   busy: boolean;
+  /** The frame's top row, screen px: the strip is drawn over it. */
+  row: RowEdge;
 }
 
 export const appTabs = writable<AppTab[]>([]);
@@ -39,6 +42,8 @@ export function openTab(baseURL: string, label = "Playground"): string {
     externalURL: baseURL,
     label,
     busy: false,
+    // Until the frame has measured its own: it opens looking like the dashboard.
+    row: defaultEdge(),
   };
   appTabs.update((t) => [...t, tab]);
   activeTabId.set(id);
@@ -49,7 +54,7 @@ export function focusTab(id: string): void {
   activeTabId.set(id);
 }
 
-/** Back to the dashboard without closing anything -- the wordmark's action. */
+/** Back to the dashboard without closing anything -- the name in a tab's side menu. */
 export function showDashboard(): void {
   activeTabId.set("");
 }
@@ -65,6 +70,11 @@ export function closeTab(id: string): void {
   if (get(activeTabId) === id) {
     activeTabId.set(next[i]?.id ?? next[i - 1]?.id ?? "");
   }
+}
+
+/** Applied from the frame's postMessage, like the label. */
+export function setTabRow(id: string, row: RowEdge): void {
+  appTabs.update((list) => list.map((t) => (t.id === id ? { ...t, row } : t)));
 }
 
 /** Applied from the frame's postMessage; ignored for a tab that just closed. */

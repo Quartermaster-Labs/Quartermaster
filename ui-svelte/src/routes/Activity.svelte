@@ -75,8 +75,8 @@
     if (at >= limit) limit = at + PAGE;
     await tick();
     list.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
-    // Stacked (a narrow window): the details are under the list.
-    if (window.innerWidth < 1024) detail?.scrollIntoView({ block: "start" });
+    // Stacked (too little room for both): the details are under the list.
+    if (detail && detail.getBoundingClientRect().left < list.getBoundingClientRect().right) detail.scrollIntoView({ block: "start" });
   }
 
   const sums = $derived(totals(rows));
@@ -91,7 +91,9 @@
   ]);
   const spared = $derived(sums.read + sums.remembered > 0 ? (sums.remembered / (sums.read + sums.remembered)) * 100 : 0);
 
-  const GRID = "grid w-full grid-cols-[1rem_5rem_minmax(0,1fr)_6rem_5.5rem_5.5rem_6.5rem_4.5rem] items-center gap-3 px-3 max-md:grid-cols-[1rem_minmax(0,1fr)_5rem_4.5rem]";
+  // The kind is on the icon too, so its word is the first thing to go.
+  const GRID =
+    "grid w-full grid-cols-[1rem_5rem_minmax(0,1fr)_6rem_4.5rem_4rem_5.5rem_4rem] items-center gap-3 px-3 narrow:grid-cols-[1rem_minmax(0,1fr)_5.5rem_4.5rem_4rem_5.5rem_4rem] snug:grid-cols-[1rem_minmax(0,1fr)_5.5rem_5.5rem_4rem] tight:grid-cols-[1rem_minmax(0,1fr)_5.5rem_4rem]";
 </script>
 
 <Split>
@@ -116,20 +118,20 @@
         <button class="h-8 rounded-full px-3 text-sm transition-colors {chosen === c.id ? 'bg-sel font-medium' : 'text-txtsecondary hover:text-txtmain'}" aria-pressed={chosen === c.id} onclick={() => (only = c.id)}>{c.label}</button>
       {/each}
     {/if}
-    <div class="relative ml-auto">
+    <div class="relative ml-auto min-w-48 max-w-60 flex-1">
       <Search size={15} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-txtsecondary" />
-      <input type="text" bind:value={search} placeholder="Model, address or code" aria-label="Find a request" class="h-9 w-60 rounded-full bg-field pl-9 pr-8 text-sm placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+      <input type="text" bind:value={search} placeholder="Model, address or code" aria-label="Find a request" class="h-9 w-full rounded-full bg-field pl-9 pr-8 text-sm placeholder:text-txtsecondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
       {#if search}<button class="absolute right-3 top-1/2 -translate-y-1/2 text-txtsecondary hover:text-txtmain" aria-label="Clear" onclick={() => (search = "")}><X size={14} /></button>{/if}
     </div>
   </div>
 
   <div class="-mx-3" bind:this={list}>
     <div class="{GRID} h-8 text-label text-txtsecondary">
-      <span class="col-span-3 max-md:col-span-2">Request</span>
-      <span class="max-md:hidden">When</span>
-      <span class="text-right max-md:hidden">Read</span>
-      <span class="text-right max-md:hidden">Wrote</span>
-      <span class="text-right">Speed</span>
+      <span class="col-span-3 narrow:col-span-2">Request</span>
+      <span>When</span>
+      <span class="text-right snug:hidden">Read</span>
+      <span class="text-right snug:hidden">Wrote</span>
+      <span class="text-right tight:hidden">Speed</span>
       <span class="text-right">Took</span>
     </div>
     {#if !chosen && !search}
@@ -138,10 +140,10 @@
         {@const Icon = CATEGORY_ICON[k.cat]}
         <div class="{GRID} h-10 text-sm">
           <Icon size={16} class="text-primary" />
-          <span class="truncate max-md:hidden">{k.label}</span>
+          <span class="truncate narrow:hidden">{k.label}</span>
           <span class="truncate">{f.model ? nameOf(f.model) : ""}</span>
-          <span class="text-txtsecondary max-md:hidden">Running</span>
-          <span class="max-md:hidden"></span><span class="max-md:hidden"></span><span></span>
+          <span class="text-txtsecondary">Running</span>
+          <span class="snug:hidden"></span><span class="snug:hidden"></span><span class="tight:hidden"></span>
           <span class="text-right">{span(Math.max(0, $clock - Date.parse(f.started)))}</span>
         </div>
       {/each}
@@ -150,14 +152,14 @@
       {@const k = requestKind(m.req_path)}
       {@const Icon = CATEGORY_ICON[k.cat]}
       <button data-id={m.id} aria-pressed={picked === m.id} class="{GRID} h-10 rounded-md text-left text-sm transition-colors {picked === m.id ? 'bg-surface' : 'hover:bg-surface/60'}" onclick={() => void pick(m.id)}>
-        <Icon size={16} class="text-txtsecondary" />
-        <span class="truncate max-md:hidden">{k.label}</span>
+        <span class="{m.resp_status_code >= 400 ? 'text-error' : 'text-txtsecondary'}" use:tip={k.label}><Icon size={16} /></span>
+        <span class="truncate narrow:hidden">{k.label}</span>
         <span class="truncate" use:tip={m.model}>{nameOf(m.model)}</span>
-        <span class="truncate text-txtsecondary max-md:hidden">{capital(ago(Date.parse(m.timestamp), $clock))}</span>
-        <span class="text-right tabular-nums max-md:hidden">{m.tokens.input_tokens > 0 ? n(m.tokens.input_tokens) : ""}</span>
-        <span class="text-right tabular-nums max-md:hidden">{m.tokens.output_tokens > 0 ? n(m.tokens.output_tokens) : ""}</span>
-        {#if m.resp_status_code >= 400}<span class="text-right text-error">Failed</span>
-        {:else}<span class="whitespace-nowrap text-right tabular-nums">{#if m.tokens.tokens_per_second > 0}{m.tokens.tokens_per_second.toFixed(1)} <span class="text-txtsecondary">/s</span>{/if}</span>{/if}
+        <span class="truncate text-txtsecondary">{capital(ago(Date.parse(m.timestamp), $clock))}</span>
+        <span class="text-right tabular-nums snug:hidden">{m.tokens.input_tokens > 0 ? n(m.tokens.input_tokens) : ""}</span>
+        <span class="text-right tabular-nums snug:hidden">{m.tokens.output_tokens > 0 ? n(m.tokens.output_tokens) : ""}</span>
+        {#if m.resp_status_code >= 400}<span class="text-right text-error tight:hidden">Failed</span>
+        {:else}<span class="whitespace-nowrap text-right tabular-nums tight:hidden">{#if m.tokens.tokens_per_second > 0}{m.tokens.tokens_per_second.toFixed(1)} <span class="text-txtsecondary">/s</span>{/if}</span>{/if}
         <span class="whitespace-nowrap text-right tabular-nums">{span(m.duration_ms)}</span>
       </button>
     {/each}

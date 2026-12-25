@@ -49,7 +49,13 @@ export function embedURL(base: string, tabId: string, shell: string): string {
 /** What the frame tells the shell. `tab` is the frame's own id. */
 export type TabMessage =
   | { type: "qm-tab-state"; tab: string; label: string; busy: boolean }
-  | { type: "qm-tab-external"; tab: string; url: string };
+  | { type: "qm-tab-external"; tab: string; url: string }
+  /** Where the frame's side menu ends and how tall its top row is, in pixels of a
+   *  frame `width` wide: the shell's own interface size may enlarge the frame. */
+  | { type: "qm-tab-row"; tab: string; left: number; height: number; width: number }
+  /** The frame's top row was dragged or double-clicked, or its name was clicked:
+   *  back to the dashboard. */
+  | { type: "qm-tab-window"; tab: string; act: "drag" | "maximize" | "home" };
 
 /**
  * Posts one message up to the shell.

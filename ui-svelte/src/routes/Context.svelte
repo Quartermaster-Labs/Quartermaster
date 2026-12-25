@@ -54,23 +54,23 @@
   ]);
 
   const TONE: Record<Tone, string> = { good: "text-success", bad: "text-error", wait: "text-warning", plain: "" };
-  const GRID = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_9rem] items-center gap-4 max-md:grid-cols-[minmax(0,1fr)_5rem_5rem]";
+  const GRID = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_9rem] items-center gap-4 snug:grid-cols-[minmax(0,1fr)_5rem_5rem]";
 </script>
 
 {#snippet table(rows: KvCacheFile[], what: string)}
   <div class="{GRID} h-8 text-label text-txtsecondary">
     <span>{what}</span>
-    <span class="max-md:hidden">Model</span>
+    <span class="snug:hidden">Model</span>
     <span>Saved</span>
     <span class="text-right">Size</span>
   </div>
   {#each rows as f (f.model + f.key)}
     <div class="{GRID} h-10 text-sm">
       <span class="truncate" use:tip={f.preamble || f.key}>{f.preamble || `${what} ${f.key.slice(0, 6)}`}</span>
-      <span class="truncate max-md:hidden" use:tip={f.model}>{nameOf(f.model)}</span>
+      <span class="truncate snug:hidden" use:tip={f.model}>{nameOf(f.model)}</span>
       <span class="truncate text-txtsecondary" use:tip={new Date(f.modAt).toLocaleString()}>{when(f.modAt)}</span>
       <span class="flex items-center justify-end gap-2.5">
-        <span class="h-1.5 w-14 overflow-hidden rounded-full bg-sel max-md:hidden"><span class="block h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{(f.bytes / biggest) * 100}%"></span></span>
+        <span class="h-1.5 w-14 overflow-hidden rounded-full bg-sel snug:hidden"><span class="block h-full rounded-full bg-[var(--color-seg-talk)]" style="width:{(f.bytes / biggest) * 100}%"></span></span>
         <span class="w-16 whitespace-nowrap text-right tabular-nums">{size(f.bytes)}</span>
       </span>
     </div>
@@ -78,7 +78,7 @@
 {/snippet}
 
 {#if !stats}
-  <p class="px-7 py-6 text-sm text-txtsecondary max-md:px-4">Reading the folder</p>
+  <p class="px-7 py-6 text-sm text-txtsecondary snug:px-4">Reading the folder</p>
 {:else}
   <div class="flex h-full flex-col">
     <Split>
@@ -107,7 +107,7 @@
           {#each open as s (s.model + "#" + s.slot)}
             <div class="{GRID} h-10 text-sm">
               <span class="truncate" use:tip={s.preamble || s.key}>{s.preamble || `Conversation ${s.key.slice(0, 6)}`}</span>
-              <span class="truncate max-md:hidden" use:tip={s.model}>{nameOf(s.model)}</span>
+              <span class="truncate snug:hidden" use:tip={s.model}>{nameOf(s.model)}</span>
               <span class="truncate text-txtsecondary">{when(s.lastUsed)}</span>
               <span class="text-right {s.dirty ? '' : 'text-txtsecondary'}">{s.dirty ? "Not saved yet" : "Saved"}</span>
             </div>
@@ -119,7 +119,7 @@
           {@const did = happened(e)}
           <div class="{GRID} h-10 text-sm">
             <span class="truncate {TONE[did.tone]}" use:tip={[did.text, e.detail].filter(Boolean).join(": ")}>{did.text}</span>
-            <span class="truncate max-md:hidden" use:tip={e.model}>{nameOf(e.model)}</span>
+            <span class="truncate snug:hidden" use:tip={e.model}>{nameOf(e.model)}</span>
             <span class="truncate text-txtsecondary" use:tip={new Date(e.time).toLocaleTimeString()}>{when(e.time)}</span>
             <span class="truncate text-right tabular-nums text-txtsecondary">{e.tokens ? `${n(e.tokens)} tokens` : e.bytes ? size(e.bytes) : ""}</span>
           </div>

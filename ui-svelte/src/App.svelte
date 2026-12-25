@@ -18,11 +18,12 @@
   import { refreshInferenceKey } from "./lib/inferenceAuth";
   import { startPerfPolling } from "./stores/perf";
   import { initScreenWidth, initSystemThemeListener, isDarkMode, appTitle, connectionState } from "./stores/theme";
+  import { room } from "./lib/room";
   import { currentRoute } from "./stores/route";
   import { playgroundPort } from "./stores/playgroundAuth";
   import { get } from "svelte/store";
-  import { appTabs, activeTabId, setTabState } from "./stores/appTabs";
-  import { openExternal } from "./lib/native";
+  import { appTabs, activeTabId, setTabRow, setTabState, showDashboard } from "./stores/appTabs";
+  import { dragWindowNow, isNative, openExternal, toggleMaximize } from "./lib/native";
 
   // The playground is now a separate app served on its own port. /api/mode tells
   // us which one to render: the operator dashboard or the standalone playground.
@@ -82,7 +83,7 @@
     if (!origin) return;
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== origin) return;
-      const d = e.data as { type?: string; tab?: string; label?: string; busy?: boolean; url?: string } | null;
+      const d = e.data as { type?: string; tab?: string; label?: string; busy?: boolean; url?: string; left?: number; height?: number; width?: number; act?: string } | null;
       if (!d || typeof d !== "object" || typeof d.tab !== "string") return;
       // A message naming a tab we do not have is stale (a frame unloading after
       // its close) or forged; either way there is nothing to apply it to.
@@ -92,6 +93,18 @@
       if (!get(appTabs).some((t) => t.id === d.tab)) return;
       if (d.type === "qm-tab-state") setTabState(d.tab, String(d.label ?? ""), !!d.busy);
       else if (d.type === "qm-tab-external" && typeof d.url === "string") openExternal(d.url);
+      else if (d.type === "qm-tab-row" && Number.isFinite(d.left) && Number.isFinite(d.height) && d.width! > 0) {
+        // A frame fills the window, so the two widths say how much larger its
+        // pixels are here. Chromium enlarges a frame by this page's `zoom`; asking
+        // the widths instead of assuming it holds in any engine.
+        const k = window.innerWidth / d.width!;
+        setTabRow(d.tab, { left: d.left! * k, height: d.height! * k });
+      }
+      else if (d.type === "qm-tab-window") {
+        if (d.act === "home") showDashboard();
+        else if (d.act === "maximize") toggleMaximize();
+        else if (d.act === "drag") dragWindowNow();
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -142,14 +155,9 @@
 <!-- Browse buttons fall back here when no native dialog can reach this browser. -->
 <WebPickerHost />
 
-<!-- The title bar sits OUTSIDE the mode switch on purpose: loading, the
+<!-- Drawn OVER the window's first row, and outside the mode switch: loading, the
      playground login and the playground shell are all states the window can be
-     closed from, and only a bar that outlives the switch gives them a close
-     button. It renders nothing in a browser tab.
-
-     Everything below it still measures itself in `h-screen`, which index.css
-     shortens by the bar's height under [data-native] -- one rule instead of
-     threading a height through every full-height root in the app. -->
+     closed from. It renders nothing in a browser tab. -->
 <TitleBar home={mode === "dashboard"} />
 
 {#if mode === "playground"}
@@ -164,7 +172,7 @@
   <div class="flex h-screen bg-background" style:display={$activeTabId ? "none" : null}>
     <Sidebar />
     <!-- Each page brings its own header and scrolls its own content. -->
-    <main class="min-w-0 flex-1 overflow-hidden border-l border-border">
+    <main use:room class="min-w-0 flex-1 overflow-hidden border-l border-border {isNative ? 'pt-11' : ''}">
       <Router {routes} on:routeLoaded={handleRouteLoaded} />
     </main>
   </div>

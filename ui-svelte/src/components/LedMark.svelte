@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The app's mark in dots, with a light running over it. For an empty place:
-  // nothing loaded, a new chat.
+  // The app's mark in dots. Once when it appears and then every half a minute, a
+  // light runs over it. For an empty place: nothing loaded, a new chat.
   import { onMount } from "svelte";
   import mark from "../assets/mark.png";
   import { drawDots, ledCanvas, ledGrid, LED, type LedGrid } from "../lib/ledCanvas";
@@ -12,6 +12,9 @@
   const img = new Image();
   let grid: LedGrid | null = null;
   let cells: [number, number][] = [];
+  const EVERY = 30; // seconds from one light to the next
+  const SPEED = 0.3; // of the mark per second
+  const PAST = 1.3; // the light has left the far corner
   let t = 0;
 
   function sample(): void {
@@ -39,7 +42,7 @@
     img.onload = sample;
     img.src = mark;
     return ledCanvas(canvas, {
-      hz: () => 30,
+      hz: () => (t * SPEED > PAST ? 2 : 30), // nothing moves in between
       size: (w, h) => {
         grid = ledGrid(w, h, pitch);
         sample();
@@ -47,12 +50,12 @@
       draw: (ctx, w, h, dt, still) => {
         ctx.clearRect(0, 0, w, h);
         if (!grid) return;
-        if (!still) t += dt;
+        if (!still) t = (t + dt) % EVERY;
         const n = Math.min(grid.rows, grid.cols);
         const c0 = Math.round((grid.cols - n) / 2);
         const layers: [number, number][][] = [[], [], []];
         for (const cell of cells) {
-          const d = still ? 1 : Math.abs((cell[0] - c0 + cell[1]) / (2 * n) - (((t * 0.3) % 1.6) - 0.3));
+          const d = still ? 1 : Math.abs((cell[0] - c0 + cell[1]) / (2 * n) - (t * SPEED - 0.3));
           layers[d < 0.07 ? 2 : d < 0.16 ? 1 : 0].push(cell);
         }
         const ink = $isDarkMode ? LED.dark : LED.light;

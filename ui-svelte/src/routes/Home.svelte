@@ -14,13 +14,11 @@
   import FireField from "../components/FireField.svelte";
   import MachineFacts from "../components/MachineFacts.svelte";
   import ModelPick from "../components/ModelPick.svelte";
-  import PageTop from "../components/PageTop.svelte";
   import QuickLoad from "../components/QuickLoad.svelte";
   import RequestList from "../components/RequestList.svelte";
   import Split from "../components/Split.svelte";
 
   const title = $derived($appTitle && $appTitle !== "Quartermaster" ? $appTitle : $versionInfo.host || "Home");
-  const sub = $derived($running.length === 0 ? "Nothing is running" : $running.length === 1 ? "1 model running" : `${$running.length} models running`);
   // Measured, so it adds up with the bar above it; the plan only until there is a reading.
   function takes(m: Model): string {
     const gb = $cardsInUse.reduce((a, c) => a + partsTotal(c.models[m.id] ?? noParts()), 0) || m.estVramGB || m.sizeGB || 0;
@@ -36,7 +34,8 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <PageTop {title} {sub} />
+  <!-- No PageTop: nothing to pick or do up there, and the page says the rest. -->
+  <h2 class="sr-only">{title}</h2>
   <Split line>
     {#if $running.length === 0}
       <p class="-mt-1 mb-4 text-sm text-txtsecondary">
@@ -50,11 +49,11 @@
       {#each $running as m (m.id)}
         {@const a = $activity[m.id]}
         <ModelPick model={m} note={says(m.id)} lit={a?.mode !== "idle"}>
-          <FireField mode={a?.mode ?? "idle"} progress={a?.progress} tps={a?.tps} tokens={a?.tokens} pitch={6} history={[0]} class="h-[34px] min-w-0 flex-1 max-sm:hidden" />
-          <span class="w-24 shrink-0 text-right text-sm max-sm:hidden">
+          <FireField mode={a?.mode ?? "idle"} progress={a?.progress} tps={a?.tps} tokens={a?.tokens} pitch={6} history={[0]} class="h-[34px] min-w-0 flex-1 snug:hidden" />
+          <span class="w-24 shrink-0 text-right text-sm snug:hidden">
             {#if a?.mode === "generating" && a.tps > 0}{a.tps.toFixed(0)} <span class="text-txtsecondary">tokens/s</span>{/if}
           </span>
-          <span class="w-20 shrink-0 text-right text-sm max-sm:ml-auto">{takes(m)}</span>
+          <span class="w-20 shrink-0 text-right text-sm snug:ml-auto">{takes(m)}</span>
           {#if m.state === "starting"}
             <button class="btn w-20 shrink-0 justify-center" onclick={() => cancelLoad(m.id)}>Cancel</button>
           {:else}

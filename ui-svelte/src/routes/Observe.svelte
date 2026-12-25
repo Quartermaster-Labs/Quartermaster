@@ -11,7 +11,7 @@
   const tabs: { id: ObserveTab; label: string }[] = [
     { id: "activity", label: "Requests" },
     { id: "logs", label: "Log" },
-    { id: "performance", label: "Load on the machine" },
+    { id: "performance", label: "Machine load" },
     { id: "context", label: "Saved conversations" },
   ];
 
@@ -43,10 +43,11 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <PageTop title="Activity">
+  <PageTop title="Activity" line>
+    <PageTabs bare {tabs} active={$observeTab} onpick={(t) => observeTab.set(t)} label="What to look at" />
     {#snippet actions()}
       {#if showWindow}
-        <div class="seg" role="group" aria-label="How far back">
+        <div class="seg narrow:[&>button]:px-2" role="group" aria-label="How far back">
           {#each OBSERVE_WINDOWS as win, i (win.label)}
             <button aria-pressed={$observeWindowIdx === i} onclick={() => observeWindowIdx.set(i)}>{win.label}</button>
           {/each}
@@ -54,11 +55,11 @@
       {/if}
     {/snippet}
   </PageTop>
-  <PageTabs {tabs} active={$observeTab} onpick={(t) => observeTab.set(t)} label="What to look at" />
 
   <!-- Panels stay mounted so their polling/scroll state survives tab switches. -->
   <div class="flex-1 overflow-auto min-h-0 pretty-scroll">
-    <div class="h-full" class:hidden={$observeTab !== "activity"}>
+    <!-- A column of its own height, so the page inside fills it and scrolls itself. -->
+    <div class={$observeTab === "activity" ? "flex h-full flex-col" : "hidden"}>
       <Activity />
     </div>
     <div class="h-full" class:hidden={$observeTab !== "logs"}>

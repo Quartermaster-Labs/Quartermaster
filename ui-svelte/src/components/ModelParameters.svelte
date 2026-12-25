@@ -2172,7 +2172,7 @@
       <p class="mt-2 text-sm text-txtsecondary">Working it out</p>
     {:else}
       <div class="mt-2 text-[1.6875rem] font-semibold leading-[2.125rem] tracking-[-0.02em]">{willTake.gb > 0 ? gbText(willTake.gb) : "-"}</div>
-      <p class="min-h-15 text-sm text-txtsecondary">{willTake.text.replace(/^Takes [^.]*\.\d* GB\. /, "")}</p>
+      <p class="mb-3 min-h-12 text-sm text-txtsecondary">{willTake.text.replace(/^Takes [^.]*\.\d* GB\. /, "")}</p>
       <PlanBars parts={willTake.parts} placed={willTake.placed} detailed={willTake.detailed} ramGB={estimate ? estimate.estRamGB : catalog?.estRamGB} labels={estimate?.strata ? { model: "Model and expert cache" } : {}} />
       {#if estimate?.credit?.gb}
         <p class="mt-3 text-label text-txtsecondary">{gbText(Math.abs(estimate.credit.gb))} {estimate.credit.gb > 0 ? "less" : "more"} than planned, as measured on its last load{estimate.credit.current ? "" : " (with other settings)"}.</p>
@@ -2222,8 +2222,8 @@
 {/snippet}
 
 <div use:teleport={actions} class="flex items-center gap-2 {actionsShown ? '' : 'hidden'}">
-  {#if saved && isLoaded}<span class="text-sm text-txtsecondary max-md:hidden">Used from its next load</span>
-  {:else if dirty}<span class="text-sm text-txtsecondary max-md:hidden">Not saved</span>{/if}
+  {#if saved && isLoaded}<span class="text-sm text-txtsecondary snug:hidden">Used from its next load</span>
+  {:else if dirty}<span class="text-sm text-txtsecondary snug:hidden">Not saved</span>{/if}
   <button type="button" onclick={reset} class="btn" disabled={saving || !config?.hasOverride} use:tip={"Remove everything set by hand"}>Reset</button>
   <button type="button" onclick={save} class="btn btn--primary" disabled={saving || loading || !config || !dirty}>
     {saving ? "Saving" : saved ? "Saved" : "Save"}
@@ -3486,7 +3486,7 @@
             {/each}
             <div class="flex items-center gap-2">
               <button
-                type="button" class="btn btn--sm inline-flex items-center gap-1"
+                type="button" class="btn btn--sm inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
                 onclick={() => (loras = [...loras, { path: "", scale: null }])}
               ><Plus size={14} /> Add adapter</button>
               {#if loraList.dir}
@@ -4188,7 +4188,7 @@
      come before its name (which keeps the label's reading order). */
   .cfg :global(.cfg-row) {
     display: grid;
-    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, min(18rem, 42%)) minmax(0, 1fr);
     column-gap: 1.5rem;
     align-items: center;
     min-height: 3.625rem;
@@ -4308,15 +4308,18 @@
     border-color: var(--color-primary);
     outline: none;
   }
-  @media (max-width: 48rem) {
-    .cfg :global(.cfg-row) {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: 0.375rem;
-    }
-    .cfg :global(.cfg-row > *),
-    .cfg :global(.cfg-row > .cfg-name) {
-      grid-column: 1;
-      grid-row: auto;
-    }
+  /* Too little room for two halves (lib/room.ts): the control goes under its name. */
+  :global([data-room~="snug"]) .cfg :global(.cfg-row) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.375rem;
+  }
+  :global([data-room~="snug"]) .cfg :global(.cfg-row > *),
+  :global([data-room~="snug"]) .cfg :global(.cfg-row > .cfg-name) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  :global([data-room~="snug"]) .cfg-row > :global(.qm-select),
+  :global([data-room~="snug"]) .cfg-row > .cfg-input {
+    justify-self: start;
   }
 </style>

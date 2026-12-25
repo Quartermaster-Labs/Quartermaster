@@ -58,14 +58,14 @@ changing anything under `ui-svelte/`.
 |---|---|
 | `src/main.ts`, `src/App.svelte` | Entry point + root. `App.svelte` fetches `/api/mode` and renders either the dashboard shell (Sidebar + Router) **or** the standalone `PlaygroundApp`. |
 | `src/routes/PlaygroundApp.svelte` | Playground root: gates the app behind login (`playgroundAuth` `me`), hydrates server-backed chats/prefs, then mounts `PlaygroundShell`. |
-| `src/routes/PlaygroundShell.svelte` | Playground shell: `PlaygroundSidebar` (New chat, Search, the rooms, then the saved threads of the room you are in; one component, folds to icons, a sheet on a phone), the open room, and the Settings modal (**General / Memory / Search / Prompt**). The threads of every kind go through `lib/playgroundThreads.ts`. See **Phone layout** under Conventions. |
+| `src/routes/PlaygroundShell.svelte` | Playground shell: `PlaygroundSidebar` (New chat, the rooms, then the saved threads of the room you are in; one component, folds to icons, a sheet on a phone), the open room, and the Settings modal (**General / Memory / Search / Prompt**). The threads of every kind go through `lib/playgroundThreads.ts`. See **Phone layout** under Conventions. |
 | `src/routes/Login.svelte` | Playground username/password sign-in **and** sign-up (hashed; unknown users are rejected, not registered). Opens on the sign-up pane when `GET /auth/accounts` says no account exists yet. |
 | `src/routes/` | Top-level pages mounted by the router. |
 | `src/components/` | Reusable UI components (panels, modals, gauges, charts, tooltips). |
-| `src/components/TitleBar.svelte`, `WindowControls.svelte`, `src/lib/native.ts` | The native app window's caption + the `qm*` bridge. Feature-tested, never build-flagged — see Conventions. |
+| `src/components/TitleBar.svelte`, `WindowControls.svelte`, `src/lib/windowRow.ts`, `src/lib/native.ts` | The app window's top row (tabs + window buttons, drawn over the page) + the `qm*` bridge. See **The window's top row**. Feature-tested, never build-flagged — see Conventions. |
 | `src/components/UIScaleControl.svelte`, `src/stores/uiScale.ts` | Interface size (`--qm-scale` → `zoom`) as a snapped slider, plus Ctrl+Plus/Minus/0. In Settings → Appearance (with the theme dropdown) and the playground's General settings — not in the sidebar footer. |
 | `src/components/SoftwareUpdate.svelte`, `src/stores/update.ts` | Which build is running, check for a newer one, apply it. Settings → System; shares its state with the sidebar's update button. |
-| `src/components/UpdatePill.svelte`, `WhatsNewModal.svelte`, `src/lib/releaseNotes.ts` | The update offer in the title bar (side menu in a browser) + the release-notes popup, and the passive post-update "New in vX" chip. Popup opened via the `whatsNewOpen` store, host mounted once in App. Notes render through `hubMarkdown.sanitizeHTML` (network content). Never auto-opens. |
+| `src/components/UpdatePill.svelte`, `WhatsNewModal.svelte`, `src/lib/releaseNotes.ts` | The update offer in the side menu + the release-notes popup, and the passive post-update "New in vX" chip. Popup opened via the `whatsNewOpen` store, host mounted once in App. Notes render through `hubMarkdown.sanitizeHTML` (network content). Never auto-opens. |
 | `src/components/TabStrip.svelte`, `src/stores/appTabs.ts` | The app window's browser-style tabs (shell side). |
 | `src/lib/embed.ts`, `src/lib/tabScope.ts`, `src/lib/sessionSync.ts` | The frame side of a tab: embed detection + the postMessage wire, per-tab storage keys, cross-document history convergence. |
 | `src/components/playground/` | The playground's per-mode interfaces and shared widgets. |
@@ -350,9 +350,30 @@ marker, noul as one false/true gauge.
 
 ## App-window tabs
 
-The app window carries browser-style tabs on its title bar. **The dashboard is not one of them** —
-it is what the window *is*, and the wordmark is always the way back to it (`activeTabId === ""`).
-Tabs are what gets opened on top: today the playground, which lives on its own port.
+The app window carries browser-style tabs in its top row. **The dashboard is not one of them** —
+it is what the window *is* (`activeTabId === ""`), and the name at the top of a tab's side menu is the
+way back to it (`qm-tab-window` with `act: "home"`). Tabs are what gets opened on top: today the
+playground, which lives on its own port.
+
+### The window's top row
+
+The window has no caption. Its first `2.75rem` (`ROW_REM`, `h-11` / `pt-11`) hold the side menu's name,
+the tabs, and the three window buttons. **It is the tabs' row on every page**, with or without a chat
+open, so page content never starts in it and nothing moves when a tab opens; with none open it offers
+"Open chat".
+
+- **`TitleBar` is a `fixed` overlay, not a bar above the page.** A tab is a frame that fills the window,
+  so its side menu can run to the top edge only if nothing sits above it. The dashboard's `<main>` pads
+  itself, the playground leaves an empty `h-11`.
+- **The tabs start where the side menu ends**, and only the page knows where that is: `use:menuEdge`
+  publishes it, a frame posts it (`qm-tab-row`) together with its own width. The shell scales by the two
+  widths, because Chromium enlarges a frame's content by the embedding page's `zoom`.
+- **`use:windowDrag` makes a row move the window**, controls excepted. In a frame it waits for 4px of
+  movement, so an element marked `data-drag` can be a button too (the name).
+- **A full-window overlay in a frame keeps clear of the row** with `var(--qm-row)`: the shell draws over
+  the frame.
+
+### The tabs are frames
 
 - **A tab is a cross-origin `<iframe>`, and it had to be.** Pointing the single WebView2 at the
   playground instead would tear down its JS context, and a turn in flight is a streaming `fetch`
@@ -370,15 +391,12 @@ Tabs are what gets opened on top: today the playground, which lives on its own p
 - **`isNative` is a feature test AND an embed check** (`lib/native.ts`). WebView2 runs its
   document-creation scripts in every frame, so an embedded playground *sees* `window.qmDrag`, while
   `chrome.webview` (what the bindings post through) is exposed only to the top document. Without the
-  embed check the frame draws a second title bar whose every button throws. `openExternal` in a
+  embed check the frame draws a second set of window buttons that all throw. `openExternal` in a
   frame asks the shell to make the call.
 - **The frame needs `allow="microphone; clipboard-read; clipboard-write; autoplay"`.** A cross-origin
   frame is denied all of it by default, which would break speech/audio recording and every copy
   button — silently, and only inside the app.
-- **The bar stays `h-8`.** `index.css` keys `--qm-titlebar-h` off it and shortens every `h-screen`
-  root by that, so a taller bar is a relayout of both apps, not a style tweak. Tabs are 24px pills
-  inside the 32px bar, and every control on the bar must `stopPropagation` on `mousedown` or the
-  window drag eats the click.
+- **Every control in the row must `stopPropagation` on `mousedown`**, or the window drag eats the click.
 - **Per-tab state is opt-in, not automatic.** All tabs are frames on ONE origin, so they share one
   `localStorage`. `lib/tabScope.ts` suffixes only the three "which thread is open" pointers with the
   tab id; prefs and caches stay shared on purpose. Ids count up from zero each window session, so the
@@ -481,15 +499,23 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   anyway. `tap()` is refused on a CDP-attached page; `click()` works and still lands as touch.
   Measure overflow with `scrollWidth > clientWidth` on `overflow-x:auto` elements plus any element
   whose rect passes the viewport's right edge.
-- **A page is `PageTop` + optional `PageTabs` + `Split`** (main column, details at the right; under
-  1024px the panel goes below and both scroll as one). Table headers: the global `table th` rule adds
-  `p-2` on top of whatever the cell's content pads with, so a header whose cells hold padded buttons
+- **A page is `PageTop` + optional `PageTabs` + `Split`** (main column, details at the right). `PageTop`
+  has no title: the side menu says where one is (`title` is for screen readers, `named` shows it on a
+  model's own page). Put tabs or a search in that row rather than under an empty one.
+- **Lay out by the column's width, never the window's.** Side menu, panel and interface size take their
+  share first, so `md:`/`lg:` guess wrong and a table ends up scrolling sideways. `use:room`
+  (`lib/room.ts`) marks a column `data-room="narrow snug tight"` (under 52 / 40 / 28rem) and `index.css`
+  has the variants `narrow:`, `snug:`, `tight:`. Not CSS container queries: their layout containment
+  moves `position: fixed` dropdowns in older engines.
+- **Text beside a control needs a floor or a wrap.** A shrinking flex child turns a sentence into a
+  one-word column (`KnobSlider`'s note did).
+- **Table headers:** the global `table th` rule adds `p-2` on top of whatever the cell's content pads with, so a header whose cells hold padded buttons
   needs `p-0` on the `th`.
 - **The native window is a feature test, never a build flag.** `src/lib/native.ts` reports
   `isNative` from the presence of the `qm*` functions `internal/nativewin` injects before it
   navigates. The same bundle serves the browser and `quartermaster -app`; nothing is conditionally
   compiled and nothing sniffs a user agent. Guard the WHOLE component on it, not just the buttons —
-  a title bar that renders empty in a browser costs 2rem of viewport for nothing.
+  window buttons in a browser tab would do nothing.
 - **UI scale is `zoom` on `:root`, and viewport units must be divided by it.** The app window has no
   browser chrome, and WebView2 gives it no zoom the user can reach: the built-in Ctrl+Plus does not
   reach the page (measured), and go-webview2's `WebView` interface does not expose the controller's
@@ -503,13 +529,10 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
 - **The three caption buttons are the one thing exempt from the UI scale.** `WindowControls`'
   wrapper carries `zoom: calc(1 / var(--qm-scale, 1))`, and `zoom` compounds down the tree, so the
   reciprocal multiplies back to 1 and minimise/maximise/close stay the 46x34 Windows itself draws at
-  100%. The title bar around them still scales - that is the app's own chrome - but these are system
+  100%. The row around them still scales - that is the app's own chrome - but these are system
   verbs reached for by muscle memory, and they are in the corner every other window puts them in.
-  They are `self-start`, not centred by the bar's `items-center`: once the bar scales and they do
-  not, centring leaves them floating mid-strip with a band of chrome above, where Windows hangs them
-  off the top-right corner and lets the slack fall below. Height is the bar's own 32, so at 100%
-  they fill it exactly and never bleed into the content underneath. The fallback `1` matters: the
-  wizard shares this component and never sets `--qm-scale`.
+  They fill the row's height (`--winbtn-h`, screen pixels). The fallback `1` matters: the wizard shares
+  this component and never sets `--qm-scale`.
 - **A control that changes the zoom must commit on release, not on input.** `UIScaleControl`'s
   slider resizes itself: applying every intermediate `input` value re-lays-out its own track and
   thumb under the cursor mid-drag, so the pointer lands on a different fraction of the track than a
@@ -527,14 +550,8 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   `Combobox`) and the chat reply anchors all go through it. Ratio math like
   `(e.clientX - r.left) / r.width` is already zoom-safe — both operands are visual — and needs none
   of this.
-- **`h-screen` is shortened, not threaded.** The app measures full-height roots in `h-screen` in six
-  places. `index.css` redefines it as `100vh / var(--qm-scale)`, and again under `[data-native]` with the
-  title bar subtracted **after** the division — the bar is inside the zoomed document so its `2rem`
-  is already scaled, while `100vh` is not. Verified in WebView2 at 1.25: bar 40px + root 521px = the
-  561px viewport exactly. That way the
-  title bar fits without a height prop reaching any component. `main.ts` sets that attribute for the
-  dashboard bundle only — the wizard's title bar is inside its own `h-screen` root and must not
-  subtract twice.
+- **`h-screen` is `100vh / var(--qm-scale)`** (`index.css`), so a full-height root fits at any scale. Nothing
+  is subtracted for the window's top row: it is drawn over the page.
 - **Tests:** pure-logic helpers carry colocated `*.test.ts` Vitest specs — mostly `src/lib/`, plus
   extracted component helpers (`playground/imageGen.test.ts`). Keep new utilities testable and add
   specs beside them.

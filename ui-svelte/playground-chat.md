@@ -6,6 +6,10 @@ studios in [`playground-media.md`](playground-media.md).
 
 ## `ChatInterface.svelte`
 
+The title row (`PaneHeader`) carries the name, the context bar and, at its right end, **Chat settings**.
+The composer is only +, the model and Send; modes and switches live in that panel
+([`playground-tools.md`](playground-tools.md)).
+
 Chat with **vision** (paperclip image attach → `ContentPart`/`getImageUrls`), **Rewrite mode**
 (`sendRewrite` + side-by-side `RewriteDiff.svelte` via `lib/wordDiff.ts`; tools are off but
 **reasoning is not** - deciding what to keep, cut and re-register is the hard part of a rewrite,

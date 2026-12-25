@@ -51,9 +51,10 @@
 </script>
 
 <div class="min-w-0 {disabled ? 'opacity-45' : ''}">
-  <div class="mb-1.5 flex min-h-5 items-center gap-3 text-label text-txtsecondary">
-    <span class={over ? "text-error" : ""}>{note}</span>
-    <span class="ml-auto"></span>
+  <!-- The note keeps a readable width: with less than that beside the rest, it gets a line of its own. -->
+  <div class="mb-1.5 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-label text-txtsecondary">
+    <span class="flex-[1_1_9rem] empty:flex-none {over ? 'text-error' : ''}">{note}</span>
+    <span class="ml-auto flex shrink-0 items-center gap-3">
     {#if auto !== undefined}
       <button
         type="button"
@@ -64,6 +65,7 @@
       >
     {/if}
     <span class="shrink-0">{end ?? show(max)}</span>
+    </span>
   </div>
   <div class="knob" class:over style="--v: {at(shown)}">
     <div class="track"><i></i></div>

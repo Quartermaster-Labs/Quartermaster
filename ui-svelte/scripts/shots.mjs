@@ -175,7 +175,7 @@ const SHOTS = [
   // remembered in localStorage, so the hash alone cannot be trusted to win, and
   // a click is what a user does anyway. These are the shots --demo exists for --
   // on an idle instance they photograph as four empty panes.
-  ...Object.entries({ activity: "Requests", logs: "Log", performance: "Load on the machine", context: "Saved conversations" }).map(([name, tab]) => ({
+  ...Object.entries({ activity: "Requests", logs: "Log", performance: "Machine load", context: "Saved conversations" }).map(([name, tab]) => ({
     name: `observe-${name}`,
     at: "#/activity",
     wait: "main",

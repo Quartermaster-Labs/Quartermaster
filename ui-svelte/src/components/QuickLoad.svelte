@@ -18,7 +18,7 @@
 
 {#if picks.length}
   <h2 class="mb-1.5 mt-7 text-base">{title}</h2>
-  <div class="grid grid-cols-2 gap-x-9 max-md:grid-cols-1">
+  <div class="grid grid-cols-2 gap-x-9 snug:grid-cols-1">
     {#each picks as m (m.id)}
       <ModelPick model={m} note={m.estVramGB || m.sizeGB ? gbText(m.estVramGB || m.sizeGB || 0) : ""}>
         <button class="btn btn--quiet ml-auto shrink-0" disabled={$pendingLoads[m.id]} onclick={() => void startLoad(m.id)}>{$pendingLoads[m.id] ? "Loading" : "Load"}</button>

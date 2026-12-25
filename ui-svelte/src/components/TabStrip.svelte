@@ -1,12 +1,8 @@
 <script lang="ts">
-  // The app window's tabs, inline in the title bar.
-  //
-  // Sized to fit the bar as it already is (h-8 / 2rem): index.css keys
-  // --qm-titlebar-h off that height and shortens every h-screen root by it, so a
-  // taller bar is not a style tweak, it is a relayout of every full-height view
-  // in both apps. The tabs are 24px pills inside the 32px bar instead.
-  import { Zap, X, Plus, ExternalLink, House } from "lucide-svelte";
-  import { appTabs, activeTabId, focusTab, closeTab, openTab, showDashboard } from "../stores/appTabs";
+  // The app window's tabs, in its top row (TitleBar draws them there). The way back
+  // to the dashboard is not here: it is the name at the top of a tab's side menu.
+  import { Zap, X, Plus, ExternalLink } from "lucide-svelte";
+  import { appTabs, activeTabId, focusTab, closeTab, openTab } from "../stores/appTabs";
   import * as native from "../lib/native";
   import { tip } from "../lib/tooltip";
 
@@ -70,28 +66,11 @@
 
 <!-- min-w-0 so long labels truncate inside the strip instead of pushing the
      window buttons off the right edge. -->
-{#if $appTabs.length}
 <div class="flex min-w-0 items-center gap-1" role="tablist">
-  <!-- Not a tab: it is what the window is, still on the page it was left on. -->
-  <button
-    type="button"
-    role="tab"
-    aria-selected={$activeTabId === ""}
-    aria-label="Quartermaster"
-    use:tip={"Back to Quartermaster"}
-    class="grid h-6 w-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors {$activeTabId === ''
-      ? 'bg-surface text-txtmain'
-      : 'text-txtsecondary hover:bg-surface hover:text-txtmain'}"
-    onmousedown={keepClickable}
-    ondblclick={keepClickable}
-    onclick={showDashboard}
-  >
-    <House size={13} strokeWidth={2} />
-  </button>
   {#each $appTabs as tab (tab.id)}
     {@const active = $activeTabId === tab.id}
     <div
-      class="group/tab flex h-6 min-w-0 max-w-[14rem] shrink items-center gap-1.5 rounded-md pl-2 pr-1 text-micro transition-colors {active
+      class="group/tab flex h-8 min-w-0 max-w-[14rem] shrink items-center gap-1.5 rounded-md pl-3 pr-1.5 text-label transition-colors {active
         ? 'bg-surface text-txtmain'
         : 'text-txtsecondary hover:bg-surface hover:text-txtmain'}"
       onmousedown={keepClickable}
@@ -111,7 +90,7 @@
         {#if tab.busy}
           <!-- Same signal as the browser tab title's bolt, for a window that has
                no browser tab to carry it. -->
-          <Zap size={11} class="shrink-0 text-primary" strokeWidth={2.4} />
+          <Zap size={13} class="shrink-0 text-primary" strokeWidth={2.4} />
         {/if}
         <span class="truncate">{tab.label}</span>
       </button>
@@ -122,7 +101,7 @@
         aria-label="Close tab"
         onclick={() => closeTab(tab.id)}
       >
-        <X size={11} strokeWidth={2.4} />
+        <X size={13} />
       </button>
     </div>
   {/each}
@@ -130,21 +109,21 @@
   {#if playgroundURL}
     <button
       type="button"
-      class="shrink-0 cursor-pointer rounded p-1 text-txtsecondary transition-colors hover:bg-secondary/40 hover:text-txtmain"
-      use:tip={"New playground tab"}
-      aria-label="New playground tab"
+      class="flex h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md text-label text-txtsecondary transition-colors hover:bg-surface hover:text-txtmain {$appTabs.length ? '' : 'pl-2 pr-3'}"
+      use:tip={$appTabs.length ? "Open another chat" : ""}
+      aria-label="Open chat"
       onmousedown={keepClickable}
       ondblclick={keepClickable}
       onclick={() => openTab(playgroundURL)}
     >
-      <Plus size={12} strokeWidth={2.4} />
+      <Plus size={16} />
+      {#if !$appTabs.length}Open chat{/if}
     </button>
   {/if}
 </div>
-{/if}
 
 {#if menu}
-  <!-- Fixed to the viewport, under the tab: the strip itself is inside a 32px
+  <!-- Fixed to the viewport, under the tab: the strip itself is inside a low
        bar with overflow of its own, so a menu positioned within it would be
        clipped to a sliver.
 

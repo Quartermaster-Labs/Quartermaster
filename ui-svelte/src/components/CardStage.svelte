@@ -114,7 +114,7 @@
 {#if empty}
   <LedMark pitch={7} class="h-[222px] w-full" />
 {/if}
-<div class="flex {cards.length > 3 ? 'gap-3.5' : 'gap-6'} max-sm:flex-col">
+<div class="flex {cards.length > 3 ? 'gap-3.5' : 'gap-6'} tight:flex-col">
   {#each cards as c, i (c.id)}
     <section class="min-w-0" style="flex: {c.totalGB} 1 0" aria-label={c.name}>
       {#if !empty}
