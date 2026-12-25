@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -118,6 +119,7 @@ func main() {
 	flagApp := flag.Bool("app", false, "open the dashboard in a native desktop window instead of a browser tab (implies -tray; Windows and Linux, falls back to the browser elsewhere or when WebView2 or WebKitGTK is missing)")
 	flagLogFile := flag.String("log-file", filepath.Join(apppaths.DataDir(), "logs", "quartermaster.log"), "persistent log file: the app log, the proxy/upstream logs and, on Windows, the runtime fatal-error dump all land here (pass an empty string to disable)")
 	flagAdminAllow := flag.String("admin-allow", "", "extra IPs/CIDRs (comma separated) allowed to reach the dashboard/admin endpoints when listening beyond loopback, e.g. 100.64.0.0/10 for a tailnet")
+	flagAdminHost := flag.String("admin-host", "", "extra host names (comma separated) the dashboard may be opened under, for a reverse proxy on this machine, e.g. qm.example.com")
 	flagAdminOpen := flag.Bool("admin-open", false, "serve the unauthenticated dashboard/admin endpoints to every remote host (legacy behaviour; the inference API is unaffected)")
 	flag.Parse()
 
@@ -501,29 +503,26 @@ func main() {
 	// no auth on purpose (API keys must never lock the operator out of their own
 	// UI), so a non-loopback bind — which is how the inference API is published to
 	// the LAN or a tailnet — would otherwise hand model control to every host that
-	// can reach the port. When any API listener binds beyond loopback we restrict
-	// those endpoints to this host, plus whatever -admin-allow adds. -admin-open
-	// restores the old wide-open behaviour. The playground app (its own port, its
-	// own login) is exempt, so it is excluded from this check.
+	// can reach the port. Those endpoints answer to this host only, plus whatever
+	// -admin-allow adds; -admin-open restores the old wide-open behaviour. The
+	// playground app gets the few routes it needs behind its own login (admin.go).
 	adminAllow, err := server.ParseAdminAllow(*flagAdminAllow)
 	if err != nil {
 		slog.Error("invalid -admin-allow", "error", err)
 		os.Exit(1)
 	}
-	adminLocalOnly := false
-	if !*flagAdminOpen {
-		for _, addr := range listenAddrs {
-			if playground != nil && addr == playground.Addr {
-				continue
-			}
-			if !shared.IsLoopbackAddr(addr) {
-				adminLocalOnly = true
-				break
-			}
-		}
+	adminHosts, err := server.ParseAdminHosts(*flagAdminHost)
+	if err != nil {
+		slog.Error("invalid -admin-host", "error", err)
+		os.Exit(1)
 	}
-	initialSrv.SetAdminAccess(adminLocalOnly, adminAllow)
-	if adminLocalOnly {
+	initialSrv.SetAdminHosts(adminHosts)
+	// Restricted whatever the bind address is. A loopback API still shares its
+	// mux with the playground listener, which may be on the network, and a page in
+	// a local browser reaches loopback too.
+	initialSrv.SetAdminAccess(!*flagAdminOpen, adminAllow)
+	beyondLoopback := slices.ContainsFunc(listenAddrs, func(addr string) bool { return !shared.IsLoopbackAddr(addr) })
+	if !*flagAdminOpen && beyondLoopback {
 		msg := "listening beyond loopback: dashboard and admin endpoints are restricted to this host"
 		if len(adminAllow) > 0 {
 			msg += fmt.Sprintf(" (plus %s)", *flagAdminAllow)
@@ -544,6 +543,7 @@ func main() {
 		PlaygroundListen:       pgListen,
 		AdminAllow:             *flagAdminAllow,
 		AdminOpen:              *flagAdminOpen,
+		AdminHosts:             *flagAdminHost,
 		WatchModels:            *flagWatchModels && autogenPath != "",
 		WatchModelsIntervalSec: int(flagWatchModelsInterval.Seconds()),
 		UpdateCheck:            !*flagNoUpdateCheck,

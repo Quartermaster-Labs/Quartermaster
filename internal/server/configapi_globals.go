@@ -468,6 +468,7 @@ type RunningApp struct {
 	PlaygroundListen       string `json:"playgroundListen"`
 	AdminAllow             string `json:"adminAllow"`
 	AdminOpen              bool   `json:"adminOpen"`
+	AdminHosts             string `json:"adminHosts"`
 	WatchModels            bool   `json:"watchModels"`
 	WatchModelsIntervalSec int    `json:"watchModelsIntervalSec"`
 	UpdateCheck            bool   `json:"updateCheck"`
@@ -487,6 +488,7 @@ type appSettingsDTO struct {
 	PlaygroundListen       string `json:"playgroundListen"`
 	AdminAllow             string `json:"adminAllow"`
 	AdminOpen              bool   `json:"adminOpen"`
+	AdminHosts             string `json:"adminHosts"`
 	WatchModels            bool   `json:"watchModels"`
 	WatchModelsIntervalSec int    `json:"watchModelsIntervalSec"`
 	UpdateCheck            bool   `json:"updateCheck"`
@@ -527,6 +529,7 @@ func (s *Server) handleAPIAppSettingsGet(w http.ResponseWriter, r *http.Request)
 			PlaygroundListen:       app.PlaygroundListen,
 			AdminAllow:             app.AdminAllow,
 			AdminOpen:              app.AdminOpen != nil && *app.AdminOpen,
+			AdminHosts:             app.AdminHosts,
 			WatchModels:            app.WatchModels == nil || *app.WatchModels,
 			WatchModelsIntervalSec: app.WatchModelsIntervalSec,
 			UpdateCheck:            app.UpdateCheck == nil || *app.UpdateCheck,
@@ -578,6 +581,10 @@ func (s *Server) handleAPIAppSettingsPut(w http.ResponseWriter, r *http.Request)
 		shared.SendResponse(w, r, http.StatusBadRequest, "adminAllow: "+err.Error())
 		return
 	}
+	if _, err := ParseAdminHosts(body.AdminHosts); err != nil {
+		shared.SendResponse(w, r, http.StatusBadRequest, "adminHosts: "+err.Error())
+		return
+	}
 	if body.WatchModelsIntervalSec < 0 {
 		shared.SendResponse(w, r, http.StatusBadRequest, "watchModelsIntervalSec must be >= 0")
 		return
@@ -594,6 +601,7 @@ func (s *Server) handleAPIAppSettingsPut(w http.ResponseWriter, r *http.Request)
 		PlaygroundListen:       strings.TrimSpace(body.PlaygroundListen),
 		AdminAllow:             strings.TrimSpace(body.AdminAllow),
 		AdminOpen:              &adminOpen,
+		AdminHosts:             strings.TrimSpace(body.AdminHosts),
 		WatchModels:            &watchModels,
 		WatchModelsIntervalSec: body.WatchModelsIntervalSec,
 		UpdateCheck:            &updateCheck,
@@ -610,7 +618,7 @@ func (s *Server) handleAPIAppSettingsPut(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// No token in the log line, and no regen: nothing here feeds the config.
-	s.proxylog.Infof("config: app settings saved (listen=%q playground=%q adminAllow=%q adminOpen=%v watchModels=%v/%ds updateCheck=%v) - restart to apply",
-		next.Listen, next.PlaygroundListen, next.AdminAllow, adminOpen, watchModels, next.WatchModelsIntervalSec, updateCheck)
+	s.proxylog.Infof("config: app settings saved (listen=%q playground=%q adminAllow=%q adminOpen=%v adminHosts=%q watchModels=%v/%ds updateCheck=%v) - restart to apply",
+		next.Listen, next.PlaygroundListen, next.AdminAllow, adminOpen, next.AdminHosts, watchModels, next.WatchModelsIntervalSec, updateCheck)
 	writeJSON(w, map[string]string{"status": "ok", "note": "restart to apply"})
 }

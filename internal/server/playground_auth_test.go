@@ -135,6 +135,7 @@ func TestPlayground_InferenceKey(t *testing.T) {
 	}
 	hit := func(s *Server, addr, cookie string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/inference-key", nil)
+		r.Host = "localhost:8081"
 		r.RemoteAddr = addr
 		if cookie != "" {
 			r.AddCookie(&http.Cookie{Name: pgCookie, Value: cookie})

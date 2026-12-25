@@ -1248,7 +1248,7 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/extra-models", adminChain.ThenFunc(s.handleExtraModelsGet))
 	mux.Handle("PUT /api/extra-models", adminChain.ThenFunc(s.handleExtraModelsPut))
 
-	var h http.Handler = chain.New(CreateRequestLogMiddleware(s.proxylog), CreateCORSMiddleware()).Then(mux)
+	var h http.Handler = chain.New(CreateRequestLogMiddleware(s.proxylog), CreateCORSMiddleware(), s.createSiteGuardMiddleware()).Then(mux)
 	s.handler.Store(&h)
 }
 

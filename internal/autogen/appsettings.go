@@ -45,6 +45,10 @@ type AppSettings struct {
 	// password, so this hands config editing and the model hub to anyone who can
 	// reach the port. Restart to apply.
 	AdminOpen *bool `yaml:"adminOpen,omitempty"`
+	// AdminHosts is a comma-separated list of host names the dashboard may be
+	// opened under besides localhost, IPs and private names: the public name of a
+	// reverse proxy running on this machine. Restart to apply.
+	AdminHosts string `yaml:"adminHosts,omitempty"`
 	// TlsCertFile and TlsKeyFile serve the API and dashboard over HTTPS. Both
 	// are required together; the server refuses to start with one of them. Paths
 	// are read by the server process, so they must be readable by the account it
@@ -124,6 +128,9 @@ func mergeAppSettings(base, next AppSettings) AppSettings {
 	}
 	if next.AdminOpen != nil {
 		out.AdminOpen = next.AdminOpen
+	}
+	if next.AdminHosts != "" {
+		out.AdminHosts = next.AdminHosts
 	}
 	if next.TlsCertFile != "" {
 		out.TlsCertFile = next.TlsCertFile
