@@ -597,7 +597,9 @@ func (s *Server) handleAPIAppSettingsPut(w http.ResponseWriter, r *http.Request)
 		WatchModels:            &watchModels,
 		WatchModelsIntervalSec: body.WatchModelsIntervalSec,
 		UpdateCheck:            &updateCheck,
-		HfToken:                prev.HfToken,
+		// Not on the settings form: carried over so saving the form keeps it.
+		AdminHosts: prev.AdminHosts,
+		HfToken:    prev.HfToken,
 	}
 	switch {
 	case body.HfTokenClear:

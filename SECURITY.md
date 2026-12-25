@@ -32,6 +32,12 @@ authentication at all**. They are gated by *remote address*: loopback only, plus
 anything you add with `-admin-allow <cidr>`. This is deliberate: API keys gate
 the inference API, so enabling them can never lock you out of your own UI.
 
+A web page open in your browser also connects from your machine, so these routes
+and the playground's refuse any request a browser marks as sent by another
+website, and the admin surface does not answer under a public host name unless
+you list it with `-admin-host`. Only the inference API accepts calls from web
+apps on other sites.
+
 By design, anything that reaches the admin surface can run commands as you: the
 config editor sets model launch command lines, and the backend installer
 registers executables. **Treat admin access as equivalent to a shell.** Widening

@@ -42,6 +42,9 @@ func applyAppSettings(fs *flag.FlagSet, argvGiven map[string]bool, app autogen.A
 	if app.AdminAllow != "" {
 		set("admin-allow", app.AdminAllow)
 	}
+	if app.AdminHosts != "" {
+		set("admin-host", app.AdminHosts)
+	}
 	if app.AdminOpen != nil {
 		set("admin-open", strconv.FormatBool(*app.AdminOpen))
 	}

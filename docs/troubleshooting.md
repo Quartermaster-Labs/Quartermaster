@@ -17,4 +17,5 @@ Common issues and fixes:
 - **A client gets 401** -> its API key is missing, wrong, or sent in a header the server doesn't read (use `Authorization: Bearer`, Basic password, or `x-api-key`).
 - **A model is missing from a client's `/v1/models`** -> the key is scoped to a subset of models, or the port it connects to has its own catalog. See API keys and access.
 - **The dashboard is unreachable from another machine** -> that's deliberate: binding beyond loopback restricts the admin surface to this host. Add the network with `-admin-allow`.
+- **The dashboard says it was opened under a name it does not know** -> you reached it through a reverse proxy or a custom domain. Add that name with `-admin-host`. The check stops a website from pointing its own name at your machine.
 - **Config change didn't take effect** -> most settings apply live, but a running model keeps the arguments it launched with until it reloads; the staging card shows what's actually running. Changing a listener's bind address needs a restart.
