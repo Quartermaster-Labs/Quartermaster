@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"runtime"
 	"sync"
 	"unsafe"
 
@@ -57,6 +58,9 @@ var (
 	gtkBoxNew          func(orientation, spacing int32) ptr
 	gtkNoShowAll       func(widget ptr, v bool)
 	gtkShowAll         func(widget ptr)
+	gtkHide            func(widget ptr)
+	gtkIsVisible       func(widget ptr) bool
+	gtkDestroy         func(widget ptr)
 	gtkMinSize         func(widget ptr, w, h int32)
 	gtkAdd             func(container, widget ptr)
 	gtkShowURI         func(win ptr, uri string, time uint32, err ptr) bool
@@ -200,6 +204,9 @@ func loadGTK() error {
 		"gtk_box_new":                                    &gtkBoxNew,
 		"gtk_widget_set_no_show_all":                     &gtkNoShowAll,
 		"gtk_widget_show_all":                            &gtkShowAll,
+		"gtk_widget_hide":                                &gtkHide,
+		"gtk_widget_get_visible":                         &gtkIsVisible,
+		"gtk_widget_destroy":                             &gtkDestroy,
 		"gtk_widget_set_size_request":                    &gtkMinSize,
 		"gtk_container_add":                              &gtkAdd,
 		"gtk_show_uri_on_window":                         &gtkShowURI,
@@ -304,6 +311,29 @@ func newDataManager(dir string) ptr {
 		gValueSetString(unsafe.Pointer(&values[i]), dir)
 	}
 	return gObjectNewWith(wkDataManagerType(), 2, unsafe.Pointer(&names), unsafe.Pointer(&values))
+}
+
+// useActivationToken passes on the desktop's permission to come to the front. X11
+// has no such thing, and neither has a GTK built without Wayland.
+func useActivationToken(token string) {
+	if token == "" {
+		return
+	}
+	waylandType, err := purego.Dlsym(purego.RTLD_DEFAULT, "gdk_wayland_display_get_type")
+	if err != nil {
+		return
+	}
+	setID, err := purego.Dlsym(purego.RTLD_DEFAULT, "gdk_wayland_display_set_startup_notification_id")
+	if err != nil {
+		return
+	}
+	display := gdkDisplayDefault()
+	gtype, _, _ := purego.SyscallN(waylandType)
+	if gTypeIsA(display, gtype) {
+		id := cString(token)
+		purego.SyscallN(setID, display, uintptr(unsafe.Pointer(id)))
+		runtime.KeepAlive(id)
+	}
 }
 
 func cString(s string) *byte { return &append([]byte(s), 0)[0] }
