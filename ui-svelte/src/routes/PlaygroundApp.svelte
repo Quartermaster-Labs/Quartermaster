@@ -159,8 +159,8 @@
 {:else if !$me}
   <Login />
 {:else if !chatsLoaded}
-  <div class="h-screen flex items-center justify-center bg-background text-txtsecondary font-mono text-sm">
-    Loading…
+  <div class="h-screen flex items-center justify-center bg-background text-sm text-txtsecondary">
+    Reading your chats
   </div>
 {:else}
   <PlaygroundShell />

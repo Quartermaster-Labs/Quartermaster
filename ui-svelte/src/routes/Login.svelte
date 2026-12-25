@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Eye, EyeOff } from "lucide-svelte";
+  import LedMark from "../components/LedMark.svelte";
   import { login, signup, anyAccounts } from "../stores/playgroundAuth";
 
   // Two panes, one component: the fields are identical and the only differences
@@ -54,29 +55,20 @@
   }
 </script>
 
-<div class="h-screen flex items-center justify-center bg-background p-4">
-  <form
-    onsubmit={submit}
-    class="w-80 flex flex-col gap-3 p-6 rounded-lg border border-card-border bg-surface shadow-lg"
-  >
-    <div class="font-mono text-micro text-primary">Quartermaster</div>
-    <h1 class="font-mono text-lg font-bold text-txtmain">Playground</h1>
-    <p class="text-xs text-txtsecondary">
-      {signingUp
-        ? "Create an account to keep your chat history separate from other users on this machine."
-        : "Sign in to pick up your chat history."}
+<div class="flex h-screen overflow-y-auto bg-background p-4">
+  <form onsubmit={submit} class="m-auto flex w-80 max-w-full flex-col gap-3">
+    <LedMark pitch={5} class="mx-auto h-28 w-28" />
+    <h1 class="mt-2 text-center text-[1.375rem] font-semibold tracking-[-0.02em]">{signingUp ? "Create your account" : "Welcome back"}</h1>
+    <p class="mb-3 text-center text-sm text-txtsecondary">
+      {signingUp ? "It keeps your chats apart from those of other people on this machine." : "Sign in to pick up where you left off."}
     </p>
-    <input
-      class="px-3 py-2 rounded-md border border-card-border bg-background text-txtmain focus:outline-none focus:border-primary"
-      placeholder="Username"
-      autocomplete="username"
-      bind:value={username}
-    />
+    <input class="h-11 w-full rounded-xl bg-field px-4 text-sm text-txtmain outline-none placeholder:text-txtsecondary focus-visible:ring-2 focus-visible:ring-primary" placeholder="Username" aria-label="Username" autocomplete="username" bind:value={username} />
     <div class="relative">
       <input
         type={reveal ? "text" : "password"}
-        class="w-full pl-3 pr-10 py-2 rounded-md border border-card-border bg-background text-txtmain focus:outline-none focus:border-primary"
+        class="h-11 w-full rounded-xl bg-field px-4 text-sm text-txtmain outline-none placeholder:text-txtsecondary focus-visible:ring-2 focus-visible:ring-primary pr-11"
         placeholder="Password"
+        aria-label="Password"
         autocomplete={signingUp ? "new-password" : "current-password"}
         bind:value={password}
       />
@@ -85,54 +77,42 @@
         tabindex="-1"
         aria-label={reveal ? "Hide password" : "Show password"}
         title={reveal ? "Hide password" : "Show password"}
-        class="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 rounded text-txtsecondary hover:text-txtmain transition-colors"
+        class="icon-btn absolute right-1.5 top-1/2 -translate-y-1/2"
         onclick={() => (reveal = !reveal)}
       >
-        {#if reveal}
-          <EyeOff size={16} />
-        {:else}
-          <Eye size={16} />
-        {/if}
+        {#if reveal}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
       </button>
     </div>
     {#if signingUp}
       <input
         type={reveal ? "text" : "password"}
-        class="px-3 py-2 rounded-md border border-card-border bg-background text-txtmain focus:outline-none focus:border-primary"
-        placeholder="Confirm password"
+        class="h-11 w-full rounded-xl bg-field px-4 text-sm text-txtmain outline-none placeholder:text-txtsecondary focus-visible:ring-2 focus-visible:ring-primary"
+        placeholder="Password again"
+        aria-label="Password again"
         autocomplete="new-password"
         bind:value={confirm}
       />
     {/if}
     {#if tooShort}
-      <p class="text-xs text-txtsecondary">Use at least 6 characters.</p>
+      <p class="px-1 text-label text-txtsecondary">Use at least 6 characters.</p>
     {:else if mismatch}
-      <p class="text-xs text-error">Passwords do not match.</p>
+      <p class="px-1 text-label text-error">The passwords are not the same.</p>
     {/if}
     {#if error}
-      <p class="text-xs text-error">{error}</p>
+      <p class="px-1 text-label text-error" role="alert">{error}</p>
     {/if}
-    <button
-      type="submit"
-      disabled={busy || !ready}
-      class="px-3 py-2 rounded-md bg-primary text-white font-medium hover:opacity-90 transition-opacity disabled:opacity-40"
-    >
+    <button type="submit" disabled={busy || !ready} class="btn btn--primary mt-1 h-11 w-full justify-center">
       {#if busy}
-        {signingUp ? "Creating account…" : "Signing in…"}
+        {signingUp ? "Creating your account" : "Signing in"}
       {:else}
         {signingUp ? "Create account" : "Sign in"}
       {/if}
     </button>
-    <button
-      type="button"
-      class="text-xs text-txtsecondary hover:text-txtmain transition-colors"
-      onclick={() => switchMode(signingUp ? "login" : "signup")}
-    >
-      {signingUp ? "Already have an account? Sign in" : "No account? Create one"}
+    <button type="button" class="btn btn--quiet w-full justify-center" onclick={() => switchMode(signingUp ? "login" : "signup")}>
+      {signingUp ? "I have an account" : "Create an account"}
     </button>
-    <p class="pt-1 border-t border-card-border text-micro leading-relaxed text-txtsecondary">
-      This is a local account on this machine only. It keeps each person's chats, settings and
-      generated media separate; nothing is sent anywhere and there is no password recovery.
+    <p class="mt-3 text-center text-label text-txtsecondary">
+      The account exists only on this machine. Nothing is sent anywhere, and a lost password cannot be recovered.
     </p>
   </form>
 </div>
