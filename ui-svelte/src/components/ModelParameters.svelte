@@ -990,6 +990,12 @@
     { value: "ram", label: "RAM", detail: "No VRAM, some seconds per image" },
     { value: "none", label: "None", detail: "No image input on this id" },
   ];
+  // Only where the engine has the flag; one already chosen stays visible either way.
+  function withHybrid(list: SelectOption[], now: string | undefined): SelectOption[] {
+    if (!config?.mmprojHybridSupported && now !== "hybrid") return list;
+    const none = list.findIndex((o) => o.value === "none");
+    return [...list.slice(0, none), { value: "hybrid", label: "Hybrid", detail: config?.mmprojHybridSupported ? "Fast images, weights stay in RAM" : "This engine lacks it, runs as RAM" }, ...list.slice(none)];
+  }
   const DEVICE_SEL: SelectOption[] = [
     { value: "gpu", label: "GPU" },
     { value: "cpu", label: "CPU only" },
@@ -2723,7 +2729,7 @@
         {#if !v}<p class="cfg-note !pt-0">{splitSays}</p>{/if}
       {/if}
       {#if v ? v.name === "vision" || mmprojResolved || v.mmproj || v.mmprojFile : mmprojResolved}
-        {@render selRow(LLAMA.mmprojAt, v ? vf("mmproj") : plainField(() => mmprojMode, (x) => (mmprojMode = x)), v ? (v.name === "vision" ? MMPROJ_SEL_INHERIT : [{ value: "", label: MMPROJ_SEL.find((o) => o.value === mmprojMode)?.label ?? "RAM", detail: "Same as Default" }, ...MMPROJ_SEL_VARIANT]) : MMPROJ_SEL)}
+        {@render selRow(LLAMA.mmprojAt, v ? vf("mmproj") : plainField(() => mmprojMode, (x) => (mmprojMode = x)), withHybrid(v ? (v.name === "vision" ? MMPROJ_SEL_INHERIT : [{ value: "", label: withHybrid(MMPROJ_SEL, mmprojMode).find((o) => o.value === mmprojMode)?.label ?? "RAM", detail: "Same as Default" }, ...MMPROJ_SEL_VARIANT]) : MMPROJ_SEL, v ? v.mmproj : mmprojMode))}
       {/if}
       {#if v}
         {@render togRow(LLAMA.mmap, variantMmapOn(v), (on) => (v.mmap = on === variantMmapInherit(v) ? "" : on ? "on" : "off"))}

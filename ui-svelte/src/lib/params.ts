@@ -167,8 +167,8 @@ export const LLAMA = p({
     unset: "by how much room each GPU has",
   },
   mmprojAt: {
-    name: "mmproj offload", flag: "--mmproj-offload, --no-mmproj-offload", knobs: "mmprojOffload", keys: ["mmproj"],
-    help: "Where the vision projector lives. In RAM costs no VRAM, so the context and the offload stay what they were, and each image takes some seconds on the CPU. On the GPU images are read fastest, and every request pays for that VRAM, with or without an image. None: no image input.",
+    name: "mmproj offload", flag: "--mmproj-offload, --no-mmproj-offload, --mmproj-host-weights", knobs: "mmprojOffload", keys: ["mmproj"],
+    help: "Where the vision projector lives. In RAM costs no VRAM, so the context and the offload stay what they were, and each image takes some seconds on the CPU. On the GPU images are read fastest, and every request pays for that VRAM, with or without an image. Hybrid keeps the weights in RAM and reads images on the GPU, nearly as fast for about 0.8 GB; only some llama.cpp builds have it. None: no image input.",
     unset: "RAM. The vision variant: GPU",
   },
   mmproj: {
@@ -330,7 +330,7 @@ export function variantFacts(v: ModelVariant): string[] {
   add(v.kvInRam, "KV in RAM");
   add((v.parallel ?? 0) > 1, `${v.parallel} slots`);
   add(v.reasoningFmt === "off", "reasoning off");
-  add(v.mmproj, v.mmproj === "gpu" ? "mmproj on GPU" : v.mmproj === "ram" ? "mmproj in RAM" : "no mmproj");
+  add(v.mmproj, v.mmproj === "gpu" ? "mmproj on GPU" : v.mmproj === "ram" ? "mmproj in RAM" : v.mmproj === "hybrid" ? "mmproj hybrid" : "no mmproj");
   add(v.defaultSteps, `${v.defaultSteps} steps`);
   add(v.defaultCfg, `CFG ${v.defaultCfg}`);
   add(v.defaultWidth && v.defaultHeight, `${v.defaultWidth} x ${v.defaultHeight}`);
