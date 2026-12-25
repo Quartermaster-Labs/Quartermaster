@@ -453,7 +453,7 @@
       <div class="composer-shell shrink-0 mx-1">
         <div class="flex items-center justify-center gap-2">
           {#if hasModels}
-            <ModelSelector bind:value={$selectedModelStore} placeholder="Select a decision model…" disabled={running} category="decision" ghost dropUp />
+            <ModelSelector bind:value={$selectedModelStore} placeholder="Select a decision model…" disabled={running} category="decision" />
           {:else}
             <span class="px-2 text-[0.8125rem] text-txtsecondary truncate" use:tip={"Download one from Browse > Decision"}>No decision model</span>
           {/if}

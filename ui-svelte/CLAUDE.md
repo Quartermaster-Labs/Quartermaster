@@ -58,7 +58,7 @@ changing anything under `ui-svelte/`.
 |---|---|
 | `src/main.ts`, `src/App.svelte` | Entry point + root. `App.svelte` fetches `/api/mode` and renders either the dashboard shell (Sidebar + Router) **or** the standalone `PlaygroundApp`. |
 | `src/routes/PlaygroundApp.svelte` | Playground root: gates the app behind login (`playgroundAuth` `me`), hydrates server-backed chats/prefs, then mounts `PlaygroundShell`. |
-| `src/routes/PlaygroundShell.svelte` | Playground shell: `PlaygroundSidebar` (New chat, the rooms, then the saved threads of the room you are in; one component, folds to icons, a sheet on a phone), the open room, and the Settings modal (**General / Memory / Search / Prompt**). The threads of every kind go through `lib/playgroundThreads.ts`. See **Phone layout** under Conventions. |
+| `src/routes/PlaygroundShell.svelte` | Playground shell: `PlaygroundSidebar` (New chat, the rooms, then the saved threads of the room you are in; one component, folds to icons, a sheet on a phone), the open room, and the Settings dialog (**General / Memory / Web Search / System Prompt**). The threads of every kind go through `lib/playgroundThreads.ts`. See **Phone layout** under Conventions. |
 | `src/routes/Login.svelte` | Playground username/password sign-in **and** sign-up (hashed; unknown users are rejected, not registered). Opens on the sign-up pane when `GET /auth/accounts` says no account exists yet. |
 | `src/routes/` | Top-level pages mounted by the router. |
 | `src/components/` | Reusable UI components (panels, modals, gauges, charts, tooltips). |
@@ -71,6 +71,7 @@ changing anything under `ui-svelte/`.
 | `src/components/playground/` | The playground's per-mode interfaces and shared widgets. |
 | `src/stores/` | Backend state, SSE wiring, persisted prefs, theme, routing. |
 | `src/lib/` | Framework-agnostic helpers: API client modules, shared `types.ts`, markdown/histogram utilities, the `scrollFade` action. |
+| `forms.css` | Settings rows (`.cfg-*`) and the dialog frame (`.qm-dlg*`). |
 | `index.css` | Theme tokens, dark/light variables, shared component classes (`.btn`, `.seg`, `.card`, `.composer-*`, `.scroll-fade-y`). |
 | `site/` | The public GitHub Pages site — `build.mjs` (generator), `content.mjs` (landing copy), `styles.css`. Standalone: plain node + the repo's existing remark/rehype deps, no Svelte, no Vite. Its `/docs` half is the same wiki corpus as the Help modal. |
 | `vite.config.ts`, `svelte.config.js`, `tsconfig.json` | Build / compiler / TS configuration. |
@@ -510,6 +511,13 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   moves `position: fixed` dropdowns in older engines.
 - **A popup is `position: fixed`, placed by `lib/popupPlace.ts`.** An `absolute` one is cut by the first
   scrolling panel around it, sideways too: `overflow-y: auto` clips both ways.
+  A panel wider than its button (the model list) uses `placePanel` from the same file.
+- **One dialog frame: `components/Dialog.svelte`.** It owns Escape (front one only), focus, the backdrop
+  and the tab column that turns into a strip. `keep` is for one holding typed text: only its own buttons
+  close it. Confirm, WebPicker, WhatsNew and Capture stay native `showModal()` because they must paint
+  over every other layer; they borrow the look from the `.qm-dlg*` classes.
+- **Settings are `SettingRow`s in a `SettingGroup`**, styled by `forms.css`. That file is outside any
+  Tailwind layer, so a utility needs `!` to override it.
 - **Text beside a control needs a floor or a wrap.** A shrinking flex child turns a sentence into a
   one-word column (`KnobSlider`'s note did).
 - **Names come from the engine, explanations go in a tooltip.** Launch settings are all in

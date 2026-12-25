@@ -484,8 +484,6 @@
               placeholder="Select a transcription model…"
               disabled={isTranscribing || listening}
               category="transcribe"
-              ghost
-              dropUp
             />
           </div>
         </div>

@@ -182,13 +182,16 @@ restated what the Models page already shows.
 
 ## Settings (`components/SettingsModal.svelte` wrapping `routes/Settings.svelte`)
 
-**Not a route** — opened as a modal from the Sidebar (same pattern as Help/`WikiModal`). Holds
-the global config knobs, in a category side-nav: **Appearance**, **General** (memory budget —
-target VRAM / headroom / max RAM — **idle unload (ttl)** on its own row, the OOM guard, GPU usage,
-and the Advanced disclosure), **KV cache** (fleet-wide KV type + the slot KV-cache disk-save
-section), **Backends** (managed installs, the manual registry, **prompt enhancers**, LoRA folder) and **System**
-(software update, Windows startup, network, models-folder watching, Quartermaster update checks, HF token). All
+**Not a route**: a `Dialog` opened from the Sidebar (same pattern as Help/`WikiModal`), whose tabs
+pick the category `Settings.svelte` draws (`cat`): **Memory & Eviction** (memory budget with idle
+unload, GPU usage, the OOM guard, the Advanced fold), **KV Cache** (KV type for every model + the slot
+cache), **Backends** (managed installs, the registry, **prompt enhancers**, LoRA folder), **System**
+(update, startup and quit, network, models folder, online) and **Appearance**. All but Appearance are
 501-gated on `-generate`.
+
+Every setting is a `SettingRow` in a `SettingGroup` (name, control, one line; styles in `forms.css`,
+shared with `ModelParameters`). What it does, its default (`foot`) and its flag go in the row's tooltip;
+only warnings are written out on the page.
 
 Three save shapes, and the difference is worth knowing before adding a knob:
 
@@ -228,7 +231,7 @@ the row's. Per model because one rewriter is reused across checkpoints that want
 output. An empty field is filled at generate time with the enhancer detected beside the model, so
 `none` (not blank) is how you say no: blank means "use what was found".
 
-**Don't re-group the OOM guard card.** *Reserve (GB)* sits above the "shed idle models" toggle and
+**Don't re-group the OOM guard.** *Reserve (GB)* sits above the "Unload idle models" toggle and
 is never disabled by it, because the two are read by different halves of `vramGuard`: the toggle
 gates the post-load watchdog alone, while the reserve is subtracted in `ceilingGB()` — the
 **admission** ceiling, consulted on every spawn regardless. *Grace (s)* is the watchdog-only knob
@@ -306,7 +309,7 @@ for every headerless file, so they still have to be right.
 
 `lib/modelTable.ts` (pure, spec'd in `modelTable.test.ts`) does the rest. `quantOf` + `baseKey`
 collapse every **quant** of a model onto one row, and within a quant the shortest id is the base
-while its longer siblings become **variant** pills (same look as the playground `ModelSelector`).
+while its longer siblings become **variant** pills. (The playground's `ModelSelector` does the same with chips under the chosen row; its grouping is `lib/modelChoices.ts`.)
 
 `baseKey` truncates the id **at** the quant rather than splicing it out, because ctx tiers come
 after it (`…-Q4_K_M-32k`) and splicing would give every tier its own row. Quant pills switch which

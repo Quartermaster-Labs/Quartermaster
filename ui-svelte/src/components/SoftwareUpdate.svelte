@@ -1,6 +1,5 @@
 <script lang="ts">
-  // The Quartermaster build itself, in the same shape as the managed-backend
-  // cards below it: what is installed, what is available, one button to move
+  // The Quartermaster build itself, as one of the Settings groups: what is installed, what is available, one button to move
   // between them.
   //
   // The sidebar already carries an update button, but it only exists WHEN an
@@ -9,7 +8,8 @@
   // The state machine is shared with the sidebar (stores/update), so an update
   // started here shows its progress there and vice versa.
   import { onMount } from "svelte";
-  import { ArrowUpCircle, RefreshCw, ExternalLink, AlertTriangle, Check } from "lucide-svelte";
+  import { ArrowUpCircle, RefreshCw, ExternalLink } from "lucide-svelte";
+  import SettingGroup from "./SettingGroup.svelte";
   import { tip } from "../lib/tooltip";
   import { versionInfo } from "../stores/api";
   import {
@@ -63,128 +63,54 @@
   let checkedAgo = $derived($updateStatus?.checked_at?.startsWith("0001") ? "" : agoLabel($updateStatus?.checked_at));
 </script>
 
-<div class="mb-6">
-  <div class="flex items-baseline gap-2 mb-1">
-    <h6>Quartermaster</h6>
-    <span class="text-label text-txtsecondary truncate">
-      {$versionInfo.commit?.substring(0, 7) ?? ""}
-      {$versionInfo.build_date && $versionInfo.build_date !== "unknown" ? `· ${$versionInfo.build_date}` : ""}
+<SettingGroup title="Quartermaster" help="An update swaps the running program in place, without an installer. The previous one is kept beside it until the next start, so a bad update can be rolled back. Release builds check at the start and every six hours; a build from source has no release to compare with, so it never does.">
+  <div class="cfg-row">
+    <span class="cfg-name">
+      <span use:tip={[`Commit ${$versionInfo.commit?.substring(0, 7) ?? "unknown"}`, $versionInfo.build_date && $versionInfo.build_date !== "unknown" ? `Built ${$versionInfo.build_date}` : ""].filter(Boolean).join("\n")}>{$versionInfo.version}</span>
+      <span class="text-label {available ? 'text-primary' : 'text-txtsecondary'}">
+        {#if !checks}development build{:else if available}{latest} is available{:else if $updateStatus?.checked_at}up to date{/if}
+      </span>
     </span>
+    {#if releaseURL}
+      <a href={releaseURL} target="_blank" rel="noreferrer" class="icon-btn shrink-0" use:tip={"Release notes on GitHub"} aria-label="Open the release notes"><ExternalLink size={15} /></a>
+    {/if}
   </div>
-  <p class="text-micro text-txtsecondary mb-3">
-    Updates swap the running executable in place, with no installer and no wizard. The previous binary is kept beside it until
-    the next start, so a bad update can be rolled back.
-  </p>
 
-  <section class="rounded-xl bg-secondary/50">
-    <header class="flex items-center gap-2 px-3 py-2">
-      <span class="text-[0.8125rem] text-txtmain">Version</span>
-      <span
-        class="text-label text-txtsecondary"
-        use:tip={"The build running right now"}
-      >{$versionInfo.version}</span>
-
-      {#if !checks}
-        <span class="text-label text-txtsecondary">development build (never checks)</span>
-      {:else if available}
-        <span class="text-label text-primary">update: {latest}</span>
-      {:else if $updateStatus?.checked_at}
-        <span class="text-label text-txtsecondary inline-flex items-center gap-1">
-          <Check size={11} /> up to date
-        </span>
-      {/if}
-
-      {#if releaseURL}
-        <a
-          href={releaseURL}
-          target="_blank"
-          rel="noreferrer"
-          class="ml-auto shrink-0 text-txtsecondary hover:text-primary"
-          use:tip={"Release notes"}
-          aria-label="Open the release notes"
-        ><ExternalLink size={13} /></a>
-      {/if}
-    </header>
-
-    <div class="px-3 py-2.5 flex flex-col gap-2">
-      <div class="flex flex-wrap items-center gap-2 text-label">
+  {#if checks}
+    <div class="flex flex-wrap items-center gap-2 py-1">
+      {#if available && !blocked}
         <button
           type="button"
-          class="btn btn--sm inline-flex items-center gap-1"
-          disabled={$updateChecking || !checks}
-          use:tip={checks
-            ? "Ask GitHub now instead of waiting for the six-hourly check"
-            : "This build has no release to compare against"}
-          onclick={() => checkForUpdates()}
+          class="btn btn--sm btn--primary inline-flex items-center gap-1.5"
+          disabled={$updateBusy}
+          use:tip={manualRestart ? "Install it now; this install is supervised, so it switches over on the next service restart" : "Download, verify and swap in the new program, then restart"}
+          onclick={() => applyUpdate()}><ArrowUpCircle size={13} /> {$updateBusy ? label : `Update to ${latest}`}</button
         >
-          <RefreshCw size={12} class={$updateChecking ? "animate-spin" : ""} />
-          {$updateChecking ? "Checking…" : "Check for updates"}
-        </button>
-
-        {#if available && !blocked}
-          <button
-            type="button"
-            class="btn btn--sm btn--primary-outline inline-flex items-center gap-1"
-            disabled={$updateBusy}
-            use:tip={manualRestart
-              ? "Install it now; this install is supervised, so it switches over on the next service restart"
-              : "Download, verify and swap in the new binary, then restart"}
-            onclick={() => applyUpdate()}
-          ><ArrowUpCircle size={12} /> {$updateBusy ? label : `Update to ${latest}`}</button>
-        {/if}
-
-        <!-- The release notes in-app: what an offered update brings, or what
-             the running version changed when there is nothing to install. -->
-        {#if checks}
-          <button
-            type="button"
-            class="btn btn--sm"
-            onclick={() => whatsNewOpen.set(available ? "pending" : "installed")}
-          >{available ? "What's new" : "Release notes"}</button>
-        {/if}
-
-        {#if checkedAgo}
-          <span class="text-micro text-txtsecondary">checked {checkedAgo}</span>
-        {/if}
-      </div>
-
-      {#if $updateBusy}
-        <div class="flex flex-col gap-1">
-          <div class="h-1.5 rounded bg-card-border overflow-hidden">
-            <div class="h-full bg-primary transition-[width]" style={`width:${pct}%`}></div>
-          </div>
-          <span class="text-label text-txtsecondary">
-            {label}{manualRestart ? " · restart the service afterwards to switch over" : ""}
-          </span>
-        </div>
       {/if}
-
-      {#if $updateCheckError}
-        <span class="font-mono text-micro text-error">{$updateCheckError}</span>
-      {/if}
-
-      <!-- A release exists but this install cannot replace its own binary: a
-           container image, or an install directory this process cannot write.
-           Not an error — the update is real, it just has to come from wherever
-           this copy was installed from. -->
-      {#if available && blocked}
-        <div class="flex items-start gap-2 rounded-xl bg-warning/10 px-2 py-1.5 text-micro text-txtmain">
-          <AlertTriangle size={13} class="mt-0.5 shrink-0 text-warning" />
-          <span>
-            {latest} is available, but cannot be installed from here: {blocked}.
-            {#if releaseURL}
-              <a href={releaseURL} target="_blank" rel="noreferrer" class="underline hover:text-primary">Get it manually</a>.
-            {/if}
-          </span>
-        </div>
-      {/if}
-
-      {#if !checks}
-        <p class="text-micro text-txtsecondary">
-          A build from source reports no release version, so there is nothing to compare against and it is never told it
-          is out of date. Released builds check on start and every six hours.
-        </p>
-      {/if}
+      <button type="button" class="btn btn--sm inline-flex items-center gap-1.5" disabled={$updateChecking} use:tip={checkedAgo ? `Checked ${checkedAgo}` : "Ask GitHub now"} onclick={() => checkForUpdates()}>
+        <RefreshCw size={13} class={$updateChecking ? "animate-spin" : ""} />
+        {$updateChecking ? "Checking…" : "Check for updates"}
+      </button>
+      <!-- What an offered update brings, or what the running version changed. -->
+      <button type="button" class="btn btn--sm" onclick={() => whatsNewOpen.set(available ? "pending" : "installed")}>{available ? "What's new" : "Release notes"}</button>
     </div>
-  </section>
-</div>
+  {/if}
+
+  {#if $updateBusy}
+    <div class="flex flex-col gap-1 py-1">
+      <div class="h-1.5 overflow-hidden rounded-full bg-field"><div class="h-full rounded-full bg-primary transition-[width]" style={`width:${pct}%`}></div></div>
+      <span class="text-label text-txtsecondary">{label}{manualRestart ? ". Restart the service afterwards to switch over" : ""}</span>
+    </div>
+  {/if}
+  {#if $updateCheckError}<p class="cfg-note !text-error">{$updateCheckError}</p>{/if}
+
+  <!-- A release exists but this install cannot replace its own binary: a container
+       image, or a folder this process cannot write. Not an error: the update has to
+       come from wherever this copy was installed from. -->
+  {#if available && blocked}
+    <p class="cfg-warn">
+      {latest} cannot be installed from here: {blocked}.
+      {#if releaseURL}<a href={releaseURL} target="_blank" rel="noreferrer" class="underline hover:text-primary">Get it manually</a>.{/if}
+    </p>
+  {/if}
+</SettingGroup>

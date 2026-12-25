@@ -50,6 +50,7 @@
   import Menu from "./Menu.svelte";
   import LaunchArgsPanes from "./LaunchArgsPanes.svelte";
   import LaunchEnvPane from "./LaunchEnvPane.svelte";
+  import Dialog from "./Dialog.svelte";
   import Select, { type SelectOption } from "./Select.svelte";
   import Combobox, { type ComboOption } from "./Combobox.svelte";
   import Toggle from "./Toggle.svelte";
@@ -2165,7 +2166,7 @@
      On a variant, a row it sets itself is marked and has a way back. -->
 {#snippet nm(q: Param, extra?: Snippet)}
   <span class="cfg-name">
-    <span class="cfg-label" use:tip={tipOf(q)}>{q.name}</span>
+    <span class="cfg-label has-tip" use:tip={tipOf(q)}>{q.name}</span>
     {@render extra?.()}
     {#if !selectedV && q.knobs}{@render knobBadge(q.knobs)}{/if}
     {#if rowOwn(q)}
@@ -2448,7 +2449,7 @@
     </KnobSlider>
     {#if q === LLAMA.ctx && !selectedV}
       <label class="mt-1.5 flex w-fit items-center gap-2 text-label {ropeOn ? 'text-warning' : 'text-txtsecondary'}">
-        <Toggle size="sm" checked={ropeOn} onchange={toggleRope} disabled={knobOwned("ropeScaling")} /> <span class="cfg-label" use:tip={paramTip(LLAMA.rope)}>{LLAMA.rope.name}</span>
+        <Toggle size="sm" checked={ropeOn} onchange={toggleRope} disabled={knobOwned("ropeScaling")} /> <span class="cfg-label has-tip" use:tip={paramTip(LLAMA.rope)}>{LLAMA.rope.name}</span>
         {#if ctxOverNative}<span>{(Math.ceil((ctx / nativeCtx) * 2) / 2).toFixed(1)}x the trained {fmtCtx(nativeCtx)}</span>{/if}
         {@render knobBadge("ropeScaling")}
       </label>
@@ -2879,7 +2880,7 @@
       <section>
         <h2 class="cfg-head">Prompt enhancer</h2>
         <div class="cfg-row">
-          <span class="cfg-name"><span class="cfg-label" use:tip={videoMode
+          <span class="cfg-name"><span class="cfg-label has-tip" use:tip={videoMode
                 ? "Id of a chat model that rewrites this model's prompt into a more precise one before rendering. Used when the request carries no first-frame reference, and for first-frame renders too unless the field below names a different one. Any model id is accepted; the suggestions are the enhancers configured in Settings, which is also where each one's fixed system prompt lives. The Video tab then offers an Enhance button that shows you the rewrite before you render it. Never applied automatically. Worth setting for LTX, which was trained on long single-paragraph audio-visual captions and degrades on a short prompt: Lightricks drives it with a stock Gemma-4-E2B-it and ships the two system prompts (gemma4_t2v / gemma4_i2v) in the LTX-2 repo."
                 : "Id of a chat model that rewrites this model's prompt into a more precise one before rendering. Used when the request carries no reference image, and for img2img too unless the field below names a different one. Any model id is accepted; the suggestions are the enhancers configured in Settings, which is also where each one's fixed system prompt lives. The Images tab then offers an Enhance button that shows you the rewrite before you render it. Never applied automatically."}>Prompt enhancer ({videoMode ? "text-to-video" : "txt2img"})</span></span>
           <div class="cfg-under flex items-center gap-2 !pb-1">
@@ -2939,7 +2940,7 @@
         </div>
 
         <div class="cfg-row">
-          <span class="cfg-name"><span class="cfg-label" use:tip={videoMode
+          <span class="cfg-name"><span class="cfg-label has-tip" use:tip={videoMode
                 ? "Used instead of the one above when the request carries a first-frame reference. The two are not interchangeable: this one has to describe a frame that already exists and narrate forward from it, the other composes a shot from nothing. It should be a vision enhancer, since it is shown the frame. Leave empty to use the text-to-video enhancer in both directions."
                 : "Used instead of the one above when the request carries a reference image. Qwen ships the pair (PE-T2I, PE-I2I) and they are not interchangeable: the img2img one rewrites an instruction about a picture that already exists, the txt2img one composes a scene from nothing. Leave empty to use the txt2img enhancer in both directions."}>Prompt enhancer ({videoMode ? "first frame" : "img2img"})</span></span>
           <div class="cfg-under flex items-center gap-2 !pb-1">
@@ -3061,55 +3062,17 @@
 {/snippet}
 
 {#if promptDialogDir}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
-    <!-- bg-surface, not bg-card: there is no --color-card token, so bg-card
-         resolves to nothing and the panel (and everything on it) shows the
-         editor through the scrim. -->
-    <div
-      class="w-full max-w-2xl rounded-lg border border-card-border bg-surface text-txtmain shadow-xl p-4 flex flex-col gap-3"
-    >
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold">
-          System prompt: {promptDialogDir === "t2i" ? "txt2img" : "img2img"} enhancer
-        </h3>
-        <button
-          type="button"
-          class="text-txtsecondary hover:text-txtmain"
-          aria-label="Close"
-          onclick={() => (promptDialogDir = "")}><X size={16} /></button
-        >
-      </div>
-      <p class="text-micro text-txtsecondary">
-        Sent as the system message of the rewrite request, for this image model only. Empty falls
-        back to the Settings row's prompt, and a rewriter with no prompt at all answers the
-        instruction instead of rewriting it.
-      </p>
-      <textarea
-        bind:value={promptDraft}
-        spellcheck="false"
-        rows="14"
-        class="cfg-input font-mono text-xs resize-y bg-background"
-        aria-label="Enhancer system prompt"
-      ></textarea>
-      <div class="flex justify-end gap-2">
-        <button
-          type="button"
-          class="px-2.5 py-1 rounded text-xs text-txtsecondary hover:text-txtmain"
-          onclick={() => (promptDraft = "")}>Clear</button
-        >
-        <button
-          type="button"
-          class="px-2.5 py-1 rounded text-xs text-txtsecondary hover:text-txtmain"
-          onclick={() => (promptDialogDir = "")}>Cancel</button
-        >
-        <button
-          type="button"
-          class="px-2.5 py-1 rounded text-xs font-semibold bg-primary text-white"
-          onclick={savePromptDialog}>Apply</button
-        >
-      </div>
-    </div>
-  </div>
+  <Dialog title="System prompt of the {promptDialogDir === 't2i' ? 'txt2img' : 'img2img'} enhancer" width={46} keep onclose={() => (promptDialogDir = "")}>
+    <p class="cfg-note !pt-0">
+      Sent as the system message of the rewrite request, for this image model only. Empty falls back to the Settings row's prompt, and a rewriter with no prompt at all answers the instruction instead of rewriting it.
+    </p>
+    <textarea bind:value={promptDraft} spellcheck="false" rows="14" class="cfg-input mt-1 w-full resize-y !rounded-2xl !px-4 !py-3 font-mono" aria-label="Enhancer system prompt"></textarea>
+    {#snippet foot()}
+      <button type="button" class="btn mr-auto" onclick={() => (promptDraft = "")}>Clear</button>
+      <button type="button" class="btn" onclick={() => (promptDialogDir = "")}>Cancel</button>
+      <button type="button" class="btn btn--primary" onclick={savePromptDialog}>Apply</button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
@@ -3186,61 +3149,7 @@
     position: relative;
   }
 
-  /* ---- Rows ---- */
-  /* As many columns as fit; a group stays in one piece. */
-  .cfg-cols {
-    columns: 19rem;
-    column-gap: 2.75rem;
-  }
-  .cfg-cols > :global(section) {
-    break-inside: avoid;
-    padding-bottom: 1rem;
-  }
-  .cfg-head {
-    margin-bottom: 0.1875rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-  .cfg :global(.cfg-row) {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 0.5rem;
-    min-height: 2.25rem;
-    break-inside: avoid;
-    font-size: 0.875rem;
-  }
-  .cfg-name {
-    display: flex;
-    flex: 1 1 6rem;
-    align-items: center;
-    gap: 0.375rem;
-    min-width: 0;
-    line-height: 1.125rem;
-  }
-  .cfg-label {
-    min-width: 0;
-    cursor: help;
-    text-decoration: underline dotted transparent;
-    text-underline-offset: 0.25rem;
-    transition: text-decoration-color 150ms;
-  }
-  .cfg-row:hover .cfg-label,
-  .cfg-label:hover {
-    text-decoration-color: var(--color-txtsecondary);
-  }
-  .cfg-row > :global(.qm-select) {
-    flex: 0 1 9.5rem;
-    min-width: 0;
-  }
-  /* As tall as the number boxes, so stacked ones do not touch. */
-  .cfg-row :global(.qm-select-trigger) {
-    min-height: 1.875rem;
-    padding-inline: 0.625rem 0.5rem;
-    border-radius: 0.625rem;
-    font-size: 0.8125rem;
-  }
+  /* ---- Rows: forms.css has the plain ones ---- */
   .cfg-spec,
   .cfg-stack {
     padding-top: 0.5rem;
@@ -3259,54 +3168,12 @@
   .cfg-half + .cfg-half {
     margin-left: 0.125rem;
   }
-  .cfg-text > .cfg-name {
-    flex: 0 1 auto;
-    max-width: 50%;
-  }
-  .cfg-ctl {
-    display: flex;
-    flex: 1 1 9rem;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-  }
-  .cfg-under {
-    flex: 1 0 100%;
-    min-width: 0;
-    padding-bottom: 0.5rem;
-  }
   .cfg-auto {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     font-size: 0.8125rem;
     color: var(--color-txtsecondary);
-  }
-  .cfg-note {
-    padding: 0.25rem 0 0.375rem;
-    font-size: 0.8125rem;
-    line-height: 1.1875rem;
-    color: var(--color-txtsecondary);
-  }
-  .cfg-input {
-    min-height: 1.875rem;
-    padding: 0.125rem 0.625rem;
-    border: 1px solid transparent;
-    border-radius: 0.625rem;
-    background: var(--color-field);
-    color: var(--color-txtmain);
-    font-size: 0.8125rem;
-  }
-  .cfg-num {
-    flex: none;
-    width: 5.25rem;
-  }
-  .cfg-input:focus-visible {
-    border-color: var(--color-primary);
-    outline: none;
-  }
-  .cfg-input:disabled {
-    opacity: 0.4;
   }
 
   /* ---- On a variant: its own settings stand out, the rest is Default's ---- */
@@ -3371,31 +3238,5 @@
     flex: 1 0 100%;
     min-width: 0;
     padding-bottom: 0.75rem;
-  }
-  .cfg :global(.cfg-fold) {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.375rem 0;
-    font-size: 0.875rem;
-    color: var(--color-txtsecondary);
-    cursor: pointer;
-    list-style: none;
-  }
-  .cfg :global(.cfg-fold::before) {
-    content: "";
-    width: 0.4375rem;
-    height: 0.4375rem;
-    margin: 0 0.1875rem;
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: rotate(-45deg);
-    transition: transform 150ms;
-  }
-  .cfg :global(details[open] > .cfg-fold::before) {
-    transform: rotate(45deg);
-  }
-  .cfg :global(.cfg-fold:hover) {
-    color: var(--color-txtmain);
   }
 </style>

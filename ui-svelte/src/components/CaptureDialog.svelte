@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { X } from "lucide-svelte";
   import { decodeBody, parseSSEChat, type SSEChat } from "../lib/captureText";
   import type { ReqRespCapture } from "../lib/types";
 
@@ -161,38 +162,30 @@
 <dialog
   bind:this={dialogEl}
   onclose={handleDialogClose}
-  class="bg-surface text-txtmain rounded-lg shadow-xl max-w-[80%] w-full max-h-[calc(90vh/var(--qm-scale))] p-0 backdrop:bg-black/50 m-auto"
+  class="qm-dlg m-auto w-full max-w-[60rem] p-0 backdrop:bg-black/50 [&:not([open])]:!hidden"
 >
   {#if capture}
-    <div class="flex flex-col max-h-[calc(90vh/var(--qm-scale))]">
-      <div
-        class="flex justify-between items-center p-4 border-b border-card-border"
-      >
-        <h2 class="text-xl font-bold pb-0">{pending ? "In flight" : `Capture #${capture.id + 1}`}{#if capture.req_path} <span class="text-base font-mono font-normal text-txtsecondary">{capture.req_path}</span>{/if}</h2>
-        <button
-          onclick={() => dialogEl?.close()}
-          class="text-txtsecondary hover:text-txtmain text-2xl leading-none"
-        >
-          &times;
-        </button>
+    <div class="qm-dlg-main max-h-[calc(88vh/var(--qm-scale))]">
+      <div class="qm-dlg-top">
+        <h2 class="qm-dlg-title">{pending ? "Running request" : `Request ${capture.id + 1}`}</h2>
+        {#if capture.req_path}<span class="truncate font-mono text-label text-txtsecondary">{capture.req_path}</span>{/if}
+        <button type="button" onclick={() => dialogEl?.close()} class="icon-btn ml-auto shrink-0" aria-label="Close"><X size={17} /></button>
       </div>
 
-      <div class="overflow-y-auto flex-1 p-4 space-y-4 pretty-scroll">
-        <!-- Request Headers -->
+      <div class="qm-dlg-body pretty-scroll space-y-3">
+        <!-- Request headers -->
         <details class="group" open>
-          <summary
-            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
-          >
-            Request Headers
+          <summary class="cfg-fold font-semibold !text-txtmain">
+            Request headers
           </summary>
           <div
-            class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-48 pretty-scroll"
+            class="mt-1 rounded-2xl bg-field overflow-auto max-h-48 pretty-scroll"
           >
-            <table class="w-full text-sm">
+            <table class="w-full border-0 text-label [&_td]:border-0 [&_td:first-child]:w-px [&_td:first-child]:pr-6">
               <tbody>
                 {#each Object.entries(capture.req_headers || {}) as [key, value]}
-                  <tr class="border-b border-card-border-inner last:border-0">
-                    <td class="px-3 py-1 font-mono text-primary whitespace-nowrap"
+                  <tr class="">
+                    <td class="px-3 py-1 font-mono text-txtsecondary whitespace-nowrap align-top"
                       >{key}</td
                     >
                     <td class="px-3 py-1 font-mono break-all">{value}</td>
@@ -203,52 +196,48 @@
           </div>
         </details>
 
-        <!-- Request Body -->
+        <!-- Request body -->
         <details class="group" open>
-          <summary
-            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
-          >
-            Request Body
+          <summary class="cfg-fold font-semibold !text-txtmain">
+            Request body
           </summary>
           {#if requestBodyRaw}
             <div class="mt-2 flex items-center justify-between">
-              <div class="flex gap-1">
+              <div class="seg !bg-field">
                 {#if isRequestJson}
                   <button
-                    class="tab-btn"
-                    class:tab-btn-active={reqBodyTab === "pretty"}
+                    aria-pressed={reqBodyTab === "pretty"}
                     onclick={() => (reqBodyTab = "pretty")}>Pretty</button
                   >
                   <button
-                    class="tab-btn"
-                    class:tab-btn-active={reqBodyTab === "raw"}
+                    aria-pressed={reqBodyTab === "raw"}
                     onclick={() => (reqBodyTab = "raw")}>Raw</button
                   >
                 {/if}
               </div>
               <button
-                class="tab-btn"
+                class="btn btn--sm"
                 onclick={() =>
                   copyToClipboard(displayedRequestBody, "req")}
               >
                 {#if copiedReq}
-                  Copied!
+                  Copied
                 {:else}
                   Copy
                 {/if}
               </button>
             </div>
             <div
-              class="mt-1 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
               <pre
-                class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedRequestBody}</pre>
+                class="px-4 py-3 text-label font-mono whitespace-pre-wrap break-all">{displayedRequestBody}</pre>
             </div>
           {:else}
             <div
-              class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
-              <pre class="p-3 text-sm font-mono whitespace-pre-wrap break-all"
+              <pre class="px-4 py-3 text-label font-mono whitespace-pre-wrap break-all"
                 >(empty)</pre
               >
             </div>
@@ -260,21 +249,19 @@
             Still running - no response yet. It lands in Activity when it finishes.
           </p>
         {:else}
-        <!-- Response Headers -->
+        <!-- Response headers -->
         <details class="group" open>
-          <summary
-            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
-          >
-            Response Headers
+          <summary class="cfg-fold font-semibold !text-txtmain">
+            Response headers
           </summary>
           <div
-            class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-48 pretty-scroll"
+            class="mt-1 rounded-2xl bg-field overflow-auto max-h-48 pretty-scroll"
           >
-            <table class="w-full text-sm">
+            <table class="w-full border-0 text-label [&_td]:border-0 [&_td:first-child]:w-px [&_td:first-child]:pr-6">
               <tbody>
                 {#each Object.entries(capture.resp_headers || {}) as [key, value]}
-                  <tr class="border-b border-card-border-inner last:border-0">
-                    <td class="px-3 py-1 font-mono text-primary whitespace-nowrap"
+                  <tr class="">
+                    <td class="px-3 py-1 font-mono text-txtsecondary whitespace-nowrap align-top"
                       >{key}</td
                     >
                     <td class="px-3 py-1 font-mono break-all">{value}</td>
@@ -285,18 +272,16 @@
           </div>
         </details>
 
-        <!-- Response Body -->
+        <!-- Response body -->
         <details class="group" open>
-          <summary
-            class="cursor-pointer font-semibold text-sm text-txtsecondary hover:text-txtmain"
-          >
-            Response Body
+          <summary class="cfg-fold font-semibold !text-txtmain">
+            Response body
           </summary>
           {#if capture.resp_thumbs?.length}
             <!-- Image routes keep a thumbnail per result rather than the
                  megabytes of base64 the body carried (capturethumbs.go).
                  The checkerboard shows a cut-out's alpha as alpha. -->
-            <div class="mt-2 bg-background rounded border border-card-border p-3 flex flex-wrap justify-center gap-3">
+            <div class="mt-1 rounded-2xl bg-field p-3 flex flex-wrap justify-center gap-3">
               {#each capture.resp_thumbs as thumb, i (i)}
                 <img
                   src={`data:${thumb.mime};base64,${thumb.data}`}
@@ -308,7 +293,7 @@
             <p class="mt-1 text-xs text-txtsecondary">Preview, downscaled. The full image is not kept.</p>
           {:else if isResponseImage && capture.resp_body}
             <div
-              class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
               <div class="p-3 flex justify-center">
                 <img
@@ -320,42 +305,39 @@
             </div>
           {:else if isSSE || isResponseText}
             <div class="mt-2 flex items-center justify-between">
-              <div class="flex gap-1">
+              <div class="seg !bg-field">
                 {#if isSSE}
                   <button
-                    class="tab-btn"
-                    class:tab-btn-active={respBodyTab === "chat"}
+                    aria-pressed={respBodyTab === "chat"}
                     onclick={() => (respBodyTab = "chat")}>Chat</button
                   >
                 {/if}
                 {#if isResponseJson}
                   <button
-                    class="tab-btn"
-                    class:tab-btn-active={respBodyTab === "pretty"}
+                    aria-pressed={respBodyTab === "pretty"}
                     onclick={() => (respBodyTab = "pretty")}>Pretty</button
                   >
                 {/if}
                 {#if isSSE || isResponseJson}
                   <button
-                    class="tab-btn"
-                    class:tab-btn-active={respBodyTab === "raw"}
+                    aria-pressed={respBodyTab === "raw"}
                     onclick={() => (respBodyTab = "raw")}>Raw</button
                   >
                 {/if}
               </div>
               <button
-                class="tab-btn"
+                class="btn btn--sm"
                 onclick={() => copyToClipboard(getCopyText(), "resp")}
               >
                 {#if copiedResp}
-                  Copied!
+                  Copied
                 {:else}
                   Copy
                 {/if}
               </button>
             </div>
             <div
-              class="mt-1 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
               {#if respBodyTab === "chat"}
                 <div class="p-3 text-sm space-y-3">
@@ -389,12 +371,12 @@
                 </div>
               {:else}
                 <pre
-                  class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedResponseBody || "(empty)"}</pre>
+                  class="px-4 py-3 text-label font-mono whitespace-pre-wrap break-all">{displayedResponseBody || "(empty)"}</pre>
               {/if}
             </div>
           {:else if responseBodyRaw}
             <div
-              class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
               <div class="p-3 text-sm text-txtsecondary italic">
                 (binary data - {responseContentType || "unknown content type"})
@@ -402,18 +384,15 @@
             </div>
           {:else}
             <div
-              class="mt-2 bg-background rounded border border-card-border overflow-auto max-h-96 pretty-scroll"
+              class="mt-1 rounded-2xl bg-field overflow-auto max-h-96 pretty-scroll"
             >
-              <pre class="p-3 text-sm font-mono">(empty)</pre>
+              <pre class="px-4 py-3 text-label font-mono">(empty)</pre>
             </div>
           {/if}
         </details>
         {/if}
       </div>
 
-      <div class="p-4 border-t border-card-border flex justify-end">
-        <button onclick={() => dialogEl?.close()} class="btn"> Close </button>
-      </div>
     </div>
   {:else}
     <div class="flex flex-col items-center justify-center p-12">
@@ -429,24 +408,5 @@
 <style>
   .thumb-checker {
     background: repeating-conic-gradient(var(--color-secondary) 0% 25%, transparent 0% 50%) 0 0 / 16px 16px;
-  }
-  .tab-btn {
-    padding: 2px 10px;
-    font-size: 0.75rem;
-    border-radius: 4px;
-    color: var(--color-txtsecondary);
-    cursor: pointer;
-    border: 1px solid transparent;
-    background: transparent;
-    transition: all 0.15s;
-  }
-  .tab-btn:hover {
-    color: var(--color-txtmain);
-    background: var(--color-secondary);
-  }
-  .tab-btn-active {
-    color: var(--color-primary);
-    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-    border-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
   }
 </style>

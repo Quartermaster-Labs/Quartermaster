@@ -876,7 +876,7 @@
                   {/if}
                 {/if}
                 <div class="ml-auto min-w-0 max-w-[60%]">
-                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select a video model…" category="video" ghost />
+                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select a video model…" category="video" />
                 </div>
               </div>
             </div>

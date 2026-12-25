@@ -3,6 +3,7 @@
   // window leaves the server running and there is no icon to exit from.
   import { askConfirm } from "../lib/confirm";
   import { isNative } from "../lib/native";
+  import SettingRow from "./SettingRow.svelte";
 
   let quitting = $state(false);
   let error = $state("");
@@ -31,16 +32,8 @@
 <!-- The app window only: a browser may be on another machine, which the server
      refuses. -->
 {#if isNative}
-  <div class="mt-6">
-    <h6 class="mb-3">Quit</h6>
-    <div class="flex items-center justify-between gap-4 rounded border border-card-border bg-surface p-3">
-      <span class="min-w-0 text-micro text-txtsecondary">
-        Closing the window keeps Quartermaster running. This stops it.
-      </span>
-      <button class="btn btn--sm btn--danger-outline shrink-0" disabled={quitting} onclick={quit}>
-        {quitting ? "Quitting…" : "Quit Quartermaster"}
-      </button>
-    </div>
-    {#if error}<p class="mt-2 text-micro text-error">{error}</p>{/if}
-  </div>
+  <SettingRow as="div" label="Quit Quartermaster" help="Closing the window keeps Quartermaster running. This stops the server and unloads every model.">
+    <button class="btn btn--sm btn--danger-outline shrink-0" disabled={quitting} onclick={quit}>{quitting ? "Quitting…" : "Quit"}</button>
+  </SettingRow>
+  {#if error}<p class="cfg-note !text-error">{error}</p>{/if}
 {/if}

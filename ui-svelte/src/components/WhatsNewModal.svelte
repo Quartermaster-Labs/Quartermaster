@@ -104,7 +104,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   bind:this={dialogEl}
-  class="m-auto flex max-h-[min(80vh,44rem)] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-card-border bg-surface p-0 text-txtmain shadow-xl backdrop:bg-black/50 [&:not([open])]:hidden"
+  class="qm-dlg m-auto max-h-[min(calc(80vh/var(--qm-scale)),44rem)] w-full max-w-[40rem] flex-col p-0 backdrop:bg-black/50 [&:not([open])]:!hidden"
   aria-label="What's new"
   oncancel={(e) => {
     e.preventDefault();
@@ -112,21 +112,21 @@
   }}
   onclick={(e) => e.target === dialogEl && close()}
 >
-  <header class="flex items-baseline gap-2 border-b border-card-border-inner px-4 py-3">
-    <h3 class="text-sm font-semibold">{mode === "installed" ? `Updated to ${current}` : "What's new"}</h3>
-    <span class="font-mono text-micro text-txtsecondary">
+  <header class="qm-dlg-top">
+    <h2 class="qm-dlg-title">{mode === "installed" ? `Updated to ${current}` : "What's new"}</h2>
+    <span class="text-label text-txtsecondary">
       {#if mode === "pending"}
-        {current} → {latest}{shown.length > 1 ? ` · ${shown.length} releases` : ""}
+        {current} → {latest}{shown.length > 1 ? `, ${shown.length} releases` : ""}
       {:else if shown.length > 1}
         {shown.length} releases since {seenAtOpen}
       {/if}
     </span>
-    <button type="button" class="btn btn--icon btn--ghost ml-auto self-center" aria-label="Close" onclick={close}>
-      <X size={14} />
+    <button type="button" class="icon-btn ml-auto shrink-0" aria-label="Close" onclick={close}>
+      <X size={17} />
     </button>
   </header>
 
-  <div class="min-h-24 flex-1 overflow-y-auto px-4 py-2 pretty-scroll">
+  <div class="qm-dlg-body pretty-scroll min-h-24">
     {#if error}
       <p class="py-4 text-label text-error">{error}</p>
     {:else if !all}
@@ -135,43 +135,43 @@
       <p class="py-4 text-label text-txtsecondary">No release notes were published for this version.</p>
     {:else}
       {#each rendered as r (r.note.version)}
-        <section class="border-b border-card-border-inner py-3 last:border-b-0">
+        <section class="pb-5">
           <div class="flex items-baseline gap-2">
             <a
               href={r.note.html_url}
               target="_blank"
               rel="noreferrer"
-              class="font-mono text-xs font-semibold text-primary hover:underline">{r.note.version}</a
+              class="font-semibold hover:underline">{r.note.version}</a
             >
-            <span class="text-micro text-txtsecondary">{dateLabel(r.note.published_at)}</span>
+            <span class="text-label text-txtsecondary">{dateLabel(r.note.published_at)}</span>
           </div>
           {#if r.html}
-            <div class="release-notes text-xs text-txtmain">
+            <div class="release-notes text-sm">
               <!-- eslint-disable-next-line svelte/no-at-html-tags -->
               {@html r.html}
             </div>
           {:else}
-            <p class="mt-1 text-micro text-txtsecondary">No notes.</p>
+            <p class="mt-1 text-label text-txtsecondary">No notes.</p>
           {/if}
         </section>
       {/each}
     {/if}
   </div>
 
-  <footer class="flex items-center gap-2 border-t border-card-border-inner px-4 py-3">
+  <footer class="qm-dlg-foot">
     {#if mode === "pending" && available}
-      <span class="min-w-0 flex-1 text-micro text-txtsecondary">{installNote}</span>
+      <span class="min-w-0 flex-1 text-label text-txtsecondary">{installNote}</span>
       {#if releaseURL}
-        <a href={releaseURL} target="_blank" rel="noreferrer" class="btn btn--sm inline-flex items-center gap-1">
+        <a href={releaseURL} target="_blank" rel="noreferrer" class="btn inline-flex items-center gap-1">
           <ExternalLink size={12} /> GitHub
         </a>
       {/if}
       {#if !blocked}
-        <button type="button" class="btn btn--sm btn--primary" disabled={$updateBusy} onclick={install}>Install {latest}</button>
+        <button type="button" class="btn btn--primary" disabled={$updateBusy} onclick={install}>Install {latest}</button>
       {/if}
     {:else}
       <span class="flex-1"></span>
-      <button type="button" class="btn btn--sm btn--primary" onclick={close}>Got it</button>
+      <button type="button" class="btn btn--primary" onclick={close}>Got it</button>
     {/if}
   </footer>
 </dialog>
@@ -182,7 +182,7 @@
   .release-notes :global(h1),
   .release-notes :global(h2),
   .release-notes :global(h3) {
-    font-size: 0.78rem;
+    font-size: 0.875rem;
     font-weight: 600;
     margin: 0.6rem 0 0.25rem;
   }
@@ -207,7 +207,7 @@
   }
   .release-notes :global(code) {
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
     background: var(--color-secondary);
     border-radius: 0.25rem;
     padding: 0.05rem 0.25rem;
@@ -218,7 +218,7 @@
   }
   .release-notes :global(summary) {
     cursor: pointer;
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
   }
   .release-notes :global(img) {
     max-width: 100%;

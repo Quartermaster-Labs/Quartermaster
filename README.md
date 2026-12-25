@@ -231,7 +231,7 @@ the expert cache and the context.
 - **Defaults measured, not guessed.** MTP drafting, the prompt chunk and the RAM floor start from
   values benchmarked on Qwen4-35B-A3B, which runs a 256K context on a 24 GB card at about 100-130
   tokens/s.
-- **Batch slots, KV streaming, variants and the KV-cache disk save** all work on Strata models.
+- **Batch slots, KV streaming, variants and the slot cache** all work on Strata models.
 
 Setup and every setting are in the [Strata guide](docs/strata.md).
 

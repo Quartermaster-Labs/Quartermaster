@@ -51,7 +51,10 @@
   import { themeMode } from "../stores/theme";
   import { newChatId } from "../stores/chatHistory";
   import { askConfirm } from "../lib/confirm";
-  import { Plus, Trash2, Settings, HelpCircle, SlidersHorizontal, Search, FileText, Pencil, BrainCircuit, RefreshCw, Square, Menu, Volume2 } from "lucide-svelte";
+  import { ArrowDown, ArrowUp, Plus, Trash2, SlidersHorizontal, Search, FileText, Pencil, BrainCircuit, RefreshCw, Square, Menu, Volume2 } from "lucide-svelte";
+  import Dialog from "../components/Dialog.svelte";
+  import SettingRow from "../components/SettingRow.svelte";
+  import { modelTitle } from "../lib/modelName";
   import WikiModal from "../components/WikiModal.svelte";
   import ChatInterface from "../components/playground/ChatInterface.svelte";
   import Select from "../components/Select.svelte";
@@ -71,7 +74,7 @@
   // Which settings category the modal's side-nav has selected.
   type SettingsCat = "general" | "memory" | "search" | "prompt";
   let settingsCat = $state<SettingsCat>("general");
-  const settingsCats: { id: SettingsCat; label: string; icon: typeof Settings }[] = [
+  const settingsCats: { id: SettingsCat; label: string; icon: typeof Search }[] = [
     { id: "general", label: "General", icon: SlidersHorizontal },
     { id: "memory", label: "Memory", icon: BrainCircuit },
     { id: "search", label: "Web Search", icon: Search },
@@ -525,555 +528,253 @@
   </main>
 </div>
 
-<!-- Settings - categorized: a left side-nav jumps between panels on the right. -->
+{#snippet memBox()}
+  <div class="flex flex-col gap-2 rounded-2xl bg-field p-3">
+    <textarea class="cfg-input min-h-20 w-full resize-y !bg-transparent !p-0" placeholder="Something worth remembering across conversations" aria-label="Memory" bind:value={memDraft}></textarea>
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn--sm" onclick={() => (memEditId = null)}>Cancel</button>
+      <button type="button" class="btn btn--sm btn--primary" disabled={!memDraft.trim() || memBusy} onclick={commitMemory}>Save</button>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet persona(on: boolean, name: string, note: string, pick: () => void, edit?: () => void)}
+  <div class="flex items-center gap-1 rounded-xl pr-1.5 transition-colors {on ? 'bg-sel' : 'hover:bg-secondary'}">
+    <button type="button" class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left" role="radio" aria-checked={on} onclick={pick}>
+      <span class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border {on ? 'border-primary' : 'border-control-border'}">{#if on}<span class="h-2 w-2 rounded-full bg-primary"></span>{/if}</span>
+      <span class="min-w-0">
+        <span class="block truncate">{name}</span>
+        <span class="block truncate text-label text-txtsecondary">{note}</span>
+      </span>
+    </button>
+    {#if edit}<button type="button" class="icon-btn shrink-0" onclick={edit} aria-label="Edit preset" use:tooltip={"Edit preset"}><Pencil size={15} /></button>{/if}
+  </div>
+{/snippet}
+
 {#if showSettings}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={() => (showSettings = false)}
-    onkeydown={(e) => e.key === "Escape" && (showSettings = false)}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-full max-w-2xl h-[32rem] flex overflow-hidden rounded-[1.375rem] border border-card-border bg-surface shadow-lg text-[0.8125rem]"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-    >
-      {#snippet tip(text: string)}
-        <span class="inline-flex shrink-0 cursor-help text-txtsecondary/70 hover:text-txtsecondary" use:tooltip={text}>
-          <HelpCircle class="w-3.5 h-3.5" />
-        </span>
-      {/snippet}
+  <Dialog title="Settings" width={52} height={33} tabs={settingsCats} bind:tab={settingsCat} onclose={() => (showSettings = false)}>
+    <div class="cfg max-w-[34rem]">
+      {#if settingsCat === "general"}
+        <SettingRow as="div" label="Theme">
+          <Select
+            bind:value={$themeMode}
+            ariaLabel="Theme"
+            options={[
+              { value: "system", label: "System" },
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow as="div" label="Interface size" help="Scales the whole interface. Ctrl+Plus, Ctrl+Minus and Ctrl+0 do the same anywhere.">
+          <UIScaleControl />
+        </SettingRow>
+        <SettingRow label="Max tokens" flag="max_tokens" help="Cap on how long a single response can be.">
+          <input type="number" min="1" class="cfg-input cfg-num tabular-nums" bind:value={$maxTokensStore} />
+        </SettingRow>
+        <SettingRow
+          label="Thinking budget"
+          off={hasEffortLadder}
+          help={hasEffortLadder
+            ? "Not used by this model: it has its own reasoning-effort levels, set in the chat composer. The budget cuts thinking off between rounds, which fights a level the template already sized."
+            : "Max reasoning tokens before the model is forced to answer. Stops it overthinking. 0 = unlimited."}
+        >
+          {#if hasEffortLadder}<span class="text-label text-txtsecondary">not used by this model</span>{/if}
+          <input type="number" min="0" step="500" class="cfg-input cfg-num tabular-nums" bind:value={$reasoningBudgetStore} disabled={hasEffortLadder} />
+        </SettingRow>
 
-      <!-- Category side-nav -->
-      <nav class="shrink-0 w-44 flex flex-col gap-0.5 py-3 px-2">
-        <div class="flex items-center gap-2 px-2.5 pb-3 text-txtmain">
-          <Settings size={16} />
-          <span class="text-sm font-medium">Settings</span>
-        </div>
-        {#each settingsCats as cat (cat.id)}
-          {@const active = settingsCat === cat.id}
-          <button
-            onclick={() => (settingsCat = cat.id)}
-            class="w-full flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors {active
-              ? 'text-txtmain bg-secondary font-medium'
-              : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/60'}"
+        <!-- Hidden outright when no TTS model is installed. -->
+        {#if $ttsModels.length > 0}
+          <h3 class="cfg-head mt-4">Read aloud</h3>
+          <!-- Bound to the EFFECTIVE model (auto-picked when nothing is chosen), so the
+               row never reads "none" while the button works. -->
+          <SettingRow as="div" wide label="Model" help="Speaks when you press the speaker under a reply. Loading it can evict the chat model: one GPU, one pool.">
+            <Select value={$effectiveTtsModel} onchange={(v) => chatTtsModelStore.set(v)} ariaLabel="Read-aloud model" options={$ttsModels.map((m) => ({ value: m.id, label: modelTitle(m), detail: m.id }))} />
+          </SettingRow>
+          <SettingRow
+            as="div"
+            wide
+            label="Voice"
+            help="Remembered per model, and the same pick the Speech tab uses for that model. Refresh asks the model for the full list, including any cloned voices; on engines that keep their voices in a folder that costs nothing, on the rest it loads the model."
+            foot={ttsVoices.length > 1 ? `${ttsVoices.length} voices known` : "Only this model's default voice is known: refresh to ask for the rest"}
           >
-            <cat.icon size={15} class="shrink-0" />
-            <span class="text-[0.8125rem]">{cat.label}</span>
-          </button>
-        {/each}
-      </nav>
-
-      <!-- Active panel -->
-      <div class="flex-1 min-w-0 flex flex-col">
-        <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll p-4 flex flex-col gap-4">
-          {#if settingsCat === "general"}
-            <div class="flex flex-col gap-1">
-              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">Theme</span>
-              <Select
-                bind:value={$themeMode}
-                ariaLabel="Theme"
-                options={[
-                  { value: "system", label: "System" },
-                  { value: "light", label: "Light" },
-                  { value: "dark", label: "Dark" },
-                ]}
-              />
-            </div>
-
-            <div class="flex flex-col gap-1">
-              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">Interface Size {@render tip("Scales the whole interface. The app window has no browser zoom of its own, so this is it. Ctrl+Plus / Ctrl+Minus / Ctrl+0 work anywhere.")}</span>
-              <UIScaleControl />
-            </div>
-
-            <div class="flex flex-col gap-1">
-              <label class="flex items-center gap-1.5 text-xs text-txtsecondary" for="max-tokens">Max Tokens {@render tip("Cap on how long a single response can be. Higher = longer possible replies.")}</label>
-              <input
-                id="max-tokens"
-                type="number"
-                min="1"
-                class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
-                bind:value={$maxTokensStore}
-              />
-            </div>
-
-            <div class="flex flex-col gap-1">
-              <label class="flex items-center gap-1.5 text-xs text-txtsecondary" for="reasoning-budget">Thinking Budget {@render tip("Max reasoning tokens before the model is forced to answer. Stops it overthinking. 0 = unlimited.")}</label>
-              <input
-                id="reasoning-budget"
-                type="number"
-                min="0"
-                step="500"
-                class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
-                bind:value={$reasoningBudgetStore}
-                disabled={hasEffortLadder}
-              />
-              <p class="text-xs text-txtsecondary">
-                {#if hasEffortLadder}
-                  Not used by this model: it has its own reasoning-effort levels, set in the chat composer. The budget cuts thinking off
-                  between rounds, which fights a level the template already sized.
-                {:else}
-                  Max reasoning tokens before the model is forced to answer. 0 = unlimited.
-                {/if}
-              </p>
-            </div>
-
-            <!-- Read-aloud TTS. Hidden outright when no TTS model is installed -
-                 an empty picker for a feature the box can't do is just noise.
-                 <Select> rather than ModelSelector: this panel is a scroll
-                 container, and ModelSelector's absolutely-positioned menu is
-                 clipped by it, so its options landed further down the page
-                 instead of over the row. Select's menu is position:fixed. -->
-            {#if $ttsModels.length > 0}
-              <div class="flex flex-col gap-1">
-                <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
-                  Read Aloud {@render tip("Model behind the speaker button under each chat reply. Loading it can evict the chat model - one GPU, one pool.")}
-                </span>
-                <!-- Bound to the EFFECTIVE model (auto-picked when nothing is
-                     chosen), so the row never reads "none" while the button works. -->
-                <Select
-                  value={$effectiveTtsModel}
-                  onchange={(v) => chatTtsModelStore.set(v)}
-                  mono
-                  ariaLabel="Read-aloud model"
-                  options={$ttsModels.map((m) => ({ value: m.id, label: m.id }))}
-                />
-              </div>
-
-              <div class="flex flex-col gap-1">
-                <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
-                  Voice {@render tip("Speaker the read-aloud button uses. Remembered per model, and the same pick the Speech tab uses for that model. Refresh asks the model for the full list, including any cloned voices; on engines that keep their voices in a folder that costs nothing, on the rest it loads the model.")}
-                </span>
-                <div class="flex items-center gap-2">
-                  <Select
-                    value={$chatTtsVoiceStore}
-                    onchange={(v) => setModelVoice($effectiveTtsModel, v)}
-                    ariaLabel="Voice"
-                    class="flex-1 min-w-0"
-                    options={ttsVoices.map((v) => ({ value: v, label: voiceLabel(v) }))}
-                  />
-                  <button
-                    type="button"
-                    class="p-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain disabled:opacity-50 transition-colors"
-                    use:tooltip={ttsTestAudio || ttsTestBusy
-                      ? "Stop (or pick another voice to hear that one instead)"
-                      : `Hear this voice (loads the TTS model). Says: "${VOICE_TEST_LINE}"`}
-                    disabled={!$effectiveTtsModel}
-                    onclick={testVoice}
-                  >
-                    {#if ttsTestAudio || ttsTestBusy}
-                      <Square class="w-3.5 h-3.5 {ttsTestBusy ? 'animate-pulse' : ''}" />
-                    {:else}
-                      <Volume2 class="w-3.5 h-3.5" />
-                    {/if}
-                  </button>
-                  <button
-                    type="button"
-                    class="p-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain disabled:opacity-50 transition-colors"
-                    use:tooltip={ttsVoicesOffline ? "Refresh voices" : "Refresh voices (loads the TTS model)"}
-                    disabled={ttsVoicesLoading || !$effectiveTtsModel}
-                    onclick={refreshTtsVoices}
-                  >
-                    <RefreshCw class="w-3.5 h-3.5 {ttsVoicesLoading ? 'animate-spin' : ''}" />
-                  </button>
-                </div>
-                {#if ttsTestError}
-                  <p class="text-xs text-error">{ttsTestError}</p>
-                {/if}
-                <!-- Without this, a substituted voice looks like a mislabelled
-                     one: the name stays on screen and someone else speaks. -->
-                {#if voiceSwapNote}
-                  <p class="text-xs text-warning">{voiceSwapNote}</p>
-                {/if}
-                <p class="text-xs text-txtsecondary">
-                  {#if ttsVoices.length > 1}
-                    {ttsVoices.length} voices for this model.
-                  {:else}
-                    Only this model's default voice is known. Refresh to ask it for its full list.
-                  {/if}
-                  <!-- Spell out the preview line: otherwise the only way to know
-                       what the speaker button says is to press it. -->
-                  Preview says <span class="italic">“{VOICE_TEST_LINE}”</span>
-                </p>
-              </div>
-            {/if}
-          {:else if settingsCat === "memory"}
-            <label class="flex items-center justify-between text-xs text-txtsecondary" for="memory-enabled">
-              <span class="flex items-center gap-1.5">Memory {@render tip("Let the assistant remember lasting facts about you across conversations. Remembered facts are added to the system prompt of every chat, so keeping the list short keeps chats fast.")}</span>
-              <Toggle id="memory-enabled" bind:checked={$memoryStore} />
-            </label>
-
-            <p class="text-xs text-txtsecondary">
-              The assistant writes here when you tell it to remember something. Everything is editable - these facts go into every chat, so a wrong one is worth deleting.
-            </p>
-
-            {#if memError}
-              <p class="text-xs text-error">{memError}</p>
-            {/if}
-
-            {#if memEditId === ""}
-              <div class="flex flex-col gap-2 p-2.5 rounded-md border border-primary/60 bg-background/40">
-                <textarea
-                  class="w-full min-h-20 px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-y"
-                  placeholder="Something worth remembering across conversations…"
-                  bind:value={memDraft}
-                ></textarea>
-                <div class="flex justify-end gap-2">
-                  <button type="button" class="px-2.5 py-1 rounded-md text-txtsecondary hover:text-txtmain" onclick={() => (memEditId = null)}>Cancel</button>
-                  <button type="button" class="px-2.5 py-1 rounded-md bg-primary text-white disabled:opacity-50" disabled={!memDraft.trim() || memBusy} onclick={commitMemory}>Save</button>
-                </div>
-              </div>
+            <Select value={$chatTtsVoiceStore} onchange={(v) => setModelVoice($effectiveTtsModel, v)} ariaLabel="Voice" options={ttsVoices.map((v) => ({ value: v, label: voiceLabel(v) }))} />
+            <button
+              type="button"
+              class="icon-btn shrink-0"
+              aria-label={ttsTestAudio || ttsTestBusy ? "Stop" : "Hear this voice"}
+              use:tooltip={ttsTestAudio || ttsTestBusy ? "Stop (or pick another voice to hear that one instead)" : `Hear this voice (loads the TTS model). Says: "${VOICE_TEST_LINE}"`}
+              disabled={!$effectiveTtsModel}
+              onclick={testVoice}
+            >
+              {#if ttsTestAudio || ttsTestBusy}<Square size={14} class={ttsTestBusy ? "animate-pulse" : ""} />{:else}<Volume2 size={16} />{/if}
+            </button>
+            <button type="button" class="icon-btn shrink-0" aria-label="Refresh voices" use:tooltip={ttsVoicesOffline ? "Refresh voices" : "Refresh voices (loads the TTS model)"} disabled={ttsVoicesLoading || !$effectiveTtsModel} onclick={refreshTtsVoices}>
+              <RefreshCw size={15} class={ttsVoicesLoading ? "animate-spin" : ""} />
+            </button>
+          </SettingRow>
+          {#if ttsTestError}<p class="cfg-note !text-error">{ttsTestError}</p>{/if}
+          <!-- Without this, a substituted voice looks like a mislabelled one: the
+               name stays on screen and someone else speaks. -->
+          {#if voiceSwapNote}<p class="cfg-note !text-warning">{voiceSwapNote}</p>{/if}
+        {/if}
+      {:else if settingsCat === "memory"}
+        <SettingRow label="Memory" help="Let the assistant remember lasting facts about you across conversations. It writes here when you tell it to remember something.">
+          <Toggle size="sm" bind:checked={$memoryStore} />
+        </SettingRow>
+        <p class="cfg-note">These facts go into every chat: a short list keeps chats fast, and a wrong one is worth deleting.</p>
+        {#if memError}<p class="cfg-note !text-error">{memError}</p>{/if}
+        <div class="mt-2 flex flex-col gap-2">
+          {#if memEditId === ""}
+            {@render memBox()}
+          {:else}
+            <button type="button" class="btn btn--sm inline-flex items-center gap-1.5 self-start" onclick={startNewMemory}><Plus size={14} /> Add a memory</button>
+          {/if}
+          {#each $memories as m (m.id)}
+            {#if memEditId === m.id}
+              {@render memBox()}
             {:else}
-              <button
-                type="button"
-                class="flex items-center gap-1.5 self-start px-2.5 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain transition-colors"
-                onclick={startNewMemory}
-              >
-                <Plus class="w-3.5 h-3.5" /> Add a memory
-              </button>
+              <div class="flex items-start gap-1 rounded-2xl bg-field py-2.5 pl-3.5 pr-2">
+                <div class="min-w-0 flex-1">
+                  <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
+                  <p class="mt-0.5 text-label text-txtsecondary">{m.source === "assistant" ? "Remembered by the assistant" : "Added by you"}{memDate(m.updatedAt) ? `, ${memDate(m.updatedAt)}` : ""}</p>
+                </div>
+                <button type="button" class="icon-btn shrink-0" aria-label="Edit" use:tooltip={"Edit"} onclick={() => startEditMemory(m)}><Pencil size={15} /></button>
+                <button type="button" class="icon-btn shrink-0 hover:!text-error" aria-label="Delete" use:tooltip={"Delete"} disabled={memBusy} onclick={() => removeMemory(m.id)}><Trash2 size={15} /></button>
+              </div>
             {/if}
+          {:else}
+            <p class="text-label text-txtsecondary">Nothing remembered yet.</p>
+          {/each}
+        </div>
+      {:else if settingsCat === "search"}
+        <SettingRow label="Web search" help="Let the model search the web for fresh facts. Needs a model that can call tools.">
+          <Toggle size="sm" bind:checked={$webSearchStore} />
+        </SettingRow>
+        {#if $webSearchStore}
+          <SettingRow label="Max per turn" help="Cap on web searches per message. Once hit, the model must answer with what it found, which protects SearXNG from runaway agents. Shopping mode raises it to at least 12.">
+            <input type="number" min="1" max="50" class="cfg-input cfg-num tabular-nums" bind:value={$searchMaxPerTurnStore} />
+          </SettingRow>
+          <SettingRow label="Throttle (ms)" help="Minimum gap between searches, so SearXNG's rate limiter doesn't trip. 0 = no delay.">
+            <input type="number" min="0" max="10000" step="100" class="cfg-input cfg-num tabular-nums" bind:value={$searchThrottleMsStore} />
+          </SettingRow>
+          <SettingRow label="Dedupe queries" help="Reuse the result when the model repeats the same query within a turn, instead of searching again.">
+            <Toggle size="sm" bind:checked={$searchDedupeStore} />
+          </SettingRow>
 
-            <div class="flex flex-col gap-1.5">
-              {#each $memories as m (m.id)}
-                {#if memEditId === m.id}
-                  <div class="flex flex-col gap-2 p-2.5 rounded-md border border-primary/60 bg-background/40">
-                    <textarea
-                      class="w-full min-h-20 px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-y"
-                      bind:value={memDraft}
-                    ></textarea>
-                    <div class="flex justify-end gap-2">
-                      <button type="button" class="px-2.5 py-1 rounded-md text-txtsecondary hover:text-txtmain" onclick={() => (memEditId = null)}>Cancel</button>
-                      <button type="button" class="px-2.5 py-1 rounded-md bg-primary text-white disabled:opacity-50" disabled={!memDraft.trim() || memBusy} onclick={commitMemory}>Save</button>
-                    </div>
-                  </div>
-                {:else}
-                  <div class="group flex items-start gap-2 p-2.5 rounded-xl bg-field">
-                    <div class="flex-1 min-w-0 flex flex-col gap-1">
-                      <span class="text-txtmain whitespace-pre-wrap break-words">{m.text}</span>
-                      <span class="text-xs text-txtsecondary">
-                        {m.source === "assistant" ? "Remembered by the assistant" : "Added by you"}{memDate(m.updatedAt) ? ` · ${memDate(m.updatedAt)}` : ""}
-                      </span>
-                    </div>
-                    <button type="button" class="shrink-0 p-1.5 rounded text-txtsecondary hover:text-txtmain" use:tooltip={"Edit"} onclick={() => startEditMemory(m)}>
-                      <Pencil class="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" class="shrink-0 p-1.5 rounded text-txtsecondary hover:text-error" use:tooltip={"Delete"} disabled={memBusy} onclick={() => removeMemory(m.id)}>
-                      <Trash2 class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                {/if}
-              {:else}
-                <p class="text-xs text-txtsecondary italic">Nothing remembered yet.</p>
-              {/each}
-            </div>
-          {:else if settingsCat === "search"}
-            <div class="flex flex-col gap-1.5">
-              <label class="flex items-center justify-between text-xs text-txtsecondary" for="websearch">
-                <span class="flex items-center gap-1.5">Web Search {@render tip("Let the model search the web for fresh facts. Needs a tool-calling model.")}</span>
-                <Toggle id="websearch" bind:checked={$webSearchStore} />
-              </label>
-              {#if $webSearchStore}
-                <!-- Provider chain. Tried top to bottom; a provider that errors,
-                     times out or returns nothing hands off to the next one. -->
-                <div class="flex flex-col gap-2 pt-2.5">
-                  <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
-                    Providers {@render tip("Searched in order, top first. If one times out or returns nothing, the next one is tried - so a rate-limited SearXNG no longer ends the search. Keyed providers only spend quota when the ones above them failed.")}
-                  </span>
-
-                  {#each providers as p, i (p.id)}
-                    {@const meta = providerMeta(p.id)}
-                    {@const probe = searchProbe[p.id]}
-                    <div class="rounded-md border {p.enabled ? 'border-card-border' : 'border-card-border/50'} bg-surface/60 p-2 flex flex-col gap-1.5">
-                      <div class="flex items-center gap-2">
-                        <span class="text-label tabular-nums text-txtsecondary w-4 shrink-0">{i + 1}</span>
-                        <Toggle
-                          size="sm"
-                          ariaLabel="Enable {meta.label}"
-                          bind:checked={p.enabled}
-                          onchange={saveProviders}
-                        />
-                        <span class="flex-1 min-w-0 truncate text-sm {p.enabled ? 'text-txtmain' : 'text-txtsecondary'}">{meta.label}</span>
-                        {#if p.enabled && !providerReady(p)}
-                          <span class="shrink-0 text-micro text-amber-500" use:tooltip={"Enabled but not configured - it is skipped, not tried."}>
-                            needs setup
-                          </span>
-                        {/if}
-                        <button
-                          class="shrink-0 px-1 text-txtsecondary hover:text-txtmain disabled:opacity-30"
-                          onclick={() => moveProvider(i, -1)}
-                          disabled={i === 0}
-                          use:tooltip={"Try earlier"}
-                          aria-label="Move {meta.label} up">↑</button
-                        >
-                        <button
-                          class="shrink-0 px-1 text-txtsecondary hover:text-txtmain disabled:opacity-30"
-                          onclick={() => moveProvider(i, 1)}
-                          disabled={i === providers.length - 1}
-                          use:tooltip={"Try later"}
-                          aria-label="Move {meta.label} down">↓</button
-                        >
-                      </div>
-
-                      {#if p.enabled}
-                        {#if meta.needs === "url"}
-                          <input
-                            type="text"
-                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
-                            placeholder="http://localhost:8888"
-                            bind:value={p.baseUrl}
-                            oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
-                            onchange={saveProviders}
-                          />
-                        {:else if meta.needs === "key" || meta.needs === "key+cx"}
-                          <input
-                            type="password"
-                            autocomplete="off"
-                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
-                            placeholder="API key"
-                            bind:value={p.key}
-                            oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
-                            onchange={saveProviders}
-                          />
-                        {/if}
-                        {#if meta.needs === "key+cx"}
-                          <input
-                            type="text"
-                            class="w-full px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary"
-                            placeholder="Search engine id (cx)"
-                            bind:value={p.cx}
-                            oninput={() => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
-                            onchange={saveProviders}
-                          />
-                        {/if}
-
-                        <div class="flex items-center gap-2">
-                          <button
-                            class="shrink-0 px-2.5 py-1 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors disabled:opacity-40"
-                            onclick={() => testProvider(p)}
-                            disabled={probe?.state === "testing" || !providerReady(p)}
-                            use:tooltip={"Run one query against this provider only"}
-                          >
-                            {probe?.state === "testing" ? "Testing…" : "Test"}
-                          </button>
-                          {#if probe?.state === "ok"}
-                            <span class="text-xs text-green-500 min-w-0 truncate">{probe.msg}</span>
-                          {:else if probe?.state === "fail"}
-                            <span class="text-xs text-error min-w-0 truncate" use:tooltip={probe.msg}>{probe.msg}</span>
-                          {:else if meta.signupUrl}
-                            <a class="text-xs text-txtsecondary hover:text-primary underline" href={meta.signupUrl} target="_blank" rel="noopener noreferrer">Get a key</a>
-                          {/if}
-                        </div>
-                        <p class="text-micro leading-snug text-txtsecondary">{meta.hint}</p>
-                      {/if}
-                    </div>
-                  {/each}
-
-                  {#if !providers.some(providerReady)}
-                    <p class="text-xs text-amber-500">No provider is configured - web search will fail on every call.</p>
-                  {:else}
-                    <p class="text-xs text-txtsecondary">Model must support tool calling.</p>
+          <h3
+            class="cfg-head cfg-label has-tip mt-4 w-fit"
+            use:tooltip={{ title: "Providers", text: "Searched in order, top first. If one times out or returns nothing, the next one is tried. Keyed providers only spend quota when the ones above them failed." }}
+          >
+            Providers
+          </h3>
+          {#if !providers.some(providerReady)}<p class="cfg-warn">No provider is set up: web search will fail on every call.</p>{/if}
+          {#each providers as p, i (p.id)}
+            {@const meta = providerMeta(p.id)}
+            {@const probe = searchProbe[p.id]}
+            {@const edited = () => (searchProbe = { ...searchProbe, [p.id]: { state: "idle", msg: "" } })}
+            <div class="cfg-row">
+              <Toggle size="sm" ariaLabel="Enable {meta.label}" bind:checked={p.enabled} onchange={saveProviders} />
+              <span class="cfg-name ml-1">
+                <span class="cfg-label has-tip {p.enabled ? '' : 'text-txtsecondary'}" use:tooltip={{ title: meta.label, text: meta.hint }}>{meta.label}</span>
+                {#if p.enabled && !providerReady(p)}<span class="shrink-0 text-label text-warning" use:tooltip={"On but not set up: it is skipped, not tried."}>needs setup</span>{/if}
+              </span>
+              <button type="button" class="icon-btn shrink-0" onclick={() => moveProvider(i, -1)} disabled={i === 0} use:tooltip={"Try earlier"} aria-label="Move {meta.label} up"><ArrowUp size={15} /></button>
+              <button type="button" class="icon-btn shrink-0" onclick={() => moveProvider(i, 1)} disabled={i === providers.length - 1} use:tooltip={"Try later"} aria-label="Move {meta.label} down"><ArrowDown size={15} /></button>
+              {#if p.enabled}
+                <div class="cfg-under flex flex-wrap items-center gap-1.5 pl-9">
+                  {#if meta.needs === "url"}
+                    <input type="text" class="cfg-input min-w-[10rem] flex-1 font-mono" placeholder="http://localhost:8888" aria-label="Address" bind:value={p.baseUrl} oninput={edited} onchange={saveProviders} />
+                  {:else if meta.needs === "key" || meta.needs === "key+cx"}
+                    <input type="password" autocomplete="off" class="cfg-input min-w-[10rem] flex-1" placeholder="API key" aria-label="API key" bind:value={p.key} oninput={edited} onchange={saveProviders} />
+                  {/if}
+                  {#if meta.needs === "key+cx"}
+                    <input type="text" class="cfg-input min-w-[10rem] flex-1" placeholder="Search engine id (cx)" aria-label="Search engine id" bind:value={p.cx} oninput={edited} onchange={saveProviders} />
+                  {/if}
+                  <button type="button" class="btn btn--sm shrink-0" onclick={() => testProvider(p)} disabled={probe?.state === "testing" || !providerReady(p)} use:tooltip={"Run one query against this provider only"}>{probe?.state === "testing" ? "Testing…" : "Test"}</button>
+                  {#if probe?.state === "ok"}
+                    <span class="min-w-0 truncate text-label text-success">{probe.msg}</span>
+                  {:else if probe?.state === "fail"}
+                    <span class="min-w-0 truncate text-label text-error" use:tooltip={probe.msg}>{probe.msg}</span>
+                  {:else if meta.signupUrl}
+                    <a class="text-label text-txtsecondary underline hover:text-primary" href={meta.signupUrl} target="_blank" rel="noopener noreferrer">Get a key</a>
                   {/if}
                 </div>
-
-                <div class="grid grid-cols-2 gap-2">
-                  <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-max">
-                    <span class="flex items-center gap-1.5">Max / Turn {@render tip("Cap on web searches per message. Once hit, the model must answer with what it found - protects SearXNG from runaway agents. Shopping mode raises it to at least 12.")}</span>
-                    <input id="search-max" type="number" min="1" max="50" class="px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary" bind:value={$searchMaxPerTurnStore} />
-                  </label>
-                  <label class="flex flex-col gap-1 text-xs text-txtsecondary" for="search-throttle">
-                    <span class="flex items-center gap-1.5">Throttle ms {@render tip("Minimum gap between searches, so SearXNG's rate limiter doesn't trip. 0 = no delay.")}</span>
-                    <input id="search-throttle" type="number" min="0" max="10000" step="100" class="px-2.5 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary" bind:value={$searchThrottleMsStore} />
-                  </label>
-                </div>
-                <label class="flex items-center justify-between text-xs text-txtsecondary" for="search-dedupe">
-                  <span class="flex items-center gap-1.5">Dedupe Queries {@render tip("Reuse the result when the model repeats the same query within a turn, instead of searching again.")}</span>
-                  <Toggle id="search-dedupe" bind:checked={$searchDedupeStore} />
-                </label>
               {/if}
             </div>
-          {:else if settingsCat === "prompt"}
-            {#snippet radio(on: boolean)}
-              <span class="shrink-0 w-3.5 h-3.5 rounded-full border {on ? 'border-primary' : 'border-card-border'} flex items-center justify-center">
-                {#if on}<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>{/if}
-              </span>
-            {/snippet}
-
-            <div class="flex flex-col gap-2">
-              <span class="flex items-center gap-1.5 text-xs text-txtsecondary">
-                System Prompt {@render tip("The standing persona prepended to every chat. Pick the built-in default, one of your presets, or none. Tool/citation instructions are still added automatically when search or wiki are on.")}
-              </span>
-
-              <!-- Built-in default -->
-              <button
-                type="button"
-                class="flex items-center gap-2.5 w-full text-left rounded-md px-2.5 py-2 transition-colors {$activeSystemPresetStore === null ? 'bg-secondary' : 'hover:bg-secondary/60'}"
-                onclick={() => activeSystemPresetStore.set(null)}
-              >
-                {@render radio($activeSystemPresetStore === null)}
-                <span class="flex flex-col min-w-0">
-                  <span class="text-txtmain">Built-in default</span>
-                  <span class="text-xs text-txtsecondary truncate">Quartermaster's shipped persona.</span>
-                </span>
-              </button>
-
-              <!-- User presets -->
-              {#each $systemPresetsStore as p (p.id)}
-                {@const on = $activeSystemPresetStore === p.id}
-                <div class="flex items-center gap-1 w-full rounded-md transition-colors {on ? 'bg-secondary' : 'hover:bg-secondary/60'}">
-                  <button type="button" class="flex items-center gap-2.5 flex-1 min-w-0 text-left px-2.5 py-2" onclick={() => activeSystemPresetStore.set(p.id)}>
-                    {@render radio(on)}
-                    <span class="flex flex-col min-w-0">
-                      <span class="text-txtmain truncate">{p.name || "Untitled"}</span>
-                      <span class="text-xs text-txtsecondary truncate">{p.content.trim() || "Empty - no system prompt."}</span>
-                    </span>
-                  </button>
-                  <button type="button" class="shrink-0 p-1.5 rounded text-txtsecondary hover:text-txtmain" onclick={() => editPreset(p)} use:tooltip={"Edit preset"}>
-                    <Pencil class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              {/each}
-
-              <!-- None -->
-              <button
-                type="button"
-                class="flex items-center gap-2.5 w-full text-left rounded-md px-2.5 py-2 transition-colors {$activeSystemPresetStore === '' ? 'bg-secondary' : 'hover:bg-secondary/60'}"
-                onclick={() => activeSystemPresetStore.set("")}
-              >
-                {@render radio($activeSystemPresetStore === "")}
-                <span class="flex flex-col min-w-0">
-                  <span class="text-txtmain">None</span>
-                  <span class="text-xs text-txtsecondary truncate">No system prompt at all.</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                class="flex items-center justify-center gap-1.5 w-full px-2.5 py-2 rounded-md border border-dashed border-card-border text-txtsecondary hover:text-txtmain transition-colors"
-                onclick={newPreset}
-              >
-                <Plus class="w-3.5 h-3.5" /> New preset
-              </button>
-
-              <p class="text-xs text-txtsecondary pt-3">
-                Each preset carries its own web-search, wiki, and citation instructions - edit a preset to tune them. The built-in default and its shipped tool prompts stay untouched.
-              </p>
-            </div>
-          {/if}
-        </div>
-
-        <div class="shrink-0 flex justify-end p-3">
-          <button
-            class="px-3 py-1.5 rounded-md text-sm text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors"
-            onclick={() => (showSettings = false)}
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- Preset editor — persona + the three tool sub-prompts, all in one preset.
-     Layers above the settings modal. Blank tool field = use the shipped default. -->
-{#if presetEditor}
-  <div class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onclick={() => (presetEditor = null)} role="presentation">
-    <div
-      class="flex w-full max-w-2xl max-h-[calc(85vh/var(--qm-scale))] flex-col gap-3 rounded-lg border border-card-border bg-surface p-4 shadow-xl"
-      onclick={(e) => e.stopPropagation()}
-      role="presentation"
-    >
-      <span class="font-medium text-txtmain shrink-0">{presetEditor.presetId === null ? "New Preset" : "Edit Preset"}</span>
-      <div class="flex-1 min-h-0 overflow-y-auto pretty-scroll flex flex-col gap-3 pr-1">
-        <input
-          class="w-full px-3 py-1.5 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary text-[0.8125rem]"
-          placeholder="Preset name (e.g. Terse Rust expert)"
-          bind:value={presetEditor.name}
-        />
-        <p class="text-xs text-txtsecondary">Click a section to edit it. Tool instructions are appended after the system prompt only when that tool is active.</p>
-        {#each PRESET_SECTIONS as sec (sec.key)}
-          {@const val = presetEditor[sec.key]}
-          <button
-            type="button"
-            onclick={() => openSection(sec.key)}
-            class="flex items-start gap-3 w-full text-left px-3 py-2.5 rounded-xl bg-field hover:bg-secondary transition-colors"
-          >
-            <div class="flex-1 min-w-0">
-              <span class="flex items-center gap-1.5 text-[0.8125rem] font-medium text-txtmain">
-                {sec.label}
-                <span class="inline-flex shrink-0 cursor-help text-txtsecondary/70 hover:text-txtsecondary" use:tooltip={sec.note}><HelpCircle class="w-3.5 h-3.5" /></span>
-              </span>
-              <p class="text-xs text-txtsecondary truncate mt-0.5 {val.trim() ? '' : 'italic'}">{val.trim() ? val : sec.blank}</p>
-            </div>
-            <Pencil class="w-3.5 h-3.5 shrink-0 text-txtsecondary mt-0.5" />
-          </button>
-        {/each}
-      </div>
-      <div class="flex items-center justify-between gap-2 shrink-0">
-        {#if presetEditor.presetId !== null}
-          <button
-            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-error transition-colors text-sm"
-            onclick={deletePreset}
-            use:tooltip={"Delete this preset"}
-          >
-            <Trash2 class="w-3.5 h-3.5" /> Delete
-          </button>
-        {:else}
-          <span></span>
+          {/each}
         {/if}
-        <div class="flex gap-2">
-          <button class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (presetEditor = null)}>Cancel</button>
-          <button class="px-3 py-1.5 rounded-md bg-primary text-white hover:opacity-90 transition-opacity text-sm" onclick={savePreset}>Save</button>
+      {:else if settingsCat === "prompt"}
+        <h3
+          class="cfg-head cfg-label has-tip w-fit"
+          use:tooltip={{ title: "System prompt", text: "The standing persona at the start of every chat. Instructions for tools and citations are still added when search or help are on. Each preset has its own versions of those; the built-in ones stay as shipped." }}
+        >
+          System prompt
+        </h3>
+        <div class="mt-1 flex flex-col gap-0.5" role="radiogroup" aria-label="System prompt">
+          {@render persona($activeSystemPresetStore === null, "Built-in default", "Quartermaster's shipped persona.", () => activeSystemPresetStore.set(null))}
+          {#each $systemPresetsStore as p (p.id)}
+            {@render persona($activeSystemPresetStore === p.id, p.name || "Untitled", p.content.trim() || "Empty: no system prompt.", () => activeSystemPresetStore.set(p.id), () => editPreset(p))}
+          {/each}
+          {@render persona($activeSystemPresetStore === "", "None", "No system prompt at all.", () => activeSystemPresetStore.set(""))}
         </div>
-      </div>
+        <button type="button" class="btn btn--sm mt-3 inline-flex items-center gap-1.5" onclick={newPreset}><Plus size={14} /> New preset</button>
+      {/if}
     </div>
-  </div>
+  </Dialog>
 {/if}
 
-<!-- Single-section editor: a big focused window for one prompt section, layered
-     above the preset editor (z-[70] > z-[60]). Revert restores the default. -->
+<!-- A preset: the persona and its tool instructions. A blank one uses the default. -->
+{#if presetEditor}
+  {@const ed = presetEditor}
+  <Dialog title={ed.presetId === null ? "New preset" : "Edit preset"} width={42} onclose={() => (presetEditor = null)}>
+    <input class="cfg-input min-h-9 w-full" placeholder="Name, e.g. Terse Rust expert" aria-label="Preset name" bind:value={presetEditor.name} />
+    <p class="cfg-note mt-2">Instructions for a tool are added after the system prompt only while that tool is on.</p>
+    <div class="flex flex-col gap-1.5">
+      {#each PRESET_SECTIONS as sec (sec.key)}
+        {@const val = ed[sec.key]}
+        <button type="button" onclick={() => openSection(sec.key)} class="flex w-full items-center gap-3 rounded-xl bg-field px-3.5 py-2.5 text-left transition-colors hover:bg-secondary-hover">
+          <span class="min-w-0 flex-1">
+            <span class="font-medium" use:tooltip={sec.note}>{sec.label}</span>
+            <span class="block truncate text-label text-txtsecondary">{val.trim() ? val : sec.blank}</span>
+          </span>
+          <Pencil size={15} class="shrink-0 text-txtsecondary" />
+        </button>
+      {/each}
+    </div>
+    {#snippet foot()}
+      {#if ed.presetId !== null}<button class="btn btn--danger-hover mr-auto" onclick={deletePreset}>Delete</button>{/if}
+      <button class="btn" onclick={() => (presetEditor = null)}>Cancel</button>
+      <button class="btn btn--primary" onclick={savePreset}>Save</button>
+    {/snippet}
+  </Dialog>
+{/if}
+
+<!-- One section of a preset, in front of it. -->
 {#if sectionEditor}
   {@const sec = PRESET_SECTIONS.find((s) => s.key === sectionEditor?.key)}
-  <div class="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onclick={() => (sectionEditor = null)} role="presentation">
-    <div
-      class="flex w-full max-w-3xl h-[calc(80vh/var(--qm-scale))] max-h-[calc(90vh/var(--qm-scale))] flex-col gap-3 rounded-lg border border-card-border bg-surface p-4 shadow-xl"
-      onclick={(e) => e.stopPropagation()}
-      role="presentation"
-    >
-      <div class="flex items-baseline gap-2 shrink-0">
-        <span class="font-medium text-txtmain">{sec?.label}</span>
-        <span class="text-xs text-txtsecondary">{sec?.note}</span>
-      </div>
+  <Dialog title={sec?.label ?? ""} width={48} height={40} bare onclose={() => (sectionEditor = null)}>
+    <div class="flex min-h-0 flex-1 flex-col px-5">
+      <p class="cfg-note !pt-0">{sec?.note}</p>
       <textarea
-        class="flex-1 min-h-0 w-full px-3 py-2 rounded-xl border border-transparent bg-field focus:outline-none focus:border-primary resize-none text-[0.8125rem] leading-relaxed pretty-scroll"
-        placeholder={sectionEditor.key === "content" ? "Leave empty for no system prompt…" : "Default: " + (sec?.def ?? "")}
+        class="cfg-input pretty-scroll min-h-0 w-full flex-1 resize-none !rounded-2xl !px-4 !py-3 !text-sm leading-relaxed"
+        placeholder={sectionEditor.key === "content" ? "Leave empty for no system prompt" : "Default: " + (sec?.def ?? "")}
+        aria-label={sec?.label}
         bind:value={sectionEditor.value}
       ></textarea>
       {#if sec?.vars}
-        <p class="text-xs text-txtsecondary shrink-0">
-          Variables:
+        <p class="cfg-note">
+          Replaced when the prompt is sent:
           {#each PROMPT_VARS as v, i (v)}<code class="text-txtmain">{v}</code>{i < PROMPT_VARS.length - 1 ? ", " : ""}{/each}
-          - replaced when the prompt is sent.
         </p>
       {/if}
-      <div class="flex items-center justify-between gap-2 shrink-0">
-        <button
-          class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm"
-          onclick={revertSection}
-          use:tooltip={"Restore the default for this section"}
-        >
-          Revert to default
-        </button>
-        <div class="flex gap-2">
-          <button class="px-3 py-1.5 rounded-full bg-field text-txtsecondary hover:text-txtmain hover:bg-secondary transition-colors text-sm" onclick={() => (sectionEditor = null)}>Cancel</button>
-          <button class="px-3 py-1.5 rounded-md bg-primary text-white hover:opacity-90 transition-opacity text-sm" onclick={saveSection}>Save</button>
-        </div>
-      </div>
     </div>
-  </div>
+    {#snippet foot()}
+      <button class="btn mr-auto" onclick={revertSection}>Revert to default</button>
+      <button class="btn" onclick={() => (sectionEditor = null)}>Cancel</button>
+      <button class="btn btn--primary" onclick={saveSection}>Save</button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <WikiModal bind:open={showWiki} articleId={wikiArticleId} />

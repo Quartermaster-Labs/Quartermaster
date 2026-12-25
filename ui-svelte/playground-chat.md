@@ -96,7 +96,7 @@ to a model with a different ladder never sends it a level it would 500 on.
 
 The value rides to the server as `reasoningEffort` on `/api/chats/turn`, which forwards it as the standard
 top-level `reasoning_effort` and lets the request filter translate it — the same path an external client
-takes. Note that **Settings → Thinking Budget is disabled for a model with levels** (the server skips it):
+takes. Note that **Settings → Thinking budget is disabled for a model with levels** (the server skips it):
 the level already is the budget, and cutting thinking off between rounds would rewrite the template's system
 block mid-conversation. Switching level mid-chat does the same, so it is a per-conversation choice, not a
 per-message one.
@@ -391,9 +391,8 @@ and on unmount, since a paused `Audio` still holds it.
   phonemizer-less engine) and is printed under the picker + in the tooltip — otherwise the only way
   to learn what the button says is to press it.
 
-Both pickers are native `<select>`s, not `ModelSelector`: the settings body is a scroll container,
-and an absolutely-positioned menu is clipped by it (the options rendered further down the page
-instead of over the row).
+Both pickers are `Select`s, not `ModelSelector`: a short list in a settings row, not the choice the
+page is about.
 
 `speechText()` flattens markdown first, because a reply read verbatim says "star star note star
 star", and drops code fences entirely; it caps at 4k chars on a paragraph boundary, since TTS cost

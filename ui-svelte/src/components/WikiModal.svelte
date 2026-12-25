@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { BookOpen, Search, X } from "lucide-svelte";
+  import { Search } from "lucide-svelte";
   import { WIKI_ARTICLES, searchWiki, groupWikiArticles, type WikiArticle } from "../lib/wiki";
   import { renderMarkdown } from "../lib/markdown";
+  import Dialog from "./Dialog.svelte";
   import VersionStamp from "./VersionStamp.svelte";
 
   // `articleId` opens the modal directly to a given article (e.g. a chat wiki
@@ -28,87 +29,43 @@
   $effect(() => {
     if (list.length && !list.some((a) => a.id === selectedId)) selectedId = list[0].id;
   });
-
-  function close() {
-    open = false;
-  }
 </script>
 
 {#if open}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    onclick={close}
-    onkeydown={(e) => e.key === "Escape" && close()}
-    role="presentation"
-    tabindex="-1"
-  >
-    <div
-      class="w-full max-w-3xl h-[calc(80vh/var(--qm-scale))] flex flex-col rounded-lg border border-card-border bg-surface shadow-xl overflow-hidden"
-      onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => e.stopPropagation()}
-      role="dialog"
-      tabindex="-1"
-      aria-label="Help"
-    >
-      <div class="flex items-center justify-between px-4 py-3 border-b border-card-border">
-        <div class="flex items-center gap-2 min-w-0 text-txtmain">
-          <BookOpen size={18} class="text-primary" />
-          <span class="text-sm font-medium shrink-0">Quartermaster Help</span>
-          <!-- Help is where people look for "About": the version belongs here. -->
-          <VersionStamp />
-          <span class="text-txtsecondary text-xs">·</span>
-          <span class="text-txtsecondary text-xs truncate">Tip: you can ask the assistant in the playground for help with using Quartermaster</span>
-        </div>
-        <button class="text-txtsecondary hover:text-txtmain transition-colors" onclick={close} aria-label="Close">
-          <X size={18} />
-        </button>
-      </div>
-
-      <div class="flex flex-1 min-h-0">
-        <!-- Topic list -->
-        <div class="w-56 shrink-0 border-r border-card-border flex flex-col">
-          <div class="p-2 border-b border-card-border">
-            <div class="flex items-center gap-1.5 px-2 py-1.5 rounded-md border border-card-border bg-background">
-              <Search size={14} class="shrink-0 text-txtsecondary" />
-              <input
-                type="text"
-                placeholder="Search help…"
-                bind:value={query}
-                class="flex-1 min-w-0 bg-transparent text-sm focus:outline-none text-txtmain placeholder:text-txtsecondary"
-              />
-            </div>
-          </div>
-          <div class="flex-1 overflow-y-auto pretty-scroll p-1.5 flex flex-col gap-2">
-            {#each groups as group (group.title)}
-              <div class="flex flex-col gap-0.5">
-                <div class="px-2.5 pt-1 pb-0.5 text-micro font-semibold text-txtsecondary/70">
-                  {group.title}
-                </div>
-                {#each group.items as a (a.id)}
-                  <button
-                    onclick={() => (selectedId = a.id)}
-                    class="text-left px-2.5 py-1.5 rounded-md text-[0.8125rem] transition-colors {a.id === selectedId
-                      ? 'bg-primary/15 text-primary'
-                      : 'text-txtsecondary hover:text-txtmain hover:bg-secondary/50'}"
-                  >
-                    {a.title}
-                  </button>
-                {/each}
-              </div>
-            {:else}
-              <p class="px-2.5 py-2 text-xs text-txtsecondary">No topic matches.</p>
+  <Dialog title="Help" width={62} height={46} bare onclose={() => (open = false)}>
+    {#snippet head()}
+      <!-- Help is where people look for "About": the version belongs here. -->
+      <VersionStamp />
+      <span class="truncate text-label text-txtsecondary snug:hidden">The assistant in the playground can answer questions about Quartermaster too</span>
+    {/snippet}
+    <div class="flex min-h-0 flex-1 snug:flex-col">
+      <nav class="flex w-60 shrink-0 flex-col gap-2 pb-3 pl-3.5 snug:max-h-[35%] snug:w-auto snug:pr-3.5" aria-label="Topics">
+        <label class="flex min-h-9 items-center gap-2 rounded-xl bg-field px-3">
+          <Search size={15} class="shrink-0 text-txtsecondary" />
+          <input type="text" placeholder="Search help" aria-label="Search help" bind:value={query} class="min-w-0 flex-1 bg-transparent outline-none placeholder:text-txtsecondary" />
+        </label>
+        <div class="pretty-scroll min-h-0 flex-1 overflow-y-auto">
+          {#each groups as group (group.title)}
+            <div class="px-3 pb-1 pt-3 text-label font-semibold">{group.title}</div>
+            {#each group.items as a (a.id)}
+              <button
+                type="button"
+                aria-current={a.id === selectedId ? "page" : undefined}
+                onclick={() => (selectedId = a.id)}
+                class="block w-full rounded-xl px-3 py-1.5 text-left transition-colors {a.id === selectedId ? 'bg-sel font-medium' : 'text-txtsecondary hover:bg-secondary hover:text-txtmain'}">{a.title}</button
+              >
             {/each}
-          </div>
+          {:else}
+            <p class="px-3 py-2 text-label text-txtsecondary">No topic matches.</p>
+          {/each}
         </div>
-
-        <!-- Article body -->
-        <div class="flex-1 min-w-0 overflow-y-auto pretty-scroll p-5">
-          <h2 class="text-lg font-semibold text-txtmain mb-3">{selected.title}</h2>
-          <div class="prose prose-sm dark:prose-invert max-w-none chat-prose">
-            {@html renderMarkdown(selected.body)}
-          </div>
-        </div>
-      </div>
+      </nav>
+      {#key selected.id}
+        <article class="pretty-scroll min-w-0 flex-1 overflow-y-auto px-8 pb-8 pt-1 snug:px-5">
+          <h2 class="mb-3 text-xl">{selected.title}</h2>
+          <div class="prose prose-sm dark:prose-invert chat-prose max-w-[42rem]">{@html renderMarkdown(selected.body)}</div>
+        </article>
+      {/key}
     </div>
-  </div>
+  </Dialog>
 {/if}

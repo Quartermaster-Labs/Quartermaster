@@ -380,7 +380,7 @@
                   <span class="min-w-0 truncate px-1 text-xs text-txtsecondary" use:tip={pendingName}>{pendingName}</span>
                 {/if}
                 <div class="ml-auto min-w-0 max-w-[60%]">
-                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select a 3D model…" category="3d" ghost />
+                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select a 3D model…" category="3d" />
                 </div>
               </div>
             </div>

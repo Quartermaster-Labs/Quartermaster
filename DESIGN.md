@@ -119,6 +119,9 @@ Variant hovers are written `:hover:not(:disabled)`.
   only dropdowns, sharing `.qm-popup*`. Never a native `<datalist>` (ignores theme and zoom).
 - `KnobSlider`: the number is the knob. A tick marks where the card is full; past it the track is red.
 - `MemoryBar`, `PlanBars`, `CardStage`: amounts, one bar per graphics card.
+- `Dialog`: the one dialog frame. `SettingGroup` + `SettingRow`: a setting is a name and its control on
+  one line, no card around it, the explanation in the name's tooltip. Used by both Settings windows and
+  a model's Parameters.
 - `Palette`: the Ctrl+K search, one per app.
 - `HubAvatar`, `Facts`, `Menu`, `Split`, `PageTop`, `PageTabs`: the rest of a page.
 

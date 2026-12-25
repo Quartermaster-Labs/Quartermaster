@@ -1284,7 +1284,7 @@
                   </button>
                 {/if}
                 <div class="ml-auto min-w-0 max-w-[60%]">
-                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select an image model…" category="image" ghost />
+                  <ModelSelector bind:value={$selectedModelStore} placeholder="Select an image model…" category="image" />
                 </div>
               </div>
             </div>

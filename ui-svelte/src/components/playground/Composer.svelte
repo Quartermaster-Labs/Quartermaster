@@ -132,7 +132,7 @@
       {@render leftButtons?.()}
     </div>
     <div class="ml-auto flex min-w-0 items-center gap-3">
-      <ModelSelector bind:value={modelValue} disabled={busy} {category} onChange={onModelChange} ghost dropUp alignRight />
+      <ModelSelector bind:value={modelValue} disabled={busy} {category} onChange={onModelChange} alignRight />
       <!-- While something runs, Stop takes Send's place; Enter still queues. -->
       {#if busy}
         <button type="button" class="composer-send" onclick={onStop} aria-label="Stop" use:tip={"Stop"}>

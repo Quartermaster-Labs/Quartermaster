@@ -12,6 +12,7 @@
 @import "@fontsource/jetbrains-mono/latin-400.css";
 @import "@fontsource/jetbrains-mono/latin-500.css";
 @import "@fontsource/jetbrains-mono/latin-700.css";
+@import "./forms.css";
 
 /* Too little room in the column this is in, not in the window: lib/room.ts marks
    the column. Below 52, 40 and 28 rem; each comes on top of the one before. */

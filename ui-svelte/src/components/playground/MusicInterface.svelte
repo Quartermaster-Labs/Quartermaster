@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tip } from "../../lib/tooltip";
   import Toggle from "../Toggle.svelte";
+  import Dialog from "../Dialog.svelte";
   import Select from "../Select.svelte";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
@@ -1513,8 +1514,6 @@
                     disabled={isGenerating}
                     capabilities={CAP[runMode]}
                     matchAny
-                    ghost
-                    dropUp
                   />
                 {/key}
               </div>
@@ -1558,30 +1557,14 @@
 />
 
 {#if libraryOpen}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) libraryOpen = false; }}>
-    <div class="w-full max-w-md rounded-2xl border border-card-border bg-surface p-5 shadow-xl max-h-[calc(80vh/var(--qm-scale))] flex flex-col gap-3" role="dialog" aria-modal="true" aria-label="Score library">
-      <div class="flex items-center gap-2">
-        <Library class="w-4 h-4 text-txtsecondary" />
-        <span class="font-medium">Sing over a library score</span>
-        <button class="icon-btn ml-auto" onclick={() => (libraryOpen = false)} aria-label="Close"><X class="w-4 h-4" /></button>
-      </div>
-      <div class="min-h-0 overflow-y-auto pretty-scroll -mx-1 px-1">
-        <ScoreList dense onselect={useLibraryScore} />
-      </div>
-    </div>
-  </div>
+  <Dialog title="Sing over a library score" width={30} onclose={() => (libraryOpen = false)}><ScoreList dense onselect={useLibraryScore} /></Dialog>
 {/if}
 
 {#if refsOf}
   {@const rt = refsOf.t}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) refsOf = null; }}>
-    <div class="w-full max-w-lg rounded-2xl border border-card-border bg-surface p-5 shadow-xl max-h-[calc(80vh/var(--qm-scale))] overflow-y-auto pretty-scroll flex flex-col gap-3.5" role="dialog" aria-modal="true" aria-label="References">
-      <div class="flex items-center gap-2">
-        <ScrollText class="w-4 h-4 text-txtsecondary" />
-        <span class="font-medium">References</span>
-        <span class="tabular-nums text-label text-txtsecondary">{TASK_LABEL[rt.task]} · {takeLabel(refsOf.ti)}</span>
-        <button class="icon-btn ml-auto" onclick={() => (refsOf = null)} aria-label="Close"><X class="w-4 h-4" /></button>
-      </div>
+  <Dialog title="References" width={34} onclose={() => (refsOf = null)}>
+    {#snippet head()}<span class="truncate text-label text-txtsecondary">{TASK_LABEL[rt.task]}, {takeLabel(refsOf?.ti ?? 0)}</span>{/snippet}
+    <div class="flex flex-col gap-3.5">
 
       {#if rt.prompt}
         <div class="flex flex-col gap-1">
@@ -1654,5 +1637,5 @@
         <p class="text-micro text-txtsecondary leading-snug opacity-80">{DISCLAIMER}</p>
       {/if}
     </div>
-  </div>
+  </Dialog>
 {/if}

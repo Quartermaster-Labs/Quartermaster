@@ -59,7 +59,7 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 
 - [Activity: requests, log, load and saved conversations](observe.md)
 - [GPU memory / VRAM](gpu-memory.md)
-- [KV-cache disk save (survive eviction)](slot-kv-cache.md)
+- [Slot cache (survive eviction)](slot-kv-cache.md)
 
 ## API & access
 
