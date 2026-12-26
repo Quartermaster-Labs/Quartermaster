@@ -431,37 +431,35 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 }
 
 // explainNotFound answers a path the mux does not know with where to look, in
-// place of Go's bare "404 page not found". A wrong method stays the mux's own 405.
+// place of Go's bare "404 page not found".
 func explainNotFound(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := mux.Handler(r); pattern == "" {
-			w = &notFoundWriter{ResponseWriter: w, r: r}
+		h, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
 		}
-		mux.ServeHTTP(w, r)
+		// Only the mux's own refusals have no pattern: 404, or 405 with Allow set.
+		refusal := refusalWriter{header: http.Header{}}
+		h.ServeHTTP(&refusal, r)
+		if refusal.code == http.StatusMethodNotAllowed {
+			w.Header().Set("Allow", refusal.header.Get("Allow"))
+			shared.SendResponse(w, r, refusal.code, "this path does not take "+r.Method)
+			return
+		}
+		shared.SendResponse(w, r, http.StatusNotFound, "no such path: "+r.URL.Path+". GET /llms.txt explains this server")
 	})
 }
 
-type notFoundWriter struct {
-	http.ResponseWriter
-	r    *http.Request
-	done bool
+// refusalWriter keeps the status and headers of an answer and drops its text.
+type refusalWriter struct {
+	header http.Header
+	code   int
 }
 
-func (w *notFoundWriter) WriteHeader(code int) {
-	if code != http.StatusNotFound || w.done {
-		w.ResponseWriter.WriteHeader(code)
-		return
-	}
-	w.done = true
-	shared.SendResponse(w.ResponseWriter, w.r, code, "no such path: "+w.r.URL.Path+". GET /llms.txt explains this server")
-}
-
-func (w *notFoundWriter) Write(b []byte) (int, error) {
-	if w.done {
-		return len(b), nil
-	}
-	return w.ResponseWriter.Write(b)
-}
+func (w *refusalWriter) Header() http.Header         { return w.header }
+func (w *refusalWriter) WriteHeader(code int)        { w.code = code }
+func (w *refusalWriter) Write(b []byte) (int, error) { return len(b), nil }
 
 func handleUpstreamRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/ui/models", http.StatusFound)

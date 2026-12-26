@@ -252,8 +252,10 @@ func TestServer_PointsToLLMsTxt(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "/llms.txt", p)
 		assert.True(t, json.Valid(w.Body.Bytes()), p)
 	}
-	assert.Equal(t, 405, machineCall(s, "DELETE", "/v1/chat/completions", "").Code)
-	w := machineCall(s, "POST", "/v1/chat/completions", `{"model":"nope"}`)
+	w := machineCall(s, "DELETE", "/v1/chat/completions", "")
+	assert.Equal(t, 405, w.Code)
+	assert.Equal(t, "POST", w.Header().Get("Allow"))
+	w = machineCall(s, "POST", "/v1/chat/completions", `{"model":"nope"}`)
 	assert.Equal(t, 404, w.Code)
 	assert.Contains(t, w.Body.String(), "/llms.txt")
 }
