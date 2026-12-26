@@ -929,7 +929,7 @@ func TestFIFO_ConcurrencyLimit_FollowsSlots(t *testing.T) {
 		"strata":   {Cmd: "strata serve", Strata: config.StrataConfig{Parallel: 16}},
 		"plain":    {Cmd: "llama-server -m a.gguf"},
 	}
-	limits, _ := deriveModelParams(models)
+	limits, _, _ := deriveModelParams(models)
 	want := map[string]int{"np13": 13, "np13flag": 13, "np4": defaultConcurrencyLimit, "pinned": 2, "strata": 16, "plain": defaultConcurrencyLimit}
 	for id, w := range want {
 		if got := limits[id]; got != w {

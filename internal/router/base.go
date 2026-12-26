@@ -95,6 +95,7 @@ type baseRouter struct {
 	swapDoneCh    chan scheduler.SwapDone
 	serveDoneCh   chan scheduler.ServeDoneEvent
 	leaseCh       chan scheduler.LeaseEvent
+	outlookCh     chan outlookReq
 	// wakeCh carries timer-driven re-examinations of the queue (see Wake).
 	// Buffered 1 and written non-blockingly, so overlapping timers collapse
 	// into one drain and a fired timer can never block its own goroutine.
@@ -144,6 +145,7 @@ func newBaseRouter(
 		swapDoneCh:    make(chan scheduler.SwapDone),
 		serveDoneCh:   make(chan scheduler.ServeDoneEvent),
 		leaseCh:       make(chan scheduler.LeaseEvent),
+		outlookCh:     make(chan outlookReq),
 		wakeCh:        make(chan struct{}, 1),
 		runDone:       make(chan struct{}),
 	}
@@ -270,6 +272,10 @@ func (b *baseRouter) run() {
 
 		case ev := <-b.leaseCh:
 			b.schedule.OnLease(ev)
+
+		case req := <-b.outlookCh:
+			o, ok := b.schedule.Outlook(req.model)
+			req.respond <- outlookResp{o, ok}
 
 		case <-b.wakeCh:
 			b.schedule.OnWake()
@@ -450,6 +456,28 @@ func (b *baseRouter) Lease(modelID string) (release func(), ok bool) {
 			b.addLease(modelID, -1)
 		})
 	}, true
+}
+
+type outlookReq struct {
+	model   string
+	respond chan outlookResp // buffered: the run loop never waits for the asker
+}
+
+type outlookResp struct {
+	outlook scheduler.Outlook
+	ok      bool
+}
+
+// Outlook asks the run loop, which alone may look at the scheduler's state.
+func (b *baseRouter) Outlook(modelID string) (scheduler.Outlook, bool) {
+	req := outlookReq{model: modelID, respond: make(chan outlookResp, 1)}
+	select {
+	case b.outlookCh <- req:
+		r := <-req.respond
+		return r.outlook, r.ok
+	case <-b.shutdownCtx.Done():
+		return scheduler.Outlook{}, false
+	}
 }
 
 // addLease adjusts the lease mirror, dropping the key when it reaches zero so a
@@ -862,7 +890,8 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	shouldShowLoading := data.Streaming && data.SendLoadingState && isLoadingPath(req.URL.Path) && !isModelReady
+	shouldShowLoading := data.Streaming && data.SendLoadingState && isLoadingPath(req.URL.Path) && !isModelReady &&
+		req.Header.Get(NoLoadingStateHeader) == ""
 
 	// Publish what only the scheduler knows, before anything can write the
 	// response header. X-QM-* is namespaced and additive: an OpenAI client
@@ -947,6 +976,11 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	respHeader.Set("X-QM-Wait-Ms", strconv.FormatInt(time.Since(arrived).Milliseconds(), 10))
 	resp.HandleFunc(w, req)
 }
+
+// NoLoadingStateHeader asks for no narration while the model loads. The first
+// narrated line settles the status as 200, and whoever sends this wants to see a
+// load that fails, to take the request elsewhere.
+const NoLoadingStateHeader = "X-QM-No-Loading-State"
 
 // headerMs reads an integer-milliseconds request header into a duration, for
 // the scheduler's two per-caller knobs (X-QM-Hold-Ms, X-QM-Patience-Ms).

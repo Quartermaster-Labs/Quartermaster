@@ -575,6 +575,26 @@ func (m *Manager) Change(id string, name *string, access *Access) error {
 	return m.syncListener()
 }
 
+// Auto reports whether the Auto address is on.
+func (m *Manager) Auto() bool { return m.store.snapshot().Auto }
+
+// SetAuto turns the Auto address on or off.
+func (m *Manager) SetAuto(on bool) error {
+	return m.store.update(func(d *storeData) error { d.Auto = on; return nil })
+}
+
+// SetInAuto says whether Auto may choose a machine.
+func (m *Manager) SetInAuto(id string, on bool) error {
+	return m.store.update(func(d *storeData) error {
+		i := d.index(id)
+		if i < 0 {
+			return ErrUnknownMachine
+		}
+		d.Machines[i].NoAuto = !on
+		return nil
+	})
+}
+
 // Remove forgets a machine. It is refused from this moment on; what it was doing
 // here is ended.
 func (m *Manager) Remove(id string) error {

@@ -165,10 +165,12 @@ func (w *paintWatch) read() (done, total, left int) {
 
 // --- waiting ------------------------------------------------------------------
 
-// modelStateHooks are the two reads of the running server the media tools need.
+// modelStateHooks are the reads of the running server the turn runner needs.
 type modelStateHooks struct {
 	state  func(model string) process.ProcessState
 	logger func(model string) *logmon.Monitor
+	// machine names a connected machine by its address here.
+	machine func(slug string) string
 }
 
 // waitText says why a model that was asked for is not working yet.
@@ -213,7 +215,8 @@ func every(f func()) (stop func()) {
 
 // mediaPost sends one loopback request and returns the reply body.
 func (tm *turnManager) mediaPost(ctx context.Context, path, chatID, key string, body map[string]any) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(tm.pg.SelfBase, "/")+path, bytes.NewReader(mustJSON(body)))
+	at, body := selfTarget(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(tm.pg.SelfBase, "/")+at+path, bytes.NewReader(mustJSON(body)))
 	if err != nil {
 		return nil, err
 	}

@@ -70,6 +70,9 @@ type Scheduler interface {
 	// expiring, a waiter running out of patience) is re-examined even when no
 	// other event happens to arrive.
 	OnWake()
+	// Outlook says what one more request for model would meet now, without
+	// making one. False when this router does not handle the model.
+	Outlook(model string) (Outlook, bool)
 	// OnUnload reconciles scheduler state for an unload, stops the targeted
 	// processes via Effects, and drains the queue. It must block until the
 	// targeted processes have stopped.
@@ -167,6 +170,21 @@ type HandlerReq struct {
 	// does not wait behind it: a chat that asks for a picture between two rounds
 	// would otherwise queue behind its own reservation.
 	Conv string
+}
+
+// Outlook is what one more request for a model would meet right now. It is how a
+// request that several machines could take is given to the right one.
+type Outlook struct {
+	Ready   bool // loaded, and nothing in the way of using it
+	Loading bool // a load of it has started
+	Busy    int  // requests it is working on
+	Waiting int  // requests waiting for it
+	Slots   int  // how many its engine works on at once
+	// Evicts are the running models a load would stop.
+	Evicts []string
+	// Blocked: a load would first have to wait for another model's work, or for
+	// the time that model is held for its conversation.
+	Blocked bool
 }
 
 // HandlerResp is the routing decision returned to a HandlerReq's caller: either

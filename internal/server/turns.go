@@ -3,8 +3,10 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -97,6 +99,7 @@ type activeTurn struct {
 	answered    bool
 	searches    []turnSearch
 	citations   []turnCitation
+	machine     string // the connected machine that answered last, "" when it was this one
 	authKey     string // configured API key injected into the loopback self-call (empty = keys off)
 	thinkBytes  int    // all reasoning emitted this turn (field-based + inlined), for the soft budget
 	inlineThink bool   // an inline <think> span is open in content (see append)
@@ -1704,6 +1707,13 @@ func (tm *turnManager) streamRound(ctx context.Context, at *activeTurn, start tu
 		}
 	}
 
+	ctx = context.WithValue(ctx, answeredCtxKey{}, func(res *http.Response) {
+		if name := tm.machineName(res.Header.Get(answeredBy)); name != "" {
+			at.mu.Lock()
+			at.machine = name
+			at.mu.Unlock()
+		}
+	})
 	finish, err := tm.streamSSE(ctx, body, start.ChatID, at.authKey, onContent, onReasoning, onTool, onProgress, onStatus, onPrefill)
 	// A round that produced nothing (error, or an empty stream that never
 	// tripped onStatus) must not leave a stale label shimmering.
@@ -1761,14 +1771,26 @@ func (tm *turnManager) streamSSE(ctx context.Context, body map[string]any, chatI
 		return "", err
 	}
 	defer resp.Body.Close()
+	if fn, ok := ctx.Value(answeredCtxKey{}).(func(*http.Response)); ok {
+		fn(resp)
+	}
 	if resp.StatusCode != http.StatusOK {
 		snippet, _ := readLimited(resp.Body, 1<<12)
+		// Our own refusals are written to be read, without the envelope around them.
+		var own struct{ Src, Error string }
+		if json.Unmarshal([]byte(snippet), &own) == nil && own.Src == "quartermaster" && own.Error != "" {
+			return "", errors.New(own.Error)
+		}
 		return "", fmt.Errorf("upstream %s: %s", resp.Status, snippet)
 	}
 	if q != nil {
 		resp.Body = &firstReadBody{ReadCloser: resp.Body, fn: q.arrived}
 	}
-	return tm.readSSE(resp, onContent, onReasoning, onTool, onProgress, onStatus, onPrefill)
+	finish, err := tm.readSSE(resp, onContent, onReasoning, onTool, onProgress, onStatus, onPrefill)
+	if by := resp.Header.Get(answeredBy); by != "" && by != thisMachineID && errors.Is(err, io.ErrUnexpectedEOF) {
+		err = fmt.Errorf("the connection to %s broke off", cmp.Or(tm.machineName(by), by))
+	}
+	return finish, err
 }
 
 // A request for a model that is already loaded passes the router at once, so
@@ -1845,6 +1867,19 @@ func (q *queueWatch) arrived() {
 	}
 }
 
+// answeredCtxKey carries a func(*http.Response) that wants to see the answer to a
+// round before it is read.
+type answeredCtxKey struct{}
+
+// machineName turns the X-QM-Machine of an answer into the name the user gave that
+// machine. "" for an answer that named none.
+func (tm *turnManager) machineName(slug string) string {
+	if h := tm.hooks.Load(); slug != "" && h != nil && h.machine != nil {
+		return h.machine(slug)
+	}
+	return ""
+}
+
 // firstReadBody calls fn once, on the first Read that returns data or ends.
 type firstReadBody struct {
 	io.ReadCloser
@@ -1866,8 +1901,9 @@ func (b *firstReadBody) Read(p []byte) (int, error) {
 // conversation id is the slot cache's anchor, and a call without it is a
 // different conversation that evicts this one from its slot.
 func (tm *turnManager) selfCompletionRequest(ctx context.Context, body map[string]any, chatID, authKey string) (*http.Request, error) {
+	at, body := selfTarget(body)
 	buf, _ := json.Marshal(body)
-	url := strings.TrimRight(tm.pg.SelfBase, "/") + "/v1/chat/completions"
+	url := strings.TrimRight(tm.pg.SelfBase, "/") + at + "/v1/chat/completions"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
 	if err != nil {
 		return nil, err
@@ -2213,6 +2249,7 @@ func (tm *turnManager) flush(user string, at *activeTurn, isErr bool, errMsg str
 	}
 	at.mu.Lock()
 	content, reasoning, genMs, reasoningMs, done := at.content, at.reasoning, at.genMs, at.reasoningMs, at.done
+	machine := at.machine
 	thinkMs := append([]int64(nil), at.thinkMs...)
 	reasoningTitle := at.reasoningTitle
 	thinkTitles := append([]string(nil), at.thinkTitles...)
@@ -2232,6 +2269,9 @@ func (tm *turnManager) flush(user string, at *activeTurn, isErr bool, errMsg str
 	}
 	am := trailingAssistant(sess)
 	am["content"] = content
+	if machine != "" {
+		am["machine"] = machine
+	}
 	if reasoning != "" {
 		am["reasoning_content"] = reasoning
 	}
