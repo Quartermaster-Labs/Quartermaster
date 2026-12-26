@@ -1,6 +1,7 @@
 <script lang="ts">
   // One model: what it is doing, its parameters, its requests, its log.
   import { room } from "../lib/room";
+  import { viewed } from "../lib/machineView";
   import { link } from "svelte-spa-router";
   import { ChevronRight, Pin, PinOff } from "lucide-svelte";
   import { getModelConfig, metrics, models, type ModelConfig } from "../stores/api";
@@ -130,9 +131,9 @@
         {:else if up}
           <button class="btn" disabled={unloading.has(id) || model.state === "stopping"} onclick={() => void unload(id)}>Unload</button>
         {:else if local}
-          <button class="btn {playgroundTarget(model) ? '' : 'btn--primary'}" onclick={() => void startLoad(id)}>Load</button>
+          <button class="btn {playgroundTarget(model) && !viewed ? '' : 'btn--primary'}" onclick={() => void startLoad(id)}>Load</button>
         {/if}
-        {#if playgroundTarget(model)}
+        {#if playgroundTarget(model) && !viewed}
           <button class="btn btn--primary" onclick={() => model && useModel(model)}>{isText ? "Chat" : "Use"}</button>
         {/if}
       {/if}

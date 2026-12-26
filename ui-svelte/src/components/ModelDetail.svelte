@@ -10,6 +10,7 @@
   import { favorites, showIdorName, toggleFavorite } from "../stores/modelPrefs";
   import { wantPlan } from "../stores/plans";
   import { gbText, noParts, addParts } from "../lib/cards";
+  import { viewed } from "../lib/machineView";
   import { deleteModel } from "../lib/deleteModel";
   import { backendName } from "../lib/launchSummary";
   import { nameParts, tokensK, variantLabel } from "../lib/modelName";
@@ -100,7 +101,7 @@
     class="btn btn--icon"
     items={[
       { label: "Open its page", run: () => openModel(model.id) },
-      ...(playgroundTarget(model) ? [{ label: isText ? "Load and chat" : "Load and use", run: () => useModel(model) }] : []),
+      ...(playgroundTarget(model) && !viewed ? [{ label: isText ? "Load and chat" : "Load and use", run: () => useModel(model) }] : []),
       { label: pinned ? "Unpin from the side menu" : "Pin to the side menu", run: () => toggleFavorite(row.key) },
       { label: "Copy its id", note: model.id, run: () => void navigator.clipboard.writeText(model.id) },
       null,

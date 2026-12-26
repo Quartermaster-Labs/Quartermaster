@@ -1,15 +1,13 @@
 // Model-card rendering for the hub browser.
 //
-// A model card is the one piece of content in this app that is written by a
-// STRANGER. Everything else `renderMarkdown` handles comes from our own models
-// or our own wiki; a README comes from whoever published the repo, and anyone
-// can publish a repo. That single fact drives this whole module:
+// A model card is written by a STRANGER: whoever published the repo, and anyone can
+// publish a repo. `renderMarkdown` already takes out what runs; a card gets a much
+// shorter list of what may stay:
 //
 //   - `renderMarkdown` runs the unified pipeline with `allowDangerousHtml: true`
 //     (`markdown.ts`), because model cards and chat replies both legitimately
-//     carry raw HTML. Piping a stranger's HTML into `{@html}` unfiltered is a
-//     script tag away from owning the dashboard, so the output is sanitized here
-//     before it is ever inserted.
+//     carry raw HTML. The output is cut down here to an allowlist of attributes
+//     and classes before it is ever inserted.
 //   - Images are the point of rendering a card at all (architecture diagrams,
 //     sample outputs, benchmark plots), so they are kept — but every one is
 //     rewritten to load through the server's image proxy, never hotlinked.

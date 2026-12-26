@@ -14,8 +14,6 @@
     tokens?: number;
     /** px between dot centres. */
     pitch?: number;
-    /** Share of the width that burns: this model's part of the card. */
-    fill?: number;
     /** A whole number in large dots, top left, with its unit beside it. */
     big?: string;
     bigUnit?: string;
@@ -30,7 +28,7 @@
     class?: string;
   }
   let {
-    mode, progress = -1, tps = 0, tokens = 0, pitch = 6, fill = 1, big = "", bigUnit = "",
+    mode, progress = -1, tps = 0, tokens = 0, pitch = 6, big = "", bigUnit = "",
     history, historyLabel = "", slot = "", value = "", unit = "", readingLit = false, class: cls = "",
   }: Props = $props();
 
@@ -128,7 +126,7 @@
 
   function draw(ctx: CanvasRenderingContext2D, w: number, h: number, dt: number, still: boolean): void {
     quiet = mode === "generating" && tokens === 0 ? quiet + QUIET_TPS * dt : 0;
-    field.step({ mode, progress, tps: tps || (quiet ? 40 : 0), tokens: tokens || Math.floor(quiet), fill }, dt, !still);
+    field.step({ mode, progress, tps: tps || (quiet ? 40 : 0), tokens: tokens || Math.floor(quiet) }, dt, !still);
     if (mode === "idle" && history?.length) return drawHistory(ctx, w, h, history);
 
     const cap = captionLayout(ctx, w, h);

@@ -3,8 +3,11 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -51,6 +54,20 @@ func uiTestFS(t *testing.T) http.FileSystem {
 		"worker.mjs":  {Data: []byte("export{}")},
 		"w.mjs.gz":    {Data: gzipped(t, "export{}")},
 	})
+}
+
+func TestServer_UIPolicy(t *testing.T) {
+	page := `<head><script>theme()</script><script type="module" src="/ui/a.js"></script></head>`
+	for name, data := range map[string][]byte{"index.html": []byte(page), "index.html.gz": gzipped(t, page)} {
+		got := uiPolicy(http.FS(fstest.MapFS{name: {Data: data}}))
+		sum := sha256.Sum256([]byte("theme()"))
+		if !strings.Contains(got, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") || strings.Count(got, "sha256-") != 1 {
+			t.Errorf("%s: the inline script is not allowed by its hash: %s", name, got)
+		}
+		if strings.Contains(got, "unsafe-inline") || strings.Contains(got, "'unsafe-eval'") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
 }
 
 func serveUIRequest(t *testing.T, path, acceptEncoding string) *httptest.ResponseRecorder {

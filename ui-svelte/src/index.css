@@ -1014,6 +1014,8 @@
 }
 
 .chat-prose :not(pre) > code {
+  /* The highlighter's sheet is a dark one: its text colour vanished in the light theme. */
+  color: var(--color-txtmain);
   background-color: var(--color-surface);
   padding: 0.125rem 0.3rem;
   border-radius: 0.375rem;

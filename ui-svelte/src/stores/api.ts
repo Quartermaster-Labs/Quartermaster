@@ -1,3 +1,4 @@
+import { viewed } from "../lib/machineView";
 import { get, writable } from "svelte/store";
 import { confirmDecisionBackend } from "../lib/decisionBackend";
 import { persistentStore } from "./persistent";
@@ -297,6 +298,7 @@ export const loadCounts = persistentStore<Record<string, number>>(
   {},
 );
 function recordLoad(model: string): void {
+  if (viewed) return; // another machine's habits
   loadCounts.update((c) => ({ ...c, [model]: (c[model] ?? 0) + 1 }));
 }
 

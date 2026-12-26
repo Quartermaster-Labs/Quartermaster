@@ -233,6 +233,9 @@ func (sr *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // clientIP resolves the originating client address, preferring proxy headers
 // over the raw connection address.
 func clientIP(r *http.Request) string {
+	if m, ok := linkedFrom(r); ok {
+		return "machine:" + m.Name // for reading: its address is a placeholder
+	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		if first, _, found := strings.Cut(xff, ","); found {
 			return strings.TrimSpace(first)

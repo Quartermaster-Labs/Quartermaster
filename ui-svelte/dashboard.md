@@ -32,7 +32,7 @@ not fit is said in words ("There is no room for it beside ..., so that is unload
 
 ## `/` — Home (`routes/Home.svelte`)
 
-`CardStage` (each card as wide as its share of the memory: a fire over its bar), the running models
+`CardStage` (each card as wide as its share of the memory: a full-width fire over its bar: how much is taken is the bar's to say), the running models
 with Unload and, for a text model, its speeds (`lib/speeds.ts`: live, else the last request's), the latest requests (`RequestList`), and `MachineFacts` at the right. With nothing
 running it offers `QuickLoad`: one entry per **`modelKey`**, the most-loaded variant of it.
 
@@ -397,6 +397,19 @@ prompt tidying). The old addresses preselect their tab.
 Requests is a strip per model (`BusyStrip` over `lib/timeline.ts`: which model worked when, low while it
 read, tall while it wrote), then the list, and beside it either the sums of the window or the
 request that is open. The strips move on in steps, since a column is seconds wide.
+
+## Machines (`routes/Machines.svelte`)
+
+The connected machines, pairing (`AddMachine.svelte`) and what each may do. State in words comes from
+`machineState` (`lib/machines.ts`), used by the page and the side menu alike.
+
+**Looking at another machine** is `lib/machineView.ts`: with a machine chosen (sessionStorage, per
+window) it wraps `fetch` and `EventSource` before anything runs, and dashboard requests go through
+`/api/machines/<id>/view`. Pages need to know nothing. Two rules: a new endpoint that is about THIS
+machine goes into its `LOCAL` pattern, and nothing may reach the server past those two (an `<img src>`
+or a link to `/api/...` shows this machine's). Switching reloads the page, because stores kept from
+one machine could be saved to another; `keepTabs`/`restoreTabs` carry the app window's tabs over.
+A code is only made once "Show a code" is pressed: that opens the port, and Windows asks about it.
 
 ## `/api-keys` — API Keys (`routes/ApiKeys.svelte`)
 

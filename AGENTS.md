@@ -42,6 +42,7 @@ Logic under `internal/`. Each subsystem has its own `CLAUDE.md` — read that fo
 | Process priority | `internal/priority/priority.go` (package doc) | Lifts a server started at below-normal priority back to normal (Windows) before it launches any engine, because low priority throttles disk reads |
 | App paths | `internal/apppaths/apppaths.go` (package doc) | The one answer to "where does state live": install-relative for a packaged install, per-user config/data/cache dirs for a bare binary |
 | Cache | [`internal/cache/CLAUDE.md`](internal/cache/CLAUDE.md) | FIFO byte cache |
+| Connected machines | `internal/link/link.go` (package doc) | Pairing by code, mutually checked TLS between the user's machines, who is online. The HTTP half is `internal/server/machines.go` |
 | Handler chain | [`internal/chain/CLAUDE.md`](internal/chain/CLAUDE.md) | `http.Handler` middleware composer |
 | Event bus | [`internal/event/CLAUDE.md`](internal/event/CLAUDE.md) | Generic pub/sub |
 | Log monitor | [`internal/logmon/CLAUDE.md`](internal/logmon/CLAUDE.md) | Circular log buffer + broadcast |

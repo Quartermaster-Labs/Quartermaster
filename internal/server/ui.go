@@ -3,13 +3,17 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"io"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // uiStaticFS holds the embedded UI build. The build is copied into ui_dist by
@@ -155,8 +159,45 @@ func gunzip(r io.Reader) ([]byte, error) {
 	return io.ReadAll(zr)
 }
 
+var inlineScriptRe = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// uiPolicy is the page's Content-Security-Policy: scripts come from this build and
+// nowhere else. The page shows text that models, web pages and other machines
+// wrote, and on it runs what may change launch commands; the renderer takes script
+// out of that text, and this is what holds if it ever misses some. The one inline
+// script (the theme, before the first paint) is allowed by its hash.
+//
+// Only scripts are ruled: pictures, sound and frames come from many places.
+func uiPolicy(fsys http.FileSystem) string {
+	scripts := "'self' 'wasm-unsafe-eval'"
+	for _, m := range inlineScriptRe.FindAllSubmatch(readUIFile(fsys, "index.html"), -1) {
+		sum := sha256.Sum256(m[1])
+		scripts += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	return "script-src " + scripts + "; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+}
+
+// readUIFile returns name unpacked, or nothing.
+func readUIFile(fsys http.FileSystem, name string) []byte {
+	if f, _, err := openUIFile(fsys, name+".gz"); err == nil {
+		defer f.Close()
+		raw, _ := gunzip(f)
+		return raw
+	}
+	f, _, err := openUIFile(fsys, name)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	raw, _ := io.ReadAll(f)
+	return raw
+}
+
+var embeddedUIPolicy = sync.OnceValue(func() string { return uiPolicy(uiFS) })
+
 // handleUI serves the embedded SPA under /ui/.
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", embeddedUIPolicy())
 	serveUI(uiFS, w, r)
 }
 

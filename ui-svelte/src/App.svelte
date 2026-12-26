@@ -15,6 +15,7 @@
   import PlaygroundStub from "./routes/PlaygroundStub.svelte";
   import PlaygroundApp from "./routes/PlaygroundApp.svelte";
   import ApiKeys from "./routes/ApiKeys.svelte";
+  import Machines from "./routes/Machines.svelte";
   import { enableAPIEvents } from "./stores/api";
   import { refreshInferenceKey } from "./lib/inferenceAuth";
   import { startPerfPolling } from "./stores/perf";
@@ -45,6 +46,7 @@
     "/performance": Observe,
     "/test": PlaygroundStub,
     "/api-keys": ApiKeys,
+    "/machines": Machines,
     "*": Home,
   };
 

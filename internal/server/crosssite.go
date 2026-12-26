@@ -47,6 +47,11 @@ func openToSites(path string) bool {
 	if siteExact[path] {
 		return true
 	}
+	// Another machine's model API (machines.go) is as open as the one here.
+	if rest, ok := strings.CutPrefix(path, "/m/"); ok {
+		_, rest, _ = strings.Cut(rest, "/")
+		return inferencePath("/" + rest)
+	}
 	for _, p := range sitePrefixes {
 		if strings.HasPrefix(path, p) {
 			return true

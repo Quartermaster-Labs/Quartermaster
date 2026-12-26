@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/quartermaster-labs/quartermaster/internal/chain"
+	"github.com/quartermaster-labs/quartermaster/internal/link"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -84,7 +85,16 @@ const (
 )
 
 // adminRefusal says why a request may not reach the admin surface, "" when it may.
+//
+// A paired machine is judged by what it was given and by nothing else: neither
+// its address nor -admin-open can widen that.
 func (s *Server) adminRefusal(r *http.Request) string {
+	if m, ok := linkedFrom(r); ok {
+		if m.Access == link.AccessFull {
+			return ""
+		}
+		return refusedLinked
+	}
 	if !s.admin.localOnly {
 		return ""
 	}

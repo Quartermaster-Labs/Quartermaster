@@ -27,6 +27,11 @@ func CreateAuthMiddleware(cfg config.Config, proxylog *logmon.Monitor) chain.Mid
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// A paired machine has proven who it is, and was let in as such.
+			if _, ok := linkedFrom(r); ok {
+				next.ServeHTTP(w, r)
+				return
+			}
 			provided := shared.ExtractAPIKey(r)
 
 			// Constant-time compare, and never short-circuit the loop: both a

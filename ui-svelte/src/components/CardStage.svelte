@@ -1,7 +1,7 @@
 <script lang="ts">
   // The graphics cards, each as wide as its share of the memory: a fire for what is
   // going on over a bar for how much is taken. For the whole machine (Home), or for
-  // one model, where the fire burns over that model's part only.
+  // one model, where only the cards it is on burn.
   import type { Model } from "../lib/types";
   import type { FireMode } from "../lib/fireField";
   import { loadColumns, busyColumns, gbText, partsTotal, noParts, addParts, PART_COLOR, PART_KEYS, PART_LABEL, type CardUse, type Parts } from "../lib/cards";
@@ -45,14 +45,14 @@
   const take = $derived(model ? $takeOf(model) : undefined);
   const settled = $derived(model?.state === "ready");
   const own = (c: CardUse, i: number): Parts => (model ? (settled ? (c.models[model.id] ?? noParts()) : (take?.placed[i] ?? noParts())) : noParts());
-  const usedByModels = (c: CardUse): number => Object.values(c.models).reduce((a, p) => a + partsTotal(p), 0);
   const empty = $derived(model ? !up : $running.length === 0);
 
   const history = $derived(model ? busyColumns($metrics.filter((m) => m.model === model.id), now, COLS, HISTORY_MS) : []);
 
   const RANK: FireMode[] = ["idle", "loading", "prefill", "generating"];
-  function fire(c: CardUse, i: number): { mode: FireMode; progress: number; tps: number; tokens: number; fill: number; history: readonly number[] } {
-    const on = model ? [model.id] : Object.keys(c.models).filter((id) => partsTotal(c.models[id]) > 0.05);
+  function fire(c: CardUse, i: number): { mode: FireMode; progress: number; tps: number; tokens: number; history: readonly number[] } {
+    // Before anything is known about where it goes, every card counts.
+    const on = model ? (partsTotal(own(c, i)) > 0.05 || partsTotal(total) < 0.05 ? [model.id] : []) : Object.keys(c.models).filter((id) => partsTotal(c.models[id]) > 0.05);
     let mode: FireMode = "idle";
     let progress = -1;
     let rate = 0;
@@ -67,11 +67,9 @@
       rate += a.tps;
       tokens += a.tokens;
     }
-    const share = model ? partsTotal(own(c, i)) : usedByModels(c);
     return {
       mode, progress, tokens,
       tps: rate,
-      fill: Math.min(1, Math.max(0.04, share / c.totalGB)),
       history: model ? history : loadColumns($cardSamples[c.id] ?? [], now, COLS, HISTORY_MS),
     };
   }
@@ -124,7 +122,6 @@
           progress={f.progress}
           tps={f.tps}
           tokens={f.tokens}
-          fill={f.fill}
           history={f.history}
           historyLabel="Last 30 minutes"
           big={model && i === 0 && f.mode === "generating" ? big : ""}

@@ -4,6 +4,8 @@
 
 A **peer** is another server that speaks the OpenAI API: a second Quartermaster on your network, a hosted service such as OpenRouter, or any compatible endpoint. List its models in the config and they show up in your own catalog. A request for one is forwarded to the peer, so your apps and the playground use one address for everything.
 
+**For your own computers, use Connected machines instead**: a code connects them, no config file is involved, and each one can show the other's dashboard. Peers are for hosted services and other software.
+
 Peers are only a pass-through. Quartermaster does not load, size, queue or unload anything on a peer: the remote side owns all of that.
 
 ## Where they are set

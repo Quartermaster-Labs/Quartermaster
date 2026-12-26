@@ -23,6 +23,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/backends"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/event"
+	"github.com/quartermaster-labs/quartermaster/internal/link"
 	"github.com/quartermaster-labs/quartermaster/internal/logmon"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
 	"github.com/quartermaster-labs/quartermaster/internal/priority"
@@ -120,6 +121,7 @@ func main() {
 	flagLogFile := flag.String("log-file", filepath.Join(apppaths.DataDir(), "logs", "quartermaster.log"), "persistent log file: the app log, the proxy/upstream logs and, on Windows, the runtime fatal-error dump all land here (pass an empty string to disable)")
 	flagAdminAllow := flag.String("admin-allow", "", "extra IPs/CIDRs (comma separated) allowed to reach the dashboard/admin endpoints when listening beyond loopback, e.g. 100.64.0.0/10 for a tailnet")
 	flagAdminHost := flag.String("admin-host", "", "extra host names (comma separated) the dashboard may be opened under, for a reverse proxy on this machine, e.g. qm.example.com")
+	flagLinkPort := flag.Int("link-port", 0, "port paired machines connect to; open only while a pairing code is shown or a machine has access (default 1252, or the next free one)")
 	flagAdminOpen := flag.Bool("admin-open", false, "serve the unauthenticated dashboard/admin endpoints to every remote host (legacy behaviour; the inference API is unaffected)")
 	flag.Parse()
 
@@ -549,6 +551,28 @@ func main() {
 		UpdateCheck:            !*flagNoUpdateCheck,
 	})
 
+	// The user's other machines (internal/link). Not fatal: without it everything on
+	// this machine works as before.
+	machines, err := link.New(link.Options{
+		Dir:     filepath.Join(apppaths.DataDir(), "machines"),
+		Port:    *flagLinkPort,
+		Version: version,
+		Serve: func(m link.Machine, w http.ResponseWriter, r *http.Request) {
+			activeMu.RLock()
+			srv := activeSrv
+			activeMu.RUnlock()
+			srv.ServeLinked(m, w, r)
+		},
+		Info:  initialSrv.MachineInfo,
+		Infof: proxyLog.Infof,
+		Warn:  proxyLog.Warnf,
+	})
+	if err != nil {
+		proxyLog.Warnf("connecting machines is off: %v", err)
+	} else {
+		initialSrv.SetMachines(machines)
+	}
+
 	newHTTPServer := func(addr string) *http.Server {
 		return &http.Server{
 			Addr: addr,
@@ -861,6 +885,9 @@ func main() {
 				// Close long-lived SSE streams first so httpServer.Shutdown can
 				// drain without blocking on them for the full timeout.
 				srv.CloseStreams()
+				if machines != nil {
+					machines.Close()
+				}
 
 				// Both phases share a single deadline so total shutdown is
 				// bounded by shutdownTimeout rather than 2x it.
