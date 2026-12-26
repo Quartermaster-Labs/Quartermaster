@@ -63,12 +63,14 @@ Models trained for it accept frame conditioning, offered only where it applies:
 
 ## Per-model settings
 
-The **Parameters** tab of a video model has two knobs the other classes do not:
+The **Parameters** tab of a video model has a few knobs the other classes do not:
 
+- **Video frames** and **FPS** are the length and frame rate of a clip whose request names neither. Empty uses the family's default from the table above.
+- **Audio VAE** names the soundtrack decoder when the one found by itself is not the one you want.
 - **Temporal tiling** decodes the VAE in windows along time, which is the main lever on decode-time VRAM. It is emitted **only for Wan and LTX**, whose VAEs actually implement it; MiniMax-H3's transformer autoencoder has no tiled decode path, and the backend would accept the flag and silently ignore it.
 - **Stream layers** streams the diffusion weights against the VRAM cap instead of pinning them resident, which hands that headroom to the sampler. It only does anything when the weights are offloaded to RAM in the first place: sd.cpp ignores the flag outright when they are resident on the card, so it is emitted alongside offload rather than for every clip.
 
-Both default to on, and both are emitted for video models only. Turning temporal tiling explicitly **on** forces the flag through even on a family that does not implement it, which is the escape hatch if a future backend build adds support before Quartermaster knows about it.
+The last two default to on. Turning temporal tiling explicitly **on** forces the flag through even on a family that does not implement it, which is the escape hatch if a future backend build adds support before Quartermaster knows about it.
 
 ## API
 

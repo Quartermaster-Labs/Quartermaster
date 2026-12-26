@@ -1173,6 +1173,10 @@ type Override struct {
 	// ConcurrencyLimit is how many requests are passed on at once; the rest queue.
 	// 0 => the scheduler's default (10, or the slot count when that is higher).
 	ConcurrencyLimit int `yaml:"concurrencyLimit,omitempty"`
+	// StripParams (comma list) and SetParams rewrite each request before it is
+	// passed on: fields removed, then fields set (the model's `filters:` block).
+	StripParams string         `yaml:"stripParams,omitempty"`
+	SetParams   map[string]any `yaml:"setParams,omitempty"`
 	// SlotCachePreamble opts this model out of the PREAMBLE half only (the shared
 	// system+tools seed minted per agent), keeping conversation snapshots. nil =>
 	// on for a model that set SlotCache. Emitted as the model's
@@ -1221,6 +1225,10 @@ type VariantSpec struct {
 	// Its own port and limit, 0 => the model's.
 	ListenPort       int `yaml:"listenPort,omitempty"`
 	ConcurrencyLimit int `yaml:"concurrencyLimit,omitempty"`
+	// StripParams replaces the model's list ("none" drops it); SetParams is laid
+	// over the model's, same name wins.
+	StripParams string         `yaml:"stripParams,omitempty"`
+	SetParams   map[string]any `yaml:"setParams,omitempty"`
 	// Engine knobs mirroring Override, so a variant can carry the full launch
 	// shape (the UI's "full settings page" for a variant). Zero/empty => INHERIT
 	// the model-wide Override; the variant's own non-zero value wins at merge

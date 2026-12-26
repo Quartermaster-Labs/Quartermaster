@@ -341,6 +341,40 @@ func TestModelConfigGet_VideoFlag(t *testing.T) {
 	}
 }
 
+// A music or separation model declares no audio in/out capability, only what it
+// makes. It used to come back as an LLM, so the editor drew context and KV cache
+// rows for it and asked for a VRAM estimate that can only fail.
+func TestModelConfigGet_AudioCppClass(t *testing.T) {
+	for _, tc := range []struct {
+		family string
+		caps   config.ModelCapConfig
+		class  string
+	}{
+		{"yue2", config.ModelCapConfig{Music: true}, "tts"},
+		{"htdemucs", config.ModelCapConfig{Separation: true}, "tts"},
+		{"qwen3_asr", config.ModelCapConfig{In: []string{"audio"}, Out: []string{"text"}}, "asr"},
+	} {
+		s := &Server{proxylog: logmon.NewWriter(io.Discard)}
+		s.SetAutogenAdmin(&AutogenAdmin{GeneratePath: filepath.Join(t.TempDir(), "generate.yaml")})
+		s.cfg.Store(&config.Config{Models: map[string]config.ModelConfig{"m": {
+			Cmd:          "audiocpp_server --port 1",
+			Capabilities: tc.caps,
+			AudioCpp:     config.AudioCppConfig{Family: tc.family, Path: "/m/x"},
+		}}})
+		r := httptest.NewRequest("GET", "/api/models/m/config", nil)
+		r.SetPathValue("model", "m")
+		w := httptest.NewRecorder()
+		s.handleAPIModelConfigGet(w, r)
+		var got modelConfigResp
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: %d %s", tc.family, w.Code, w.Body.String())
+		}
+		if !got.IsAudio || !got.IsAudioCpp || got.Class != tc.class {
+			t.Errorf("%s: isAudio=%v isAudioCpp=%v class=%q, want true/true/%q", tc.family, got.IsAudio, got.IsAudioCpp, got.Class, tc.class)
+		}
+	}
+}
+
 func TestMmprojPlacement(t *testing.T) {
 	gpuCmd := "llama-server -m a.gguf --mmproj p.gguf"
 	ramCmd := gpuCmd + " --no-mmproj-offload"

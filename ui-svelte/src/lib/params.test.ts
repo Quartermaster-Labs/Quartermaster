@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearFields, isOwn, LLAMA, OTHER, ownParams, paramTip, SD, STRATA, variantFacts, type Param } from "./params";
+import { clearFields, isOwn, LLAMA, onlyCtx, OTHER, ownParams, paramTip, SD, STRATA, variantFacts, type Param } from "./params";
 import type { ModelVariant } from "../stores/api";
 
 const v = (o: Partial<ModelVariant> = {}): ModelVariant => ({ name: "x", ctx: 0, vramTargetGB: 0, kvK: "", kvV: "", ...o }) as ModelVariant;
@@ -21,6 +21,15 @@ describe("what a variant sets itself", () => {
   it("counts a setting with two halves, or two names, once", () => {
     expect(ownParams(v({ kvK: "q8_0", kvV: "q8_0" }), LLAMA)).toEqual(["kv"]);
     expect(ownParams(v({ cpuOffload: 4 }), LLAMA)).toHaveLength(1);
+  });
+});
+
+describe("onlyCtx", () => {
+  it("is false as soon as anything else would be lost", () => {
+    expect(onlyCtx(v({ ctx: 32768, unlisted: false, kvK: "", ub: 0, temp: null }))).toBe(true);
+    for (const own of [{ listenPort: 1251 }, { concurrencyLimit: 2 }, { setParams: "top_k: 5" }, { cacheRamMB: 2048 }, { temp: 0 }, { slotCache: false }]) {
+      expect(onlyCtx(v({ ctx: 32768, ...own }))).toBe(false);
+    }
   });
 });
 

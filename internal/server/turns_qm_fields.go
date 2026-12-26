@@ -120,6 +120,8 @@ var qmFieldDocs = map[string]string{
 	"overrideTensor":       "-ot tensor placement expression",
 	"listenPort":           "also serve the model on this port, where only it is listed (0 = main address only)",
 	"concurrencyLimit":     "requests passed to the engine at once, the rest queue (0 = 10 or the slot count)",
+	"stripParams":          "comma list of request fields removed before the engine sees them, e.g. 'temperature, top_p'",
+	"setParams":            "request fields always set, one 'name: value' per line; a dot reaches inside, e.g. 'chat_template_kwargs.enable_thinking: false'",
 	"slotPromptSimilarity": "slot reuse similarity threshold (0-1)",
 	// Image (sd-server)
 	"vaePath":        "external VAE file",
@@ -127,6 +129,9 @@ var qmFieldDocs = map[string]string{
 	"diffusionFa":    "'on' / 'off' - diffusion flash-attention",
 	"refEdit":        "'on' / 'off' - takes its source image as a reference edit rather than an img2img base",
 	"promptEnhancer": "model id of a settings.promptEnhancers entry; the playground offers to rewrite this model's prompt through it before rendering",
+	"audioVaePath":   "external audio VAE file (video models with sound)",
+	"defaultFrames":  "default clip length in frames for this video model",
+	"defaultFps":     "default frame rate for this video model",
 	"defaultSteps":   "default sampling steps for this image model",
 	"defaultCfg":     "default CFG scale",
 	"defaultSampler": "default sampler name",

@@ -205,6 +205,16 @@ export const LLAMA = p({
     help: "Requests passed on to the engine at once. The rest wait in Quartermaster's queue. Below the number of parallel slots, some slots stay empty.",
     unset: "10, or the number of parallel slots when that is higher",
   },
+  strip: {
+    name: "Strip params", flag: "filters.stripParams", keys: ["stripParams"],
+    help: "Request fields removed before the engine sees them, separated by commas. For an app that always sends its own sampling: temperature, top_p, top_k.",
+    unset: "none",
+  },
+  set: {
+    name: "Set params", flag: "filters.setParams", keys: ["setParams"],
+    help: "Request fields set on every request, whatever the app sends. One name: value per line, or a JSON object. A dot reaches inside a field: chat_template_kwargs.enable_thinking: false. Applied after Strip params.",
+    unset: "none",
+  },
   unlisted: {
     name: "Unlisted", keys: ["unlisted"],
     help: "Left out of /v1/models, so apps do not offer it. It still loads when asked for by its exact id.",
@@ -234,7 +244,7 @@ export const LLAMA = p({
   ropeBase: { name: "RoPE freq base", flag: "--rope-freq-base", knobs: "ropeFreqBase", keys: ["ropeFreqBase"], help: "Base frequency for NTK-aware scaling.", unset: "from the model" },
   yarnCtx: { name: "YaRN orig ctx", flag: "--yarn-orig-ctx", knobs: "yarnOrigCtx", keys: ["yarnOrigCtx"], help: "The context the model was trained with, as YaRN should see it.", unset: "from the model" },
   ot: { name: "Override tensor", flag: "-ot, --override-tensor", knobs: "overrideTensor", keys: ["overrideTensor"], help: "Puts the tensors whose name matches a pattern into a given buffer, exps=CPU for example. Overrides the placement above.", unset: "none" },
-  template: { name: "Chat template file", flag: "--chat-template-file", knobs: "chatTemplateFile", keys: ["chatTemplateFile"], help: "A .jinja file used instead of the template inside the model, for a fixed one from the vendor.", unset: "the model's own (or Quartermaster's fix for Qwen 3.5 and 3.6)" },
+  template: { name: "Chat template file", flag: "--chat-template-file", knobs: "chatTemplateFile", keys: ["chatTemplateFile"], help: "A .jinja file used instead of the template inside the model, for a fixed one from the vendor.", unset: "the model's own" },
   dio: { name: "Direct I/O", flag: "-dio, --load-mode dio", knobs: "loadMode", keys: ["directIo"], help: "Reads the file past the system's file cache. Can make a first load faster.", unset: "off" },
   swaFull: { name: "SWA full", flag: "--swa-full", knobs: "swaFull", keys: ["swaFull"], help: "Keeps the KV cache of the sliding-window layers at full size, so an earlier point of a prompt can be reused. Costs memory.", unset: "off" },
   noOp: { name: "No op offload", flag: "--no-op-offload", knobs: "noOpOffload", keys: ["noOpOffload"], help: "Keeps operations on tensors in RAM on the CPU instead of sending them to the GPU.", unset: "off" },
@@ -276,6 +286,9 @@ export const SD = p({
   sampler: { name: "Sampling method", flag: "--sampling-method", knobs: "defaultSampler", keys: ["defaultSampler"], help: "The sampler, for requests that do not set one.", unset: "sd-server's own" },
   width: { name: "Width", flag: "-W, --width", knobs: "defaultWidth", keys: ["defaultWidth"], help: "Image width in pixels, for requests that do not set it.", unset: "512" },
   height: { name: "Height", flag: "-H, --height", knobs: "defaultHeight", keys: ["defaultHeight"], help: "Image height in pixels, for requests that do not set it.", unset: "512" },
+  frames: { name: "Video frames", flag: "--video-frames", knobs: "defaultFrames", keys: ["defaultFrames"], help: "Clip length in frames, for requests that do not set it. sd.cpp moves it to the nearest length the model can make: 17k+5 for MiniMax-H3 (56, 73, 90), 4n+1 for others (81, 121). Longer clips need more VRAM, and the estimate counts it.", unset: "the model family's usual length" },
+  fps: { name: "FPS", flag: "--fps", knobs: "defaultFps", keys: ["defaultFps"], help: "Frames per second, for requests that do not set it. MiniMax-H3 always runs at 24 and ignores this.", unset: "the model family's own" },
+  audioVae: { name: "Audio VAE", flag: "--audio-vae", knobs: "audioVaePath", help: "Turns the sound of a clip into audio, for video models that make sound (MiniMax-H3, LTX). Must be from the same family as the model.", unset: "the matching file found in the models folder" },
   offload: { name: "Offload to CPU", flag: "--offload-to-cpu", knobs: "offloadToCpu", keys: ["offloadToCpu"], help: "Keeps the weights in RAM and moves them to VRAM only while they are used. Slower, and fits a smaller card.", unset: "on when weights and compute buffer do not fit the max VRAM" },
   refEdit: { name: "Reference edit", keys: ["refEdit"], help: "Whether an input image is a reference to edit (Kontext, Qwen-Image-Edit, LongCat) or a base to paint over (img2img). A reference edit runs every step. img2img cuts them by the denoise strength, which ruins the result of a turbo model.", unset: "from the model's name" },
   te: { name: "Text encoder on CPU", flag: "--backend te=cpu", knobs: "sdBackend", help: "The text encoder runs once per image, so it is the cheapest part to keep off the GPU.", unset: "on" },
@@ -304,6 +317,10 @@ export function unsetField(v: ModelVariant, k: keyof ModelVariant): boolean {
 const NULLABLE = new Set<keyof ModelVariant>(["temp", "topK", "topP", "minP", "presencePenalty", "ctxCheckpoints", "dry", "preserveThinking", "slotCache"]);
 
 export const isOwn = (v: ModelVariant, keys: readonly (keyof ModelVariant)[]): boolean => keys.some((k) => !unsetField(v, k));
+
+/** Nothing but a context size of its own. */
+export const onlyCtx = (v: ModelVariant): boolean =>
+  (Object.keys(v) as (keyof ModelVariant)[]).every((k) => k === "name" || k === "ctx" || unsetField(v, k));
 
 /** Back to not set. */
 export function clearFields(v: ModelVariant, keys: readonly (keyof ModelVariant)[]): void {
@@ -344,6 +361,7 @@ export function variantFacts(v: ModelVariant): string[] {
   add(v.defaultSteps, `${v.defaultSteps} steps`);
   add(v.defaultCfg, `CFG ${v.defaultCfg}`);
   add(v.defaultWidth && v.defaultHeight, `${v.defaultWidth} x ${v.defaultHeight}`);
+  add(v.defaultFrames, `${v.defaultFrames} frames`);
   add(v.spec, v.spec === "none" ? "no drafts" : (v.spec ?? ""));
   add(v.strataMtp === "off", "no MTP");
   add(v.ub, `ubatch ${v.ub}`);

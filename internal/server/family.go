@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/quartermaster-labs/quartermaster/internal/autogen"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 )
 
@@ -26,8 +27,8 @@ func modelFamily(cmd string) string {
 // open them ("model has no gguf path to override") - so the backend picker never
 // listed audio.cpp on exactly the models it runs.
 //
-// The block's path is the same string autogen matched the sidecar override
-// against, so an override saved through the editor keys correctly.
+// The block's path can be a FOLDER (YuE2, MiniMax Music 3). The delete route wants
+// it that way, it refuses one; settings are stored under autogen.AudioCppMainFile.
 func modelGguf(mc config.ModelConfig) string {
 	if p := modelFamily(mc.Cmd); p != "" {
 		return p
@@ -44,8 +45,15 @@ func modelGguf(mc config.ModelConfig) string {
 //
 // Kept apart from modelGguf on purpose: that one answers "which weights file",
 // and the delete route removes what it names, so it must never return a run
-// config. The size column and identity keys keep reading modelGguf too.
+// config.
+//
+// An audio.cpp family that loads from a FOLDER is keyed by its main gguf: two
+// quants in one folder are two models, and under the folder the second became a
+// variant of the first, whose settings page then edited the first one's file.
 func catalogFamily(mc config.ModelConfig) string {
+	if p := modelFamily(mc.Cmd); p == "" && !mc.AudioCpp.Empty() {
+		return autogen.AudioCppMainFile(mc.AudioCpp)
+	}
 	if p := modelGguf(mc); p != "" {
 		return p
 	}

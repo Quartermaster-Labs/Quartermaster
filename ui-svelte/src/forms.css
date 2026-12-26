@@ -137,6 +137,17 @@
   min-width: 0;
   padding-bottom: 0.5rem;
 }
+.cfg .cfg-lines {
+  padding: 0.375rem 0.625rem;
+  resize: vertical;
+  /* Grows with its text, wrapped lines included. */
+  field-sizing: content;
+  min-height: 4.25rem;
+  max-height: 12rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
 .cfg-note {
   padding: 0.25rem 0 0.375rem;
   font-size: 0.8125rem;
