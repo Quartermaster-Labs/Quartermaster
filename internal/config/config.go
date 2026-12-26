@@ -810,6 +810,9 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 	if err := config.validateListeners(); err != nil {
 		return Config{}, err
 	}
+	if err := config.validateModelPorts(); err != nil {
+		return Config{}, err
+	}
 
 	return config, nil
 }

@@ -641,19 +641,7 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			if pin == "none" {
 				continue
 			}
-			p.Vision = true
-			p.MmprojPin = pin
-			switch pin {
-			case "ram":
-				p.CpuMmproj = true
-			case MmprojHybrid:
-				p.HybridMmproj = true
-				p.MmprojGB = mmprojHybridGB
-				p.Overhead += mmprojHybridGB
-			default:
-				p.MmprojGB = oh
-				p.Overhead += oh
-			}
+			p.placeMmproj(pin, oh)
 		}
 		// The twin is the id that pays VRAM for the projector, so its default is
 		// the opposite: GPU-resident, for an image encode an order of magnitude
@@ -673,8 +661,8 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 		// wasted. A plain LLM that merely ships an mmproj sidecar keeps full context
 		// on its vision twin (ctx 0 → sizer picks the budget max, same as solo).
 		// A model or vision-variant Ctx override still wins below.
-		if vp.Ctx == 0 && isVLModel(name, meta.Architecture) {
-			vp.Ctx = s.VisionCtx
+		if vp.Ctx == 0 {
+			vp.Ctx = VisionTwinCtx(s, name, meta)
 		}
 		// A reserved "vision" variant (from the config editor) tunes the twin in
 		// place; blank fields keep the auto defaults, so an untouched seed emits
@@ -988,6 +976,7 @@ func emitModel(b *strings.Builder, s Settings, gf GenerateFile, row GgufRow, ov 
 			if v.SlotCache != nil {
 				effOv.SlotCache = v.SlotCache
 			}
+			mergeAccess(&effOv, *v)
 			if v.FlashAttn != "" {
 				effOv.FlashAttn = v.FlashAttn
 			}

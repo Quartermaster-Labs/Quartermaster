@@ -75,6 +75,24 @@ func MmprojPlacement(base string, toks []string) string {
 // MmprojHybridVramGB is the VRAM a hybrid projector is charged.
 func MmprojHybridVramGB() float64 { return mmprojHybridGB }
 
+// placeMmproj gives a profile its projector at an already resolved pin, charging
+// what that placement costs in VRAM. gpuGB is the charge for a GPU-resident one.
+func (p *profile) placeMmproj(pin string, gpuGB float64) {
+	p.Vision = true
+	p.MmprojPin = pin
+	switch pin {
+	case "ram":
+		p.CpuMmproj = true
+	case MmprojHybrid:
+		p.HybridMmproj = true
+		p.MmprojGB = mmprojHybridGB
+		p.Overhead += mmprojHybridGB
+	default:
+		p.MmprojGB = gpuGB
+		p.Overhead += gpuGB
+	}
+}
+
 // resolveMmprojPin turns a profile's requested placement into the one to size
 // and emit. ov is the model override and v the profile's variant (nil for
 // none), whose custom launch text decides together with the pin. Only a hybrid

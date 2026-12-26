@@ -35,6 +35,9 @@ type variantDTO struct {
 	PreserveThinking *bool `json:"preserveThinking"`
 	// SlotCache: nil => inherit the model-wide flag, true/false => explicit.
 	SlotCache *bool `json:"slotCache"`
+	// 0 => the model's.
+	ListenPort       int `json:"listenPort"`
+	ConcurrencyLimit int `json:"concurrencyLimit"`
 	// Engine knobs (variant carries the full launch shape; zero/empty => inherit).
 	KvInRam    bool   `json:"kvInRam"`
 	CpuOffload int    `json:"cpuOffload"`
@@ -194,10 +197,14 @@ type overrideDTO struct {
 	// and a per-variant adapter set would mean a second llama-server process
 	// holding a second copy of the same base weights, which is the arrangement
 	// coexistence groups already cover better.
-	Loras     []loraRefDTO `json:"loras"`
-	Unlisted  bool         `json:"unlisted"`
-	Skip      bool         `json:"skip"`
-	SlotCache *bool        `json:"slotCache"` // opt this model into on-disk slot KV persistence; nil/absent => OFF (opt-in)
+	Loras    []loraRefDTO `json:"loras"`
+	Unlisted bool         `json:"unlisted"`
+	Skip     bool         `json:"skip"`
+	// ListenPort also serves the model on a port of its own; ConcurrencyLimit is
+	// how many requests are passed on at once. 0 => unset.
+	ListenPort       int   `json:"listenPort"`
+	ConcurrencyLimit int   `json:"concurrencyLimit"`
+	SlotCache        *bool `json:"slotCache"` // opt this model into on-disk slot KV persistence; nil/absent => OFF (opt-in)
 	// SlotCachePreamble opts the model out of the preamble (shared system+tools
 	// seed) half only, keeping conversation snapshots. nil/absent => on.
 	SlotCachePreamble *bool `json:"slotCachePreamble"`
@@ -333,7 +340,11 @@ type modelConfigResp struct {
 	// set is complete), NgramSizeGB its size, i.e. the RAM it takes when kept
 	// resident. NgramInherited marks a table borrowed from a family sibling
 	// (autogen/family.go) rather than found beside the model.
-	NgramRelevant  bool    `json:"ngramRelevant,omitempty"`
+	NgramRelevant bool `json:"ngramRelevant,omitempty"`
+	// VisionCtx is the "-vision" twin's window when nothing pins one (0 = automatic).
+	VisionCtx int `json:"visionCtx,omitempty"`
+	// SlotCacheOff: Settings switched the disk slot cache off for every model.
+	SlotCacheOff   bool    `json:"slotCacheOff,omitempty"`
 	NgramPath      string  `json:"ngramPath,omitempty"`
 	NgramSizeGB    float64 `json:"ngramSizeGB,omitempty"`
 	NgramInherited bool    `json:"ngramInherited,omitempty"`
@@ -442,6 +453,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		KvK: v.KvK, KvV: v.KvV, Spec: v.Spec, ReasoningFmt: v.ReasoningFmt,
 		Ub: v.Ub, Dry: v.Dry, CtxCheckpoints: v.CtxCheckpoints,
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
+		ListenPort: v.ListenPort, ConcurrencyLimit: v.ConcurrencyLimit,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
@@ -528,6 +540,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		NgramIo:          o.NgramIo,
 		Loras:            toLoraRefDTOs(o.Loras),
 		Unlisted:         o.Unlisted, Skip: o.Skip, SlotCache: o.SlotCache,
+		ListenPort: o.ListenPort, ConcurrencyLimit: o.ConcurrencyLimit,
 		SlotCachePreamble: o.SlotCachePreamble,
 		CtxVariants:       o.CtxVariants, CtxCheckpoints: o.CtxCheckpoints,
 		PreserveThinking: o.PreserveThinking,
@@ -566,6 +579,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		KvK: v.KvK, KvV: v.KvV, Spec: v.Spec, ReasoningFmt: v.ReasoningFmt,
 		Ub: v.Ub, Dry: v.Dry, CtxCheckpoints: v.CtxCheckpoints,
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
+		ListenPort: v.ListenPort, ConcurrencyLimit: v.ConcurrencyLimit,
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
@@ -662,6 +676,8 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.Skip = body.Skip
 	ov.SlotCache = body.SlotCache
 	ov.SlotCachePreamble = body.SlotCachePreamble
+	ov.ListenPort = body.ListenPort
+	ov.ConcurrencyLimit = body.ConcurrencyLimit
 	ov.CtxVariants = body.CtxVariants
 	ov.CtxCheckpoints = body.CtxCheckpoints
 	ov.AudioDevice = body.AudioDevice
@@ -785,6 +801,12 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if p.SlotCache != nil {
 		ov.SlotCache = p.SlotCache
+	}
+	if p.ListenPort > 0 {
+		ov.ListenPort = p.ListenPort
+	}
+	if p.ConcurrencyLimit > 0 {
+		ov.ConcurrencyLimit = p.ConcurrencyLimit
 	}
 	if p.KvInRam {
 		ov.KvInRam = true

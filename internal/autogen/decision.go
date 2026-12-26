@@ -234,5 +234,6 @@ func emitDecisionModel(b *strings.Builder, s Settings, row GgufRow, ov *Override
 	fmt.Fprintf(b, "      decisionType: %q\n", meta.DecisionType)
 	fmt.Fprintf(b, "      context: %d\n", decisionCtx(meta, ov))
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }

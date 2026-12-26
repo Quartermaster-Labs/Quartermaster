@@ -118,6 +118,8 @@ var qmFieldDocs = map[string]string{
 	"splitMode":            "multi-GPU split mode (layer, row, none)",
 	"tensorSplit":          "per-GPU split ratios, e.g. '0.6,0.4'",
 	"overrideTensor":       "-ot tensor placement expression",
+	"listenPort":           "also serve the model on this port, where only it is listed (0 = main address only)",
+	"concurrencyLimit":     "requests passed to the engine at once, the rest queue (0 = 10 or the slot count)",
 	"slotPromptSimilarity": "slot reuse similarity threshold (0-1)",
 	// Image (sd-server)
 	"vaePath":        "external VAE file",

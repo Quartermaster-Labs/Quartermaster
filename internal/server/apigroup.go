@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -237,6 +238,14 @@ func genDefaults(info *config.CmdInfo) *apiGenDefaults {
 	return g
 }
 
+// modelListeners adds the port a model has to itself to its group's addresses.
+func modelListeners(group []string, mc config.ModelConfig) []string {
+	if mc.ListenPort == 0 {
+		return group
+	}
+	return append(slices.Clone(group), config.ModelPortAddr(mc.ListenPort))
+}
+
 // groupIndex maps each model ID to its group name (first group listing it as a
 // member), and each group to the sorted listen addresses that expose it. Used
 // to tag the modelStatus payload so the UI can section the catalog by port.
@@ -348,7 +357,7 @@ func (s *Server) modelStatus() []apiModel {
 			Capabilities:       capsMap,
 			Family:             family,
 			Group:              gid,
-			Listeners:          groupListeners[gid],
+			Listeners:          modelListeners(groupListeners[gid], mc),
 			Ctx:                ctxSize,
 			Slots:              slots,
 			ModelKey:           modelKey,

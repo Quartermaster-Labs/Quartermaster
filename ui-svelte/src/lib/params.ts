@@ -69,7 +69,7 @@ export const LLAMA = p({
   },
   slotSave: {
     name: "Slot cache on disk", flag: "--slot-save-path", knobs: "slotSavePath", keys: ["slotCache"],
-    help: "Saves each conversation's KV cache to a file, so a long chat that lost its slot is restored instead of processed again. Also needs the slot cache to be on in Settings, KV cache.",
+    help: "Saves each conversation's KV cache to a file, so a long chat that lost its slot is restored instead of processed again. The folder, size limits and an off switch for every model are in Settings, KV cache.",
     unset: "off",
   },
   preamble: {
@@ -195,6 +195,16 @@ export const LLAMA = p({
     help: "Locks the model in RAM, so the system never moves it to the page file. Needs that much RAM free.",
     unset: "off",
   },
+  port: {
+    name: "Port", keys: ["listenPort"],
+    help: "Also serves this model on a port of its own, beside the main address. An app pointed at that port sees only the models that name it, so it cannot pick or load another. Models can share a port. Memory and unloading work as before, whichever port a request came in on.",
+    unset: "the main address only",
+  },
+  limit: {
+    name: "Concurrency limit", keys: ["concurrencyLimit"],
+    help: "Requests passed on to the engine at once. The rest wait in Quartermaster's queue. Below the number of parallel slots, some slots stay empty.",
+    unset: "10, or the number of parallel slots when that is higher",
+  },
   unlisted: {
     name: "Unlisted", keys: ["unlisted"],
     help: "Left out of /v1/models, so apps do not offer it. It still loads when asked for by its exact id.",
@@ -250,7 +260,7 @@ export const STRATA = p({
   ramKeep: { name: "RAM keep (GiB)", flag: "--ram-keep-gib", keys: ["strataRamKeepGiB"], help: "A full copy of the experts is kept in RAM only when this much stays free beside it. Otherwise the most used ones are copied and the rest is read from the model files." },
   ple: { name: "N-gram table", flag: "--ple-io", keys: ["ngramIo"], help: "Where the n-gram (PLE) table is read from. Disk uses no RAM and is a little slower per token. RAM loads all of it, which counts against the RAM budget and competes with the experts. It is never in VRAM.", unset: "RAM when it fits beside the experts, else disk" },
   vision: { name: "Vision reader", keys: ["mmproj"], help: "Where strata-vision reads an image. In RAM: no VRAM, a few seconds per image, up to 300 image tokens. On the GPU: a fraction of a second, up to 1024 image tokens, and about 1.5 GB less expert cache all the time. If the GPU reader cannot start, the model runs without images (see its log).", unset: "RAM" },
-  slotSave: { name: "Slot cache on disk", flag: "slot_save_path", keys: ["slotCache"], help: "Saves a conversation when the model is unloaded or another chat takes its place, and restores it when it comes back. About 1.2 GB per 63k tokens. Also needs the slot cache to be on in Settings, KV cache.", unset: "off" },
+  slotSave: { name: "Slot cache on disk", flag: "slot_save_path", keys: ["slotCache"], help: "Saves a conversation when the model is unloaded or another chat takes its place, and restores it when it comes back. About 1.2 GB per 63k tokens. The folder, size limits and an off switch for every model are in Settings, KV cache.", unset: "off" },
 });
 
 /** sd-server. */

@@ -772,6 +772,7 @@ func writeAudioCppEntry(b *strings.Builder, s Settings, row GgufRow, ov *Overrid
 		}
 	}
 	writeDisplayName(b, s, name)
+	writeAccess(b, audioCppAccess(ov))
 }
 
 // audioCppDirPackageFamily reports the directory-model family a folder holds,
@@ -854,4 +855,15 @@ func emitAudioCppDirModel(b *strings.Builder, s Settings, row GgufRow, ov *Overr
 	if !emittedAny {
 		fmt.Fprintf(b, "\n  # SKIPPED %s: no complete quant in %s (needs language_model_<q>.gguf and transformer_<q>.gguf; a download may still be running)\n", family, filepath.ToSlash(dir))
 	}
+}
+
+// audioCppAccess drops the concurrency limit: emitAudioCppModel already writes 1,
+// because the engine renders one job at a time.
+func audioCppAccess(ov *Override) *Override {
+	if ov == nil || ov.ConcurrencyLimit == 0 {
+		return ov
+	}
+	c := *ov
+	c.ConcurrencyLimit = 0
+	return &c
 }

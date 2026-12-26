@@ -264,6 +264,7 @@ func emitTrellisModel(b *strings.Builder, s Settings, row GgufRow, ov *Override,
 	b.WriteString("      in: [image]\n")
 	b.WriteString("      out: [3d]\n")
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 	return nil
 }

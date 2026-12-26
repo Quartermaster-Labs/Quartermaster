@@ -30,15 +30,15 @@
   );
 </script>
 
-<details class="group">
-  <summary class="cfg-fold">
+<div class="cfg-pane">
+  <h3 class="cfg-head">
     Environment variables {!variant && count ? `(${count})` : ""}
     {#if issues.length}
       <span class="rounded-full px-2 py-0.5 text-micro bg-error/10 text-error"
         >{issues.length === 1 ? "1 issue" : `${issues.length} issues`}</span
       >
     {/if}
-  </summary>
+  </h3>
   <p class="text-label text-txtsecondary mt-1">
     {#if variant}
       Empty = inherit the model's variables; lines here are added on top (same name wins);
@@ -64,4 +64,4 @@
       {/each}
     </ul>
   {/if}
-</details>
+</div>

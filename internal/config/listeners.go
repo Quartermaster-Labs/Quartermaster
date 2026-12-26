@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -11,6 +12,16 @@ import (
 // models that belong to its groups.
 type ListenerConfig struct {
 	Groups []string `yaml:"groups"`
+}
+
+// validateModelPorts rejects a listenPort no socket can have.
+func (c *Config) validateModelPorts() error {
+	for id, mc := range c.Models {
+		if mc.ListenPort < 0 || mc.ListenPort > 65535 {
+			return fmt.Errorf("model %s: listenPort %d is not a port number", id, mc.ListenPort)
+		}
+	}
+	return nil
 }
 
 // validateListeners checks the listeners block after groups have been
@@ -63,6 +74,32 @@ func (c *Config) ListenerModelSets() map[string]map[string]bool {
 		}
 		out[addr] = models
 	}
+	for mid, mc := range c.Models {
+		if mc.ListenPort == 0 {
+			continue
+		}
+		addr := ModelPortAddr(mc.ListenPort)
+		if out[addr] == nil {
+			out[addr] = make(map[string]bool)
+		}
+		out[addr][mid] = true
+	}
+	return out
+}
+
+// ModelPortAddr is the key a model's own port has in ListenerModelSets. The host
+// is not part of it: the port is bound on whatever host the main address uses.
+func ModelPortAddr(port int) string { return fmt.Sprintf(":%d", port) }
+
+// ModelPorts returns the ports models ask for with listenPort, sorted.
+func (c *Config) ModelPorts() []int {
+	var out []int
+	for _, mc := range c.Models {
+		if mc.ListenPort > 0 && !slices.Contains(out, mc.ListenPort) {
+			out = append(out, mc.ListenPort)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

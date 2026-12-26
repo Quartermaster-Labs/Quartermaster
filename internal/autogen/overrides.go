@@ -412,7 +412,9 @@ type PromptEnhancer struct {
 // SlotCacheSettings mirrors config.SlotCacheConfig; zero values fall back to the
 // server's defaults (30k tokens / 10 GB / 20 sessions).
 type SlotCacheSettings struct {
-	Enable        bool   `yaml:"enable"`
+	// Enable off stops it for every model. nil => on: a model opts in with one
+	// switch (Override.SlotCache), which has to be enough by itself.
+	Enable        *bool  `yaml:"enable"`
 	Path          string `yaml:"path"`
 	MinSaveTokens int    `yaml:"minSaveTokens"`
 	// RecurrentSeeds mirrors config.SlotCacheConfig.RecurrentSeeds: also run the
@@ -427,6 +429,9 @@ type SlotCacheSettings struct {
 	// switch for the preamble (system+tools seed) half of the cache. nil => on.
 	PreambleCaches *bool `yaml:"preambleCaches"`
 }
+
+// On reports whether models may use the disk cache at all.
+func (sc SlotCacheSettings) On() bool { return sc.Enable == nil || *sc.Enable }
 
 // APIKeyEntry is one named API key plus the model IDs it may reach. Name is a
 // UI label only; Key is the secret; empty Models => unrestricted (full access,
@@ -1157,11 +1162,17 @@ type Override struct {
 	Skip          bool `yaml:"skip"`
 	// SlotCache opts this model into on-disk slot KV persistence: emits
 	// --slot-save-path so the server's slotCache can save/restore its conversation
-	// KV. OPT-IN: nil/absent => off, so enabling the dashboard master switch does
-	// not start littering snapshots and preamble caches for every model in the
-	// fleet; set true on the models whose prefills are actually worth keeping.
-	// No-op unless settings.slotCache.enable is also on (the master switch).
+	// KV. OPT-IN: nil/absent => off, so nothing litters snapshots and preamble
+	// caches for a model nobody asked it for; set true on the models whose
+	// prefills are actually worth keeping. settings.slotCache.enable: false
+	// overrules it.
 	SlotCache *bool `yaml:"slotCache"`
+	// ListenPort also serves this model on a port of its own, where it is the only
+	// one listed (config.ModelConfig.ListenPort). 0 => the main address only.
+	ListenPort int `yaml:"listenPort,omitempty"`
+	// ConcurrencyLimit is how many requests are passed on at once; the rest queue.
+	// 0 => the scheduler's default (10, or the slot count when that is higher).
+	ConcurrencyLimit int `yaml:"concurrencyLimit,omitempty"`
 	// SlotCachePreamble opts this model out of the PREAMBLE half only (the shared
 	// system+tools seed minted per agent), keeping conversation snapshots. nil =>
 	// on for a model that set SlotCache. Emitted as the model's
@@ -1207,6 +1218,9 @@ type VariantSpec struct {
 	// the model-wide Override.SlotCache; true/false sets it explicitly. Gated by
 	// settings.slotCache.enable like the model-wide flag.
 	SlotCache *bool `yaml:"slotCache"`
+	// Its own port and limit, 0 => the model's.
+	ListenPort       int `yaml:"listenPort,omitempty"`
+	ConcurrencyLimit int `yaml:"concurrencyLimit,omitempty"`
 	// Engine knobs mirroring Override, so a variant can carry the full launch
 	// shape (the UI's "full settings page" for a variant). Zero/empty => INHERIT
 	// the model-wide Override; the variant's own non-zero value wins at merge
@@ -1459,14 +1473,9 @@ func (s *Settings) applyDefaults() {
 	if s.HealthCheckTimeout == 0 {
 		s.HealthCheckTimeout = 300
 	}
-	// Slot KV-cache persistence is OFF by default (the master switch); the
-	// server-default knobs below are still pre-filled so the dashboard shows real
-	// numbers, not 0. Per-model SlotCache is OPT-IN (nil => off), so the master
-	// switch arms the feature and each model is enrolled from its config editor -
-	// otherwise every model in the fleet starts leaving snapshots and preamble
-	// caches behind on its first big prefill. Enable's zero value (false) is
-	// the default; turn it on via the dashboard (writes enable:true to the
-	// sidecar, which overlays this).
+	// Slot KV-cache persistence is per-model OPT-IN (Override.SlotCache nil =>
+	// off); an unset Enable leaves it available. The server-default knobs below
+	// are pre-filled so the dashboard shows real numbers, not 0.
 	if s.SlotCache.MinSaveTokens == 0 {
 		s.SlotCache.MinSaveTokens = 30000
 	}

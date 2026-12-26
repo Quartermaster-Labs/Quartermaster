@@ -59,8 +59,8 @@
   const blocking = $derived(issues.some((i) => i.kind === "unknown"));
 </script>
 
-<details class="group">
-  <summary class="cfg-fold">
+<div class="cfg-pane">
+  <h3 class="cfg-head">
     Custom launch arguments {customArgs && !variant ? (customArgsOff ? "(saved, off)" : "(custom)") : ""}
     {#if issues.length}
       <span
@@ -69,7 +69,7 @@
           : 'bg-warning/10 text-warning'}"
       >{issues.length === 1 ? "1 issue" : `${issues.length} issues`}</span>
     {/if}
-  </summary>
+  </h3>
   {#if variant}
     <p class="text-label text-txtsecondary mt-1">
       Empty = inherit the model's launch arguments; <code>none</code> = run this variant
@@ -109,12 +109,12 @@
       {/each}
     </ul>
   {/if}
-</details>
+</div>
 
-<details class="group">
-  <summary class="cfg-fold">
+<div class="cfg-pane cfg-pane-wide">
+  <h3 class="cfg-head">
     Final launch arguments
-  </summary>
+  </h3>
   {#if layers?.tokens?.length}
     <div class="mt-2 max-h-56 overflow-auto rounded-xl bg-field p-3 text-xs font-mono leading-5 whitespace-pre-wrap break-all">
       {#each layers.tokens as t, i (i)}{#if t.section}<span class="block mt-2 text-txtsecondary"># {t.section}</span>{/if}<span
@@ -134,10 +134,10 @@
         {layers.ownedKnobs.length} setting{layers.ownedKnobs.length === 1 ? "" : "s"} replaced by custom flags{#if suppressed}, {suppressed}
           generated token{suppressed === 1 ? "" : "s"} dropped{/if}.
       {:else}
-        No custom flags; the generated command runs as-is.
+        {customCount ? "Green: your flags, added to the generated command." : "No custom flags; the generated command runs as-is."}
       {/if}
     </p>
   {:else}
     <p class="text-xs font-mono break-all mt-2 text-txtsecondary">{fallback || "rendering…"}</p>
   {/if}
-</details>
+</div>

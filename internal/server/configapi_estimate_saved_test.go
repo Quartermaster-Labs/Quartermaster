@@ -19,6 +19,11 @@ func TestSavedLaunchOf(t *testing.T) {
 			cmd:  "llama-server -m x.gguf --ctx-size 65536",
 			want: &savedLaunch{Ctx: 65536},
 		},
+		{
+			name: "-c is the total over all slots",
+			cmd:  "llama-server -m x.gguf -c 958464 --parallel 2",
+			want: &savedLaunch{Ctx: 479232},
+		},
 		{name: "no window flag", cmd: "sd-server -m x.gguf", want: nil},
 		{name: "unparsable window", cmd: "llama-server -c auto", want: nil},
 	}

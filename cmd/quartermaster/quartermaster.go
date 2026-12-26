@@ -549,10 +549,8 @@ func main() {
 		UpdateCheck:            !*flagNoUpdateCheck,
 	})
 
-	httpServers := make([]*http.Server, 0, len(listenAddrs))
-	for _, addr := range listenAddrs {
-		addr := addr
-		httpServers = append(httpServers, &http.Server{
+	newHTTPServer := func(addr string) *http.Server {
+		return &http.Server{
 			Addr: addr,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				activeMu.RLock()
@@ -570,7 +568,23 @@ func main() {
 			ReadHeaderTimeout: 20 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    1 << 20,
-		})
+		}
+	}
+	httpServers := make([]*http.Server, 0, len(listenAddrs))
+	for _, addr := range listenAddrs {
+		httpServers = append(httpServers, newHTTPServer(addr))
+	}
+
+	// Ports single models ask for, beside the addresses above (modelports.go).
+	livePorts := cfg.ModelPorts()
+	extraPorts := newModelPorts(listenAddrs)
+	extraPorts.newServer = newHTTPServer
+	extraPorts.info, extraPorts.warn = proxyLog.Infof, proxyLog.Warnf
+	extraPorts.serve = func(hs *http.Server, ln net.Listener) error {
+		if useTLS {
+			return hs.ServeTLS(ln, *flagCertFile, *flagKeyFile)
+		}
+		return hs.Serve(ln)
 	}
 
 	// autogenAdmin enables the UI per-model config editor endpoints. Declared
@@ -629,10 +643,14 @@ func main() {
 		activeMu.RLock()
 		srv := activeSrv
 		activeMu.RUnlock()
+		extraPorts.closeUnused(newCfg.ModelPorts())
 		if err := srv.ApplyConfig(newCfg); err != nil {
+			extraPorts.openWanted(livePorts)
 			proxyLog.Warnf("failed to apply config (keeping running config): %v", err)
 			return
 		}
+		livePorts = newCfg.ModelPorts()
+		extraPorts.openWanted(livePorts)
 
 		applyLogSettings(newCfg)
 
@@ -811,6 +829,8 @@ func main() {
 		}
 	}
 
+	extraPorts.openWanted(livePorts)
+
 	exitChan := make(chan struct{})
 
 	go func() {
@@ -857,6 +877,11 @@ func main() {
 						}
 					}(hs)
 				}
+				hsWG.Add(1)
+				go func() {
+					defer hsWG.Done()
+					extraPorts.shutdown(shutdownCtx)
+				}()
 				hsWG.Wait()
 
 				// Clamp the remaining budget to a small positive value: a

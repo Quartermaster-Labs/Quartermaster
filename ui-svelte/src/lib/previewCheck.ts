@@ -14,6 +14,7 @@ import { fmtCtx } from "../components/modelCmdForm";
 
 /** What the served config's command launches (`saved` on the estimate). */
 export interface SavedLaunch {
+  /** Per slot, like the estimate's. */
   ctx: number;
   spec?: string;
 }
@@ -61,7 +62,7 @@ export function previewMismatch(plan: PreviewPlan, saved: SavedLaunch | undefine
 
   const diff = Math.abs(plan.ctx - saved.ctx);
   if (diff > CTX_ABS_SLACK && diff / saved.ctx > CTX_REL_SLACK) {
-    return `showing ${fmtCtx(plan.ctx)} context, but the saved launch is -c ${saved.ctx} (${fmtCtx(saved.ctx)})`;
+    return `showing ${fmtCtx(plan.ctx)} context, but the saved launch has ${fmtCtx(saved.ctx)}`;
   }
   return null;
 }

@@ -274,6 +274,7 @@ func emitTTSModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, nam
 		b.WriteString("      voiceClone: true\n")
 	}
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }
 

@@ -88,7 +88,7 @@ func writeEstRam(b *strings.Builder, estGB float64) {
 // the feature is enabled. Unset knobs are omitted so the server applies its
 // defaults. The path is always emitted so it matches the --slot-save-path flag.
 func emitSlotCache(b *strings.Builder, sc SlotCacheSettings) {
-	if !sc.Enable {
+	if !sc.On() {
 		return
 	}
 	b.WriteString("slotCache:\n")
@@ -609,6 +609,30 @@ func writeDisplayName(b *strings.Builder, s Settings, id string) {
 	fmt.Fprintf(b, "    aliases: [%q]\n", pub)
 }
 
+// writeAccess emits how a model is reached: a port of its own beside the main
+// address, and how many requests it takes at once. Every emitter calls it.
+func writeAccess(b *strings.Builder, ov *Override) {
+	if ov == nil {
+		return
+	}
+	if ov.ListenPort > 0 {
+		fmt.Fprintf(b, "    listenPort: %d\n", ov.ListenPort)
+	}
+	if ov.ConcurrencyLimit > 0 {
+		fmt.Fprintf(b, "    concurrencyLimit: %d\n", ov.ConcurrencyLimit)
+	}
+}
+
+// mergeAccess lays a variant's own port and limit over the model's.
+func mergeAccess(o *Override, v VariantSpec) {
+	if v.ListenPort > 0 {
+		o.ListenPort = v.ListenPort
+	}
+	if v.ConcurrencyLimit > 0 {
+		o.ConcurrencyLimit = v.ConcurrencyLimit
+	}
+}
+
 func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, prof profile, ctx, ngl, ncpuMoe int, plan LoadPlan, kvK, kvV string, kvInRam bool, ov *Override) {
 	// An n-gram table read into RAM (ngramIo "ram") stays resident for the
 	// load's life and the sizer never charges it, so the scheduler's RAM check
@@ -683,6 +707,7 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 		}
 	}
 	writeDisplayName(b, s, prof.Name)
+	writeAccess(b, ov)
 	if prof.Unlisted {
 		b.WriteString("    unlisted: true\n")
 	}
@@ -690,7 +715,7 @@ func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, pro
 	// for a model that actually persists (it got --slot-save-path above), and only
 	// the off case is emitted - absent means on.
 	if ov != nil && ov.SlotCachePreamble != nil && !*ov.SlotCachePreamble &&
-		s.SlotCache.Enable && ov.SlotCache != nil && *ov.SlotCache {
+		s.SlotCache.On() && ov.SlotCache != nil && *ov.SlotCache {
 		b.WriteString("    slotCachePreamble: false\n")
 	}
 	effort := effortLevels(meta, ov)

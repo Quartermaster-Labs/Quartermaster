@@ -22,6 +22,16 @@ func isVLModel(name, arch string) bool {
 		strings.Contains(strings.ToLower(arch), "vl")
 }
 
+// VisionTwinCtx is the window a model's "-vision" twin gets when neither the model
+// nor the vision variant pins one; 0 = the sizer's pick. Exported for the config
+// editor, which has to size the same launch.
+func VisionTwinCtx(s Settings, name string, meta Metadata) int {
+	if isVLModel(name, meta.Architecture) {
+		return s.VisionCtx
+	}
+	return 0
+}
+
 // cmdPath renders a filesystem path as ONE cmd argument. NOT `%q`: the emitted
 // cmd is re-split by shlex (Windows rules on Windows), where a backslash inside
 // double quotes is a literal separator — so Go's escaping turned D:\Models\x
@@ -678,7 +688,7 @@ func buildCmdLines(s Settings, meta Metadata, row GgufRow, prof profile, ctx, ng
 	// the emitted slotCache.path the server's LRU uses. Per-model SlotCache is
 	// OPT-IN (nil => off): the master switch only arms the feature, and a model
 	// joins with slotCache:true from its config editor.
-	if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
+	if s.SlotCache.On() && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
 		lines = append(lines, fmt.Sprintf("--slot-save-path %q", slotKvPath(s.SlotCache)))
 	}
 	// Chat template: ONLY what the user asked for. A model's baked-in gguf
@@ -930,6 +940,17 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		CtxCheckpoints: ov.CtxCheckpoints,
 
 		CheckpointMinStep: ov.CheckpointMinStep,
+	}
+	// The projector every profile of a vision model loads, placed as generate.go
+	// places it: RAM unless the override says otherwise.
+	if mPath, mSize := mmprojFor(row, ov.MmprojFile); mPath != "" {
+		pin := strings.ToLower(strings.TrimSpace(ov.Mmproj))
+		if pin == "" {
+			pin = "ram"
+		}
+		if pin = resolveMmprojPin(pin, ov, nil, s.ServerExe, func() {}); pin != "none" {
+			prof.placeMmproj(pin, MmprojVramGB(mPath, mSize, s))
+		}
 	}
 	// The pin's ctx/placement belong on the profile (per-slot window, exact
 	// rounding): the override copy above only carried the model-wide scalars.

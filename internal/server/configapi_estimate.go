@@ -544,15 +544,12 @@ type savedLaunch struct {
 }
 
 // savedLaunchOf reads savedLaunch off a config command; nil when the command
-// carries no -c (nothing to compare a window against).
+// carries no -c (nothing to compare a window against). -c is the total over all
+// slots, the estimate it is compared with is per slot, hence perSlotCtx.
 func savedLaunchOf(cmd string) *savedLaunch {
 	ci := config.ParseCmd(cmd)
-	v, ok := ci.Value("-c", "--ctx-size")
-	if !ok {
-		return nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
+	n, _ := perSlotCtx(ci)
+	if n <= 0 {
 		return nil
 	}
 	// The emitter writes one --spec-type per chain stage; join them back into
