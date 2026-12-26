@@ -439,6 +439,12 @@ the model is still thinking. A cleared title goes back to the tab's derived one 
   (`modelCmdForm.ts`, `playground/chatHelpers.ts`, `playground/imageGen.ts`). Anything reading
   `$state`/`$derived`/stores-as-component-state stays in the `.svelte` — moving a template section
   out means a props/`$bindable` rewrite across dozens of fields, which is a refactor, not a split.
+- **Text from a model is untrusted HTML.** It has read web pages, and with connected machines it may come
+  from another computer. `renderMarkdown` sanitizes its own output (`clean` in `lib/markdown.ts`), so
+  `{@html renderMarkdown(...)}` is safe; any other `{@html}` or `innerHTML` needs `escapeHtml`,
+  `sanitizeHTML` or `sanitizeSvg` first. The server also forbids scripts that are not part of the build
+  (`uiPolicy` in `internal/server/ui.go`), which the Vite dev server does not: try new libraries that
+  load workers or evaluate code in a real build.
 - **Prompt lines and tool lists are KV-prefix surface.** Every advertised tool and every system-
   prompt line is carried on every turn of every chat, so a byte change invalidates the llama.cpp
   prefix cache. Keep them stable and gate a prompt line on the same flag as the tool it describes;

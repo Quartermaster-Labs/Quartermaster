@@ -1,5 +1,36 @@
+// @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import { renderMarkdown, escapeHtml, splitCompleteBlocks, closePendingBlock, normalizeLatexDelimiters, renderStreamingMarkdown, finalizeStreamingMarkdown, createStreamingCache } from "./markdown";
+
+describe("raw HTML in a message", () => {
+  it("loses everything that runs", () => {
+    for (const src of [
+      `<img src=x onerror="alert(1)">`,
+      `hi <svg onload=alert(1)><script>alert(1)</script></svg>`,
+      `<a href="javascript:alert(1)">x</a>`,
+      `[x](javascript:alert(1))`,
+      `<iframe srcdoc="<script>alert(1)</script>"></iframe>`,
+      `<form action="https://e.com"><button formaction="javascript:alert(1)">x</button></form>`,
+      `<math><annotation-xml encoding="text/html"><img src=x onerror=alert(1)></annotation-xml></math>`,
+      `<style>*{display:none}</style>`,
+    ]) {
+      expect(renderMarkdown(src), src).not.toMatch(/<[^>]*\son\w+\s*=|<script|<iframe|<form|<button|<style|(href|action)="javascript:/i);
+    }
+  });
+
+  it("cannot cover the page", () => {
+    expect(renderMarkdown(`<div style="position:fixed;inset:0">x</div>`)).not.toContain("style");
+    expect(renderMarkdown(`<b style="background:url(https://e.com/a)">x</b>`)).not.toContain("style");
+  });
+
+  it("keeps what a reply uses", () => {
+    expect(renderMarkdown(`<details><summary>More</summary>H<sub>2</sub>O<br></details>`)).toContain("<summary>More</summary>H<sub>2</sub>O<br>");
+    expect(renderMarkdown("- [x] done")).toContain('type="checkbox"');
+    expect(renderMarkdown("[a](https://e.com)")).toContain('target="_blank"');
+    expect(renderMarkdown("$x^2$")).toMatch(/<annotation encoding="application\/x-tex">x\^2.*style="height/s);
+    expect(renderMarkdown("fact [1]", [{ n: 1, title: "T", url: "", wikiId: "peers" }])).toContain('data-wiki-id="peers"');
+  });
+});
 
 describe("renderMarkdown", () => {
   describe("basic markdown", () => {

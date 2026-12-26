@@ -7,6 +7,7 @@ import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
 import hljs from "highlight.js";
 import { visit } from "unist-util-visit";
+import DOMPurify from "dompurify";
 import type { Element, Root } from "hast";
 
 // Custom plugin to highlight code blocks with highlight.js
@@ -155,6 +156,34 @@ export function escapeHtml(text: string): string {
     "'": "&#39;",
   };
   return text.replace(/[&<>"']/g, (char) => htmlEntities[char]);
+}
+
+// What a model writes is not what we wrote: it has read web pages and other
+// people's files on the way, and with connected machines the whole chat may come
+// from another computer. Raw HTML in it is kept (tables, <details>, <sub>), and
+// everything that runs, submits or covers the page is taken out here, on the
+// output, because only there is it known what reaches the DOM.
+const CLEAN = {
+  FORBID_TAGS: ["style", "form", "button", "textarea", "select", "dialog"],
+  // KaTeX's hidden MathML carries the formula's source in these.
+  ADD_TAGS: ["semantics", "annotation"],
+  ADD_ATTR: ["target"],
+};
+
+// An instance of our own: Mermaid puts its hooks on the shared one.
+let purifier: ReturnType<typeof DOMPurify> | undefined;
+
+function clean(html: string): string {
+  if (!purifier) {
+    // Without a DOM it would hand the text back as it came.
+    if (typeof window === "undefined") throw new Error("no DOM to sanitize with");
+    purifier = DOMPurify(window);
+    purifier.addHook("uponSanitizeAttribute", (_node, data) => {
+      // KaTeX sizes things with inline styles; none of those leave the text or load anything.
+      if (data.attrName === "style" && /position|url|image|z-index|\\/i.test(data.attrValue)) data.keepAttr = false;
+    });
+  }
+  return purifier.sanitize(html, CLEAN);
 }
 
 // Create the unified processor
@@ -411,7 +440,7 @@ export function renderMarkdown(content: string, citations: Citation[] = []): str
   activeCitations = citations;
   try {
     const result = processor.processSync(normalizeLatexDelimiters(content));
-    return String(result);
+    return clean(String(result));
   } catch {
     // Fallback to escaped plain text if markdown parsing fails
     return `<p>${escapeHtml(content)}</p>`;

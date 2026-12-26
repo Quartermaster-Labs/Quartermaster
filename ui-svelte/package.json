@@ -38,6 +38,7 @@
     "@types/three": "^0.186.0",
     "abcjs": "^6.7.2",
     "chart.js": "4.5.1",
+    "dompurify": "^3.5.2",
     "highlight.js": "^11.11.1",
     "katex": "^0.18.2",
     "lucide-svelte": "^0.563.0",
