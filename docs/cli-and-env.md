@@ -21,6 +21,7 @@ Most people never type a flag: a packaged install fills in everything itself, an
 - `-listen <addr>`: the API address, for example `0.0.0.0:1250`. Default `:8080`, or `:8443` when TLS is on. A packaged install uses `0.0.0.0:1250`.
 - `-playground-port <addr>`: also serve the standalone playground (per-user login and chat history) on this address, for example `:8081`. A packaged install uses `0.0.0.0:8081`. Off otherwise.
 - `-tls-cert-file <file>` and `-tls-key-file <file>`: serve HTTPS. Give both.
+- `-link-port <port>`: the port your other machines connect to (see **Connected machines**). Default 1252, or the next free one. It is open only while a pairing code is shown or a machine has access.
 - `-admin-allow <list>`: extra IPs or CIDRs, comma separated, allowed to reach the dashboard and admin endpoints when you listen beyond loopback, for example `100.64.0.0/10` for a tailnet. By default only the machine itself can open the dashboard; the inference API is open to whoever can reach the port (see **API keys and access**).
 - `-admin-host <list>`: extra host names the dashboard may be opened under, comma separated, for a reverse proxy on the same machine, for example `qm.example.com`. localhost, IP addresses, `.local` names and Tailscale names always work.
 - `-admin-open`: serve the dashboard and admin endpoints to every remote host. Only for a trusted network or a container where the port is published on loopback.

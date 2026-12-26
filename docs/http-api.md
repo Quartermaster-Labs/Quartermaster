@@ -383,3 +383,5 @@ location /v1/ {
     proxy_cache off;
 }
 ```
+
+**Another machine.** `/m/<machine>/v1/...` is the same API on a connected machine, for example `http://127.0.0.1:1250/m/desktop/v1/chat/completions`. The plain paths always mean this one. See **Connected machines**.

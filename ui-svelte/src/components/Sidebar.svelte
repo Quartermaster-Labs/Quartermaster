@@ -1,8 +1,8 @@
 <script lang="ts">
   // The one place for going somewhere and for what the machine is doing: pages,
   // running models, pinned models, memory. Pages repeat none of it.
-  import { link, location } from "svelte-spa-router";
-  import { Activity, Compass, House, KeyRound, Layers, MessageCircle, CircleQuestionMark, PanelLeft, Settings } from "lucide-svelte";
+  import { link, location, push } from "svelte-spa-router";
+  import { Activity, Compass, House, KeyRound, Layers, MessageCircle, ChevronsUpDown, CircleQuestionMark, MonitorSmartphone, PanelLeft, Settings, Undo2 } from "lucide-svelte";
   import mark from "../assets/mark.png";
   import { tip } from "../lib/tooltip";
   import { cssZoom } from "../lib/uiZoom";
@@ -24,6 +24,11 @@
   import { playgroundPort } from "../stores/playgroundAuth";
   import { appTitle, connectionState } from "../stores/theme";
   import { resumePolling, updateBusy, updateProgressLabel, updateStatus } from "../stores/update";
+  import { machineState } from "../lib/machines";
+  import { viewed } from "../lib/machineView";
+  import { addingMachine, machines, showMachine, watchMachines } from "../stores/machines";
+  import { openWikiArticle } from "../stores/wiki";
+  import Menu, { type MenuItem } from "./Menu.svelte";
   import DownloadsMenu from "./DownloadsMenu.svelte";
   import FireField from "./FireField.svelte";
   import MemoryBar from "./MemoryBar.svelte";
@@ -34,6 +39,31 @@
   import WikiModal from "./WikiModal.svelte";
 
   let showWiki = $state(false);
+  let wikiArticle = $state<string | null>(null);
+  $effect(() => {
+    if (!$openWikiArticle) return;
+    wikiArticle = $openWikiArticle;
+    showWiki = true;
+    openWikiArticle.set(null);
+  });
+
+  $effect(() => watchMachines(10_000));
+  const DOT = { on: "bg-success", warn: "bg-warning", off: "bg-txtsecondary/50" };
+  const machineItems = $derived.by((): (MenuItem | null)[] => {
+    const list = $machines;
+    if (!list) return [];
+    return [
+      { label: list.self.name, note: "This machine", dot: DOT.on, on: !viewed, run: () => void showMachine(null) },
+      ...list.machines.map((m) => {
+        const st = machineState(m, Date.now());
+        const note = st.view ? st.text : st.use ? "Online, models only" : st.text;
+        return { label: m.name, note, dot: DOT[st.tone], on: viewed?.id === m.id, disabled: !st.view, run: () => void showMachine(m) };
+      }),
+      null,
+      { label: "All machines", run: () => void push("/machines") },
+      { label: "Add a machine", run: () => { void push("/machines"); addingMachine.set(true); } },
+    ];
+  });
 
   // Narrow windows get the icon strip whatever the user chose; the choice itself
   // is kept for when there is room again.
@@ -47,7 +77,7 @@
   const small = $derived(narrow || $collapsedPref);
 
   // Named after the machine, unless its owner gave the app a name of their own.
-  const title = $derived($appTitle && $appTitle !== "Quartermaster" ? $appTitle : $versionInfo.host || "Quartermaster");
+  const title = $derived(viewed ? viewed.name : $appTitle && $appTitle !== "Quartermaster" ? $appTitle : $versionInfo.host || "Quartermaster");
   const markState = $derived(
     $connectionState === "connected"
       ? { cls: "", text: "Connected" }
@@ -62,6 +92,7 @@
     { path: "/models", label: "Models", icon: Layers, note: modelCount ? String(modelCount) : "", match: (p: string) => p.startsWith("/models") },
     { path: "/browse", label: "Discover", icon: Compass, note: "", match: (p: string) => p.startsWith("/browse") },
     { path: "/activity", label: "Activity", icon: Activity, note: $inFlightRequests ? `${$inFlightRequests} now` : "", match: (p: string) => /^\/(activity|observe|logs|performance)/.test(p) },
+    { path: "/machines", label: "Machines", icon: MonitorSmartphone, note: $machines?.machines.length ? `${$machines.machines.filter((m) => m.online).length} online` : "", match: (p: string) => p.startsWith("/machines") },
     { path: "/api-keys", label: "API keys", icon: KeyRound, note: "", match: (p: string) => p.startsWith("/api-keys") },
   ]);
   const here = $derived($location);
@@ -132,12 +163,35 @@
       <img src={mark} alt="" class="h-6 w-6 shrink-0 object-contain {markState.cls}" draggable="false" use:tip={markState.text} />
     {/if}
     {#if !small}
-      <span class="min-w-0 flex-1 truncate text-[0.96875rem] font-semibold" use:tip={title}>{title}</span>
+      <!-- The button is as wide as the name: the rest of the row still moves the window. -->
+      <div class="flex min-w-0 flex-1">
+        {#if machineItems.length}
+          <Menu items={machineItems} label="Choose which machine to look at" class="-ml-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 transition-colors hover:bg-surface">
+            {#snippet trigger()}
+              <span class="min-w-0 truncate text-[0.96875rem] font-semibold {viewed ? 'text-primary' : ''}">{title}</span>
+              <ChevronsUpDown size={14} class="shrink-0 text-txtsecondary" />
+            {/snippet}
+          </Menu>
+        {:else}
+          <span class="min-w-0 truncate text-[0.96875rem] font-semibold {viewed ? 'text-primary' : ''}" use:tip={title}>{title}</span>
+        {/if}
+      </div>
       <button class="icon-btn shrink-0" onclick={() => collapsedPref.set(true)} aria-label="Hide the side menu" use:tip={"Hide the side menu"}>
         <PanelLeft size={17} />
       </button>
     {/if}
   </div>
+  {#if viewed}
+    <button
+      class="mb-2 flex shrink-0 items-center gap-2 rounded-md bg-primary/12 text-left text-label text-primary transition-colors hover:bg-primary/20 {small ? 'h-9 justify-center' : 'px-2.5 py-1.5'}"
+      aria-label="Back to this machine"
+      use:tip={small ? `You are looking at ${viewed.name}. Back to this machine` : ""}
+      onclick={() => void showMachine(null)}
+    >
+      <Undo2 size={15} class="shrink-0" />
+      {#if !small}<span class="min-w-0"><span class="block truncate">You are looking at {viewed.name}</span><span class="block truncate font-medium">Back to {$machines?.self.name ?? "this machine"}</span></span>{/if}
+    </button>
+  {/if}
   {#if $connectionState === "disconnected" && !small}
     <p class="mb-2 rounded-md bg-error/12 px-2.5 py-1.5 text-label text-error" role="status">{markState.text}</p>
   {/if}
@@ -262,7 +316,7 @@
     {/if}
     {#if !small}<span class="mx-auto min-w-0 truncate"><VersionStamp /></span>{/if}
     <DownloadsMenu />
-    <button class="icon-btn" onclick={() => (showWiki = true)} aria-label="Help" use:tip={"Help"}><CircleQuestionMark size={17} /></button>
+    <button class="icon-btn" onclick={() => { wikiArticle = null; showWiki = true; }} aria-label="Help" use:tip={"Help"}><CircleQuestionMark size={17} /></button>
     <button class="icon-btn relative" onclick={() => settingsOpen.set(true)} aria-label="Settings" use:tip={settingsTip}>
       <Settings size={17} />
       {#if $versionInfo.update_available}<span class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary"></span>{/if}
@@ -270,5 +324,5 @@
   </div>
 </aside>
 
-<WikiModal bind:open={showWiki} />
+<WikiModal bind:open={showWiki} articleId={wikiArticle} />
 <SettingsModal bind:open={$settingsOpen} />

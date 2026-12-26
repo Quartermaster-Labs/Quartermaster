@@ -16,6 +16,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/chain"
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/hub"
+	"github.com/quartermaster-labs/quartermaster/internal/link"
 	"github.com/quartermaster-labs/quartermaster/internal/logmon"
 	"github.com/quartermaster-labs/quartermaster/internal/peimports"
 	"github.com/quartermaster-labs/quartermaster/internal/perf"
@@ -132,6 +133,10 @@ type Server struct {
 	// It is what makes GET /sdcpp/v1/jobs/{id} routable at all (a job path names
 	// no model) and it owns each job's scheduler lease. See videojobs.go.
 	videoJobs *videoJobs
+
+	// machines links this server to the user's other ones (machines.go). nil when
+	// main did not set it up, as in tests.
+	machines *link.Manager
 
 	// variantMu serializes minting of synthetic per-request model variants
 	// (X-QM-Backend, ?ctx=N). Each mint is a read-modify-ApplyConfig cycle over
@@ -1236,6 +1241,18 @@ func (s *Server) routes() {
 
 	// API-key manager (admin-only): list/create/delete named keys with optional
 	// per-model scoping. 501 without -generate.
+	// Connected machines (machines.go). /m/ is the model API of another machine, so
+	// it takes the same key as the one here; the rest is the operator's.
+	mux.Handle("/m/{machine}/{path...}", discoveryChain.ThenFunc(s.handleMachineAPI))
+	mux.Handle("GET /api/machines", adminChain.ThenFunc(s.handleMachines))
+	mux.Handle("GET /api/machines/tailnet", adminChain.ThenFunc(s.handleMachineTailnet))
+	mux.Handle("POST /api/machines/offer", adminChain.ThenFunc(s.handleMachineOffer))
+	mux.Handle("DELETE /api/machines/offer", adminChain.ThenFunc(s.handleMachineOfferCancel))
+	mux.Handle("POST /api/machines/pair", adminChain.ThenFunc(s.handleMachinePair))
+	mux.Handle("PATCH /api/machines/{id}", adminChain.ThenFunc(s.handleMachineChange))
+	mux.Handle("DELETE /api/machines/{id}", adminChain.ThenFunc(s.handleMachineRemove))
+	mux.Handle("/api/machines/{id}/view/{path...}", adminChain.ThenFunc(s.handleMachineView))
+
 	mux.Handle("GET /api/apikeys", adminChain.ThenFunc(s.handleAPIKeysGet))
 	mux.Handle("POST /api/apikeys", adminChain.ThenFunc(s.handleAPIKeyUpsert))
 	mux.Handle("DELETE /api/apikeys/{name}", adminChain.ThenFunc(s.handleAPIKeyDelete))

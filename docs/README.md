@@ -61,8 +61,9 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 - [GPU memory / VRAM](gpu-memory.md)
 - [Slot cache (survive eviction)](slot-kv-cache.md)
 
-## API & access
+## API & other machines
 
+- [Connected machines](machines.md)
 - [HTTP API reference](http-api.md)
 - [API keys and access](api-keys.md)
 - [Tools API (search & YouTube for your own apps)](tools-api.md)

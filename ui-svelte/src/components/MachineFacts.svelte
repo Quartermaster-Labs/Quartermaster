@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { viewed } from "../lib/machineView";
   import { models, versionInfo } from "../stores/api";
   import { cards } from "../stores/cards";
   import { latestSys } from "../stores/perf";
@@ -26,5 +27,5 @@
   });
 </script>
 
-<h2 class="mb-3 text-base">This machine</h2>
+<h2 class="mb-3 text-base">{viewed?.name ?? "This machine"}</h2>
 <Facts {rows} />

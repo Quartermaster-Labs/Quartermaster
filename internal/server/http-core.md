@@ -66,6 +66,17 @@ listed in [`routes.md`](routes.md).
 
 ## Auth, admin and scoping (fork)
 
+**Requests from paired machines** (`machines.go`) enter through `ServeLinked` on the link port, never
+through a listener. It marks the context, and `adminRefusal` and the API-key check go by that mark
+FIRST: `full` access passes both, `models` reaches `inferencePath` only, and neither the address nor
+`-admin-open` can widen it. It also replaces `RemoteAddr`, so every loopback-only route (quit, native
+dialogs, open a file) refuses them, whatever forwards the port. A linked request is never forwarded
+again (`forwardTo`). Outgoing, `forwardTo` drops cookies, keys and browser marks, and answers carry
+`Content-Security-Policy: sandbox`, since another machine's page would otherwise run with this
+origin's rights. `/m/{machine}` without API keys answers this computer only: the other machine let in
+this one, not its neighbours. A new model route with no `/v1/` prefix must be in the route lists that
+feed `siteExact`, or `/m/` will not carry it.
+
 - **Auth scope.** API keys gate the **external inference API only** — model-dispatch routes
   (`modelChain`) plus discovery (`/v1/models`, `discoveryChain`). Dashboard / admin / ops / SSE /
   `/ui/` (`apiChain`) are **open**, so enabling keys never locks the operator out of their own UI.

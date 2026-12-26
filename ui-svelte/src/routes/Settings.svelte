@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tip } from "../lib/tooltip";
+  import { viewed } from "../lib/machineView";
   import { onMount } from "svelte";
   import { FolderOpen, Trash2, Star, Plus, Variable } from "lucide-svelte";
   import { envTextIssues } from "../lib/envText";
@@ -1113,7 +1114,7 @@
         {:else}
           <p class="cfg-note">Starting with the system is a Windows-only option.</p>
         {/if}
-        <QuitApp />
+        {#if !viewed}<QuitApp />{/if}
       </SettingGroup>
     </div>
 

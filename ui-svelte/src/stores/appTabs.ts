@@ -50,6 +50,29 @@ export function openTab(baseURL: string, label = "Playground"): string {
   return id;
 }
 
+const KEPT = "qm-kept-tabs";
+
+/** Before a reload the app asks for itself: the open tabs come back after it. */
+export function keepTabs(): void {
+  sessionStorage.setItem(KEPT, JSON.stringify(get(appTabs).map((t) => ({ id: t.id, url: t.externalURL, label: t.label }))));
+}
+
+/** Puts them back, behind the dashboard. Each keeps its id, and with it its open thread. */
+export function restoreTabs(): void {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "[]") as { id: string; url: string; label: string }[];
+    sessionStorage.removeItem(KEPT);
+    for (const t of kept) {
+      // "?new=1" would start another empty chat in place of the one it had.
+      const url = t.url.replace(/\?new=1$/, "");
+      seq = Math.max(seq, Number(t.id.slice(1)) || 0);
+      appTabs.update((l) => [...l, { id: t.id, url: embedURL(url, t.id, window.location.origin), externalURL: url, label: t.label, busy: false, row: defaultEdge() }]);
+    }
+  } catch {
+    // Nothing kept.
+  }
+}
+
 export function focusTab(id: string): void {
   activeTabId.set(id);
 }
