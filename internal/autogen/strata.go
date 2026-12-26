@@ -434,6 +434,7 @@ func mergeStrataVariant(base Override, v VariantSpec) Override {
 	if v.SlotCache != nil {
 		o.SlotCache = v.SlotCache
 	}
+	mergeAccess(&o, v)
 	// The variant inherits the model's EFFECTIVE text (none while the model's is
 	// switched off), and its own text always applies ("none" drops it): the
 	// pins.go rule for llama variants.
@@ -482,6 +483,7 @@ func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendE
 		b.WriteString("    unlisted: true\n")
 	}
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	b.WriteString("    strata:\n")
 	fmt.Fprintf(b, "      source: %q\n", sc.Source)
 	fmt.Fprintf(b, "      reserveMiB: %d\n", sc.ReserveMiB)
@@ -523,7 +525,7 @@ func emitStrataEntry(b *strings.Builder, s Settings, rows []GgufRow, be BackendE
 	// batch slots: the engine refuses save/restore there (StrataConfig.SavesSlots).
 	if sc.Parallel > 1 {
 		fmt.Fprintf(b, "      parallel: %d\n", sc.Parallel)
-	} else if s.SlotCache.Enable && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
+	} else if s.SlotCache.On() && ov != nil && ov.SlotCache != nil && *ov.SlotCache {
 		fmt.Fprintf(b, "      slotSavePath: %q\n", slotKvPath(s.SlotCache))
 	}
 	vision := m.HasVision || mmproj != ""

@@ -490,7 +490,7 @@ func TestGenerate_StrataSlotCache(t *testing.T) {
 	path := func(enable bool, ov []Override) string {
 		t.Helper()
 		s := strataSettings(t, launcher)
-		s.SlotCache = SlotCacheSettings{Enable: enable, Path: "D:/qm/slotkv"}
+		s.SlotCache = SlotCacheSettings{Enable: &enable, Path: "D:/qm/slotkv"}
 		out, err := Generate(GenerateFile{Settings: s, Overrides: ov}, "test")
 		if err != nil {
 			t.Fatal(err)
@@ -556,7 +556,7 @@ func TestGenerate_StrataParallelSkipsSlotCache(t *testing.T) {
 	}
 	on := true
 	s := strataSettings(t, launcher)
-	s.SlotCache = SlotCacheSettings{Enable: true, Path: "D:/qm/slotkv"}
+	s.SlotCache = SlotCacheSettings{Path: "D:/qm/slotkv"}
 	out, err := Generate(GenerateFile{Settings: s, Overrides: []Override{{Match: "*/strata-demo.json", SlotCache: &on}}}, "test")
 	if err != nil {
 		t.Fatal(err)

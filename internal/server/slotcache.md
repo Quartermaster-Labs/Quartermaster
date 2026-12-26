@@ -17,7 +17,7 @@ preamble, returns.
 
 ## When it's active
 
-Two gates: `cfg.SlotCache.Enable` (global; `dir`/`minSaveTokens`/`maxDiskGB`/`maxSessions`/`maxIdleDays`) **and**
+Two gates: `cfg.SlotCache.Enable` (global, emitted on unless Settings turned it off; `dir`/`minSaveTokens`/`maxDiskGB`/`maxSessions`/`maxIdleDays`) **and**
 per-model `participates(model)`, true only when the model's cmd carries `--slot-save-path`.
 Non-participating models are left alone; a disabled cache is a branchless no-op middleware.
 
@@ -29,8 +29,9 @@ engine 501s save/restore there, and since its cmd carries no `--parallel`, `slot
 single gate and serialize every concurrent request.
 
 **Per-model is OPT-IN.** autogen emits `--slot-save-path` only for `override.slotCache: true`
-(`generate_cmd.go`), so the global switch arms the feature and each model is enrolled from its
-config editor. It used to default on, which meant flipping one dashboard toggle started strewing
+(`generate_cmd.go`). That one switch is enough: `settings.slotCache.enable` unset reads as on, and
+an explicit off in Settings overrules every model (the editor then says so under the switch).
+Per-model used to default on, which meant flipping one dashboard toggle started strewing
 conversation snapshots and (worse, because they are minted unprompted and cap-exempt) preamble
 caches across every model in the fleet.
 

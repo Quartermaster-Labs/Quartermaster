@@ -23,7 +23,7 @@ describe("previewMismatch", () => {
   });
 
   it("flags a window far from the saved -c", () => {
-    expect(previewMismatch({ ctx: 924000, spec: "" }, { ctx: 217088, spec: "" })).toMatch(/-c 217088/);
+    expect(previewMismatch({ ctx: 924000, spec: "" }, { ctx: 217088, spec: "" })).toMatch(/has 212k/);
   });
 
   it("tolerates live-VRAM noise in the window", () => {

@@ -19,7 +19,7 @@ Parameters have the names their engine uses. Point at a name for the flag it set
 
 The number on a slider is its knob: drag it, or use the arrow keys. **Automatic** above a slider hands the choice back to Quartermaster.
 
-The rest is grouped under **Context**, **Speed**, **Reasoning and sampling**, **Placement** and **Name and files**, with rarely used ones folded under **Advanced**. Which ones appear depends on the kind of model and its **Backend**, the program that runs it (llama.cpp, vLLM, ...). Settings are stored per backend. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
+All of them are on one page, in sections: **Basic** (what you change most), **Prompt cache and sessions**, **Reasoning and sampling**, **Speed**, **Memory and devices**, **Files**, **RoPE and SWA**, **Access** (name, port, request limit, visibility) and **Launch** (your own arguments and the final command). Which ones appear depends on the kind of model and its **Backend**, the program that runs it (llama.cpp, vLLM, ...). Settings are stored per backend. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
 
 - **Custom launch arguments**: your own flags, for anything the page does not model. If the backend accepts it, you can set it here. A flag typed here wins over the control for the same thing, which is then dimmed and shows the flag. **Final launch arguments** shows the complete command.
 

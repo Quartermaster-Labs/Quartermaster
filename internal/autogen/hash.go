@@ -457,7 +457,9 @@ const hashCacheSuffix = ".modelhash"
 // would stack on the fix, so they reset.
 // v165: mmproj "hybrid" placement; a command whose custom launch text carries
 // --mmproj-host-weights is sized and emitted as hybrid.
-const genVersion = "v165"
+// v166: the disk slot cache needs only the model's own switch, since an unset
+// settings.slotCache.enable reads as on.
+const genVersion = "v166"
 
 // hashedInput reports whether a file under a models root can change what
 // discovery sees: a gguf, a safetensors (encoder pool components and HF weight

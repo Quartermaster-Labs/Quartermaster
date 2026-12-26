@@ -130,6 +130,10 @@ type ModelConfig struct {
 	// Limit concurrency of HTTP requests to process
 	ConcurrencyLimit int `yaml:"concurrencyLimit"`
 
+	// ListenPort also serves this model on a port of its own, beside the main
+	// address: only the models that name the port are listed and answered there.
+	ListenPort int `yaml:"listenPort"`
+
 	// Model filters see issue #174
 	Filters ModelFilters `yaml:"filters"`
 

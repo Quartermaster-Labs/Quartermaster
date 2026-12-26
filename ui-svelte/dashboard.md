@@ -421,8 +421,16 @@ request/response inspector (`CaptureDialog.svelte`), the Settings modal and the 
 
 **`ModelParameters.svelte`** (the Parameters tab) does dynamic ctx / VRAM-target / variant tuning. The
 variants are a list at the left (a strip above when narrow), always in view; the rest is one column with
-the live `/estimate` across the top, the sliders, then one-line rows in as many columns as fit (CSS
-`columns`, a group stays whole).
+the live `/estimate` across the top, then full-width sections one under the other, each laying its
+one-line rows out in as many columns as fit (CSS `columns`; rows that belong together sit in a
+`break-inside-avoid` block).
+
+- **Nothing is folded, by the owner's choice.** A section is `.cfg-sec` with a `.cfg-title` (the pixel
+  streak is its `::after`), ordered by how often its rows are changed: Basic first, Launch last. One
+  with no row on this variant hides itself in CSS (`forms.css`), and so does one with nothing of its
+  own under "Only its own".
+- **Plain rows come from `KNOBS`, by key**: `{@render knobs(["threadsBatch", "prio"])}`. Moving one to
+  another section is moving its key.
 
 - **What a row is called and says lives in `lib/params.ts`**, one table per engine: name, flag, help, what
   unset does, the generator's knob names (a custom launch argument that sets one owns the control) and the

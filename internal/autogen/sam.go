@@ -84,5 +84,6 @@ func emitSamModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, nam
 	b.WriteString("      in: [image]\n")
 	b.WriteString("      out: [image]\n")
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }

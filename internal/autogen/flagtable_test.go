@@ -21,7 +21,7 @@ func TestFlagTable_CoversEveryEmittedFlag(t *testing.T) {
 		ServerExe: "llama-server",
 		Threads:   8,
 		TtlSec:    600,
-		SlotCache: SlotCacheSettings{Enable: true, Path: "C:/cache/slotkv"},
+		SlotCache: SlotCacheSettings{Path: "C:/cache/slotkv"},
 	}
 	meta := Metadata{
 		Architecture:     "qwen3moe",

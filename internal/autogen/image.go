@@ -812,6 +812,7 @@ func mergeImageVariant(base Override, v VariantSpec) Override {
 	o := base
 	o.Variants = nil
 	o.Unlisted = v.Unlisted
+	mergeAccess(&o, v)
 	// Component paths resolve through the shared sentinel rule: empty inherits
 	// the model-wide path, "none" drops the encoder for this preset only.
 	mergeInheritImageStrings(&o, &v)
@@ -1157,6 +1158,7 @@ func emitExtraImageModels(b *strings.Builder, s Settings, overrides []Override, 
 			b.WriteString("      in: [text]\n")
 		}
 		b.WriteString("      out: [image]\n")
+		writeAccess(b, ov)
 		*emitted = append(*emitted, name)
 	}
 }
@@ -1222,6 +1224,7 @@ func emitImageModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 	}
 	b.WriteString("      out: [image]\n")
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }
 

@@ -91,6 +91,10 @@ listed in [`routes.md`](routes.md).
   inference API, the UI bundle, health). CORS preflight answers on those same paths only. Address trust
   also needs a `Host` a website cannot own (`trustedAdminHost`; `-admin-host` adds names), against DNS
   rebinding. Tests must set `r.Host`: httptest defaults to `example.com`, which is refused.
+- **Per-model ports** (`listenPort`, `cmd/quartermaster/modelports.go`) are opened and closed on every
+  reload, unlike the main addresses. A dropped port is closed BEFORE the new config goes live: an
+  address the config does not name is unrestricted, so a socket outliving its entry would serve every
+  model. `modelports.go` here refuses a port on save that is ours, a model process's, or in use.
 - **Per-listener catalog filtering** lives in the request context, not the handler. `ServeListener`
   injects the address's allowed model set; `handleListModels` and `localPeerHandler` read it via
   `listenerModelSet`. `ok=false` = unrestricted (legacy single `--listen`). Peer models are omitted

@@ -331,6 +331,7 @@ func emitVllmModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, na
 		b.WriteString("    unlisted: true\n")
 	}
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	// Advertised in /v1/models as function_calling, so a client can tell a
 	// model that will take `tools` from one vLLM will 400 on.
 	if parser, parserNote := vllmToolParser(ov, meta, name); parser != "" || vllmExtraSetsToolParser(ov) {

@@ -1077,7 +1077,7 @@
         saved={slotSaved}
         error={slotErr}
       >
-        <SettingRow label="Slot cache on disk" help="The main switch. Off, no model saves or restores anything, whatever its own setting says.">
+        <SettingRow label="Allow slot cache on disk" help="On, each model decides for itself on its Parameters page. Off, no model saves or restores anything, whatever its own setting says.">
           <Toggle size="sm" bind:checked={slotEnable} />
         </SettingRow>
         <SettingRow wide label="Directory" flag="--slot-save-path" help="Folder for the .bin KV snapshots." foot="Default: a .cache folder next to Quartermaster" off={!slotEnable}>

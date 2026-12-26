@@ -521,5 +521,6 @@ func emitVideoModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, n
 		b.WriteString("      out: [video]\n")
 	}
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }

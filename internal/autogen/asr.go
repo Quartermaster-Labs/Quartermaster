@@ -123,5 +123,6 @@ func emitASRModel(b *strings.Builder, s Settings, row GgufRow, ov *Override, nam
 	b.WriteString("      in: [audio]\n")
 	b.WriteString("      out: [text]\n")
 	writeDisplayName(b, s, name)
+	writeAccess(b, ov)
 	*emitted = append(*emitted, name)
 }

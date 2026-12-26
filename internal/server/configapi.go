@@ -350,7 +350,8 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	// Read trained ctx + MTP capability from the gguf header (cheap; header only).
 	// Non-fatal: a missing/unreadable gguf just leaves the slider ceiling at 0.
 	// An HF folder answers from its config.json.
-	if meta, err := autogen.ReadModelMetadata(gguf); err == nil {
+	meta, metaErr := autogen.ReadModelMetadata(gguf)
+	if metaErr == nil {
 		resp.MaxCtx = int(meta.ContextLength)
 		resp.BlockCount = int(meta.BlockCount)
 		// MTP-capable via baked-in nextn layers, a paired mtp-* sidecar, or an
@@ -379,6 +380,10 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	// Fleet-wide default variants (e.g. game) + the backend registry so the editor
 	// can surface + edit them.
 	if gf, err := autogen.LoadGenerateFile(s.autogen.GeneratePath, s.autogen.ModelsDir); err == nil {
+		resp.SlotCacheOff = !gf.Settings.SlotCache.On()
+		if metaErr == nil {
+			resp.VisionCtx = autogen.VisionTwinCtx(gf.Settings, realID, meta)
+		}
 		for _, v := range gf.Settings.DefaultVariants {
 			resp.DefaultVariants = append(resp.DefaultVariants, variantToDTO(v))
 		}
@@ -413,6 +418,10 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		vs = append(vs, toVariantSpec(v))
+	}
+	if msg := s.overridePortErr(overrideDTO{Variants: body}); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
 	}
 	if err := autogen.UpsertSidecarDefaultVariants(s.autogen.GeneratePath, vs); err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, err.Error())
@@ -458,6 +467,10 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 	}
 	if err := autogen.SwapGroupErr(body.Device, body.SwapGroup); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if msg := s.overridePortErr(body); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
 	// Base the sidecar row on the hand-authored FILE override so its file-only
@@ -741,6 +754,14 @@ func (s *Server) handleAPIModelCmdPreview(w http.ResponseWriter, r *http.Request
 	} else if meta, err = autogen.ReadGgufMetadataCached(gguf); err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "reading gguf metadata failed: "+err.Error())
 		return
+	} else {
+		// The files discovery pairs with it. Without them the preview has no -md,
+		// --mmproj or --ple, and picks --load-mode as if there were no table to
+		// stream: a launch that is not the one a save produces.
+		roots := s.modelsRoots()
+		row.DraftPath, row.DraftKind, row.DraftSizeGB, _ = autogen.DraftSidecarFor(roots, gguf)
+		row.MmprojPath, row.MmprojSizeGB, _ = autogen.MmprojSidecarFor(roots, gguf)
+		_, row.NgramPath, row.NgramSizeGB, _ = autogen.NgramInfoFor(roots, gguf, meta)
 	}
 	layers, err := autogen.RenderSoloCmdLayers(gf.Settings, meta, row, ov)
 	if err != nil {

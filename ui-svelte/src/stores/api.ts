@@ -345,6 +345,8 @@ export interface ModelVariant {
   unlisted?: boolean;
   preserveThinking?: boolean | null; // null/undefined => on (Qwen3.6 default)
   slotCache?: boolean | null; // null/undefined => inherit model-wide; true/false explicit
+  listenPort?: number; // 0/absent => the model's
+  concurrencyLimit?: number;
   // Strata knobs (a Strata variant only; same meaning as on ModelOverride).
   // Blank/0 => inherit the model-wide value; strataMtp "off" turns the head off.
   strataKv?: string;
@@ -544,7 +546,9 @@ export interface ModelOverride {
   loras?: LoraRef[];
   unlisted?: boolean;
   skip?: boolean;
-  slotCache?: boolean; // opt this model into on-disk slot KV persistence (opt-in; needs the global toggle on)
+  slotCache?: boolean; // opt this model into on-disk slot KV persistence
+  listenPort?: number; // also serve it on a port of its own; 0 => main address only
+  concurrencyLimit?: number; // requests passed on at once; 0 => the scheduler's default
   // Preamble (shared system+tools seed) half only. undefined/null => on for a
   // model that set slotCache; false => conversation snapshots but never mint a
   // preamble cache for it.
@@ -689,6 +693,10 @@ export interface ModelConfig {
    *  what Auto resolves to on this box ("native" | "f16"). */
   audioWeightTypeAuto?: string;
   hasOverride: boolean;
+  /** Settings switched the disk slot cache off for every model. */
+  slotCacheOff?: boolean;
+  /** The vision twin's window when nothing pins one; absent = automatic. */
+  visionCtx?: number;
   /** UI-set advertised name (cascades to variants); "" => unrenamed, shows id. */
   displayName?: string;
   override: ModelOverride | null;
@@ -780,13 +788,13 @@ export async function putModelOverride(
     `/api/models/${encodeURIComponent(model)}/override`,
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "text/plain" },
       body: JSON.stringify(override),
     },
   );
   if (!response.ok) {
     throw new Error(
-      `Failed to save override: ${response.status} ${await response.text()}`,
+      `Not saved. ${(await response.text()).replace(/^quartermaster: /, "").trim() || `The server answered ${response.status}.`}`,
     );
   }
 }
@@ -894,12 +902,12 @@ export async function putDefaultVariants(
 ): Promise<void> {
   const response = await fetch(`/api/default-variants`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "text/plain" },
     body: JSON.stringify(variants),
   });
   if (!response.ok) {
     throw new Error(
-      `Failed to save default variants: ${response.status} ${await response.text()}`,
+      `Not saved. ${(await response.text()).replace(/^quartermaster: /, "").trim() || `The server answered ${response.status}.`}`,
     );
   }
 }

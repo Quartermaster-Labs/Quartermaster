@@ -51,7 +51,7 @@ Open the **Parameters** tab of a Strata model. Nearly every setting moves VRAM b
 
 ## Slot cache
 
-Strata answers the same slot API as llama.cpp, so the slot cache works with it: turn on **Slot cache on disk** on the model's **Parameters** tab, and in **Settings -> KV Cache**. A conversation is saved when the model is swapped out and restored instead of reprocessed when it comes back, at about 1.2 GB per 63K tokens. Restores are exact only: a conversation comes back whole or is read again from the start. Not available while Parallel slots is above 1, because Strata refuses saves in batch mode. See **Slot cache (survive eviction)**.
+Strata answers the same slot API as llama.cpp, so the slot cache works with it: turn on **Slot cache on disk** on the model's **Parameters** tab. A conversation is saved when the model is swapped out and restored instead of reprocessed when it comes back, at about 1.2 GB per 63K tokens. Restores are exact only: a conversation comes back whole or is read again from the start. Not available while Parallel slots is above 1, because Strata refuses saves in batch mode. See **Slot cache (survive eviction)**.
 
 ## Troubleshooting
 

@@ -313,6 +313,16 @@ own prompt rewriter and render a confidently unrelated picture. Emit output chan
   comments. `real_models_test.go` asserts parity against real ggufs
   (`TestReadGgufMetadata_VsPowerShell`, `TestGetLoadPlan_VsPowerShell`,
   `TestGetKvCostModel_VsPowerShell`). Documented divergences are called out at the call site.
+- **The preview must be handed the row's paired files.** `RenderSoloCmdLayers` renders whatever
+  `GgufRow` it gets, and `handleAPIModelCmdPreview` builds one from a bare path, so it fills in the
+  drafter, projector and n-gram table itself. Without them the editor's "Final launch arguments"
+  silently lacked `-md`/`--mmproj`/`--ple` and showed `--load-mode none` for a model that streams its
+  table. Still not covered: the prompt enhancers' window and the speech and image companions.
+  The editor also sizes the vision twin like the generator: the model's own ctx and target, else
+  `VisionTwinCtx` (sent as `visionCtx`). Every other named variant starts from automatic.
+- **`writeAccess` (`listenPort`, `concurrencyLimit`) goes in every emitter**, right after
+  `writeDisplayName`. audio.cpp passes `audioCppAccess(ov)`: it writes a limit of its own, and a second
+  one would be a duplicate YAML key that fails the whole config.
 - **Emit-logic changes need a `genVersion` bump.** The regen hash covers inputs (gguf files +
   generate file + sidecar) but NOT the generator code, so a change to `buildCmdLines`/
   `emitProfile` output alone leaves the hash stable → `EnsureConfig` skips regen → the stale

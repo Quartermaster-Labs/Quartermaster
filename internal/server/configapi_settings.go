@@ -291,7 +291,7 @@ func (s *Server) handleAPISettingsGet(w http.ResponseWriter, r *http.Request) {
 		CategoryRoots: gf.Settings.CategoryRoots,
 		LoraDirs:      gf.Settings.LoraDirs,
 		SlotCache: slotCacheDTO{
-			Enable: gf.Settings.SlotCache.Enable,
+			Enable: gf.Settings.SlotCache.On(),
 			// Surface the resolved default dir (".cache" next to the binary) so the
 			// dashboard shows a real path instead of a blank field.
 			Path:          slotCachePathOrDefault(gf.Settings.SlotCache.Path),
@@ -429,7 +429,7 @@ func (s *Server) handleAPISlotCachePut(w http.ResponseWriter, r *http.Request) {
 		recurrentSeeds = merged.Settings.SlotCache.RecurrentSeeds
 	}
 	err := autogen.UpsertSidecarSlotCache(s.autogen.GeneratePath, autogen.SlotCacheSettings{
-		Enable:         body.Enable,
+		Enable:         &body.Enable,
 		Path:           path,
 		MinSaveTokens:  body.MinSaveTokens,
 		MaxDiskGB:      body.MaxDiskGB,
