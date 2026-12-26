@@ -14,9 +14,9 @@ var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 // skipInterfaces are virtual networks that end inside this machine.
 var skipInterfaces = []string{"vethernet", "docker", "br-", "veth", "virbr", "vmnet", "virtualbox", "vmware", "podman", "lxc"}
 
-// localAddresses lists where another machine may reach this one, best first:
+// LocalAddresses lists where another machine may reach this one, best first:
 // Tailscale addresses, which work from anywhere, then the home network.
-func localAddresses(port int) []string {
+func LocalAddresses(port int) []string {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -39,6 +39,20 @@ func localAddresses(port int) []string {
 		}
 	}
 	return rankAddresses(ips, port)
+}
+
+// Adapter names the network adapter that has ip, "" when none has.
+func Adapter(ip string) string {
+	ifs, _ := net.Interfaces()
+	for _, in := range ifs {
+		addrs, _ := in.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.String() == ip {
+				return in.Name
+			}
+		}
+	}
+	return ""
 }
 
 // rankAddresses keeps the IPv4 addresses worth handing out. IPv6 is left out:

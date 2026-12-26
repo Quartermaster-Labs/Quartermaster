@@ -208,6 +208,19 @@ func filterCappedMetadata(md map[string]any) map[string]any {
 	return filtered
 }
 
+// publicModelID is the id a model goes by outside. A UI-set display name (mc.Name)
+// is advertised AS the id so external clients see the renamed model; the real id
+// stays the config key and still routes. Only a name that routes too: the generated
+// config makes it an alias, a hand-written one may not.
+func publicModelID(cfg *config.Config, id string) string {
+	if n := strings.TrimSpace(cfg.Models[id].Name); n != "" {
+		if to, ok := cfg.RealModelName(n); ok && to == id {
+			return n
+		}
+	}
+	return id
+}
+
 // handleListModels serves the OpenAI-compatible model listing: local models
 // (with optional aliases) plus peer models.
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
@@ -252,13 +265,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		if keyScoped && !keyAllowed[id] {
 			continue
 		}
-		// A UI-set display name (mc.Name) is advertised AS the id so external
-		// clients see the renamed model; the real id stays the config key and
-		// still routes (mc.Name is also emitted as an alias -> real id).
-		publicID := id
-		if n := strings.TrimSpace(mc.Name); n != "" {
-			publicID = n
-		}
+		publicID := publicModelID(&cfg, id)
 		data = append(data, newRecord(publicID, mc.Name, mc.Description, mc.Metadata, mc.Capabilities))
 
 		if cfg.IncludeAliasesInList {
@@ -413,9 +420,46 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("OK"))
 }
 
-func handleRootRedirect(w http.ResponseWriter, r *http.Request) {
+// handleRoot sends a browser to the dashboard. A program that says what it takes
+// and does not take HTML (curl, an agent) gets the text about this server instead.
+func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	if accept := r.Header.Get("Accept"); accept != "" && !strings.Contains(accept, "text/html") {
+		s.handleLLMsTxt(w, r)
+		return
+	}
 	http.Redirect(w, r, "/ui", http.StatusFound)
 }
+
+// explainNotFound answers a path the mux does not know with where to look, in
+// place of Go's bare "404 page not found".
+func explainNotFound(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		// Only the mux's own refusals have no pattern: 404, or 405 with Allow set.
+		refusal := refusalWriter{header: http.Header{}}
+		h.ServeHTTP(&refusal, r)
+		if refusal.code == http.StatusMethodNotAllowed {
+			w.Header().Set("Allow", refusal.header.Get("Allow"))
+			shared.SendResponse(w, r, refusal.code, "this path does not take "+r.Method)
+			return
+		}
+		shared.SendResponse(w, r, http.StatusNotFound, "no such path: "+r.URL.Path+". GET /llms.txt explains this server")
+	})
+}
+
+// refusalWriter keeps the status and headers of an answer and drops its text.
+type refusalWriter struct {
+	header http.Header
+	code   int
+}
+
+func (w *refusalWriter) Header() http.Header         { return w.header }
+func (w *refusalWriter) WriteHeader(code int)        { w.code = code }
+func (w *refusalWriter) Write(b []byte) (int, error) { return len(b), nil }
 
 func handleUpstreamRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/ui/models", http.StatusFound)

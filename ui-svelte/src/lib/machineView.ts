@@ -42,6 +42,9 @@ export function setViewed(m: ViewedMachine | null): void {
   else sessionStorage.removeItem(KEY);
 }
 
+/** For the few requests that are about this machine whatever is shown. */
+export const hereFetch: typeof fetch = typeof window === "undefined" ? fetch : window.fetch.bind(window);
+
 if (viewed) {
   const id = viewed.id;
   const move = (u: string): string => {

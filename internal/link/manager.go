@@ -157,7 +157,7 @@ func (m *Manager) Name() string {
 
 // Addresses is where others can reach this machine's link port.
 func (m *Manager) Addresses() []string {
-	return localAddresses(m.Port())
+	return LocalAddresses(m.Port())
 }
 
 // Port is the link port: the open one, or the one it would open.

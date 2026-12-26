@@ -411,6 +411,14 @@ or a link to `/api/...` shows this machine's). Switching reloads the page, becau
 one machine could be saved to another; `keepTabs`/`restoreTabs` carry the app window's tabs over.
 A code is only made once "Show a code" is pressed: that opens the port, and Windows asks about it.
 
+## Connecting an app (`components/ConnectApp.svelte`, `lib/connect.ts`)
+
+"Connect" on a running model's row on Home and on a model's page. Everything it shows comes from
+`GET /api/connect` (`internal/server/connect.go`), so a new app or a changed format is a template there and
+nothing here. The snippets carry a placeholder for the API key: the page shows the chosen key masked and
+copies it whole. The keys are always THIS machine's (`hereFetch`), also while another one is looked at,
+because the address shown is this machine's.
+
 ## `/api-keys` — API Keys (`routes/ApiKeys.svelte`)
 
 Create / scope / reveal / delete inference API keys. Only when the server runs with `-generate`.

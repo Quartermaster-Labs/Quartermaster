@@ -54,6 +54,12 @@ Also here: `turns_design.md` — the turn runner's design notes.
   disk, so it can only suggest ids that actually resolve, and it needs no `-generate` (the table's
   own GET/PUT do). Suggestions only: the model editor's fields stay free text, because no
   classifier covers every publisher's naming.
+- **What an outside program is told comes from one place** (`connect.go`, templates in `connect_apps.go`): the
+  dashboard's "Connect an app" dialog (`GET /api/connect`), `GET /llms.txt` for agents, and the pointers to it in
+  the 404s. The address is taken from the request (`requestBase`); a connected machine is told the caller's by
+  `forwardTo` in a header that is believed only over the link. `/llms.txt` is open, so with API keys in use it
+  names no model to a caller without one. An app's format belongs in its template, checked against that app's
+  current docs, never in the UI.
 - **Reload is in-place.** `Server.ApplyConfig` swaps the config pointer and the handler on the one
   long-lived `Server`; SSE streams, metrics history, saved KV and running processes survive. An
   invalid config touches nothing.

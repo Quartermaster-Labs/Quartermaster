@@ -34,16 +34,7 @@ func CreateAuthMiddleware(cfg config.Config, proxylog *logmon.Monitor) chain.Mid
 			}
 			provided := shared.ExtractAPIKey(r)
 
-			// Constant-time compare, and never short-circuit the loop: both a
-			// byte-wise `==` and an early `break` leak how much of a guessed key
-			// was right through response timing.
-			valid := false
-			for _, key := range keys {
-				if subtle.ConstantTimeCompare([]byte(provided), []byte(key)) == 1 {
-					valid = true
-				}
-			}
-			if !valid {
+			if !keyValid(keys, provided) {
 				reason := "invalid API key"
 				if provided == "" {
 					reason = "no API key sent"
@@ -63,6 +54,21 @@ func CreateAuthMiddleware(cfg config.Config, proxylog *logmon.Monitor) chain.Mid
 			next.ServeHTTP(w, withKeyScope(r, scopes[provided]))
 		})
 	}
+}
+
+// keyValid reports whether provided is one of keys.
+//
+// Constant-time compare, and never short-circuit the loop: both a byte-wise `==`
+// and an early `break` leak how much of a guessed key was right through response
+// timing.
+func keyValid(keys []string, provided string) bool {
+	valid := false
+	for _, key := range keys {
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(key)) == 1 {
+			valid = true
+		}
+	}
+	return valid
 }
 
 // CreateRequestContextMiddleware returns middleware that extracts model and

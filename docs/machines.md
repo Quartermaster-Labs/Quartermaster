@@ -39,7 +39,7 @@ Every machine has its own address on yours. **Machines** shows it with a copy bu
 - `http://127.0.0.1:1250/v1` is always the machine you sit at.
 - `http://127.0.0.1:1250/m/desktop/v1` is the machine called "desktop".
 
-Put the second one in an app as its base URL and use a model name from that machine; `GET /m/desktop/v1/models` lists them. It carries the whole model API: chat, embeddings, images, speech and the rest. For apps that want an address without `/v1`, leave it off. Renaming a machine changes its address.
+Put the second one in an app as its base URL and use a model name from that machine; `GET /m/desktop/v1/models` lists them. For ready settings, look at that machine's dashboard and press **Connect** beside a model. It carries the whole model API: chat, embeddings, images, speech and the rest. For apps that want an address without `/v1`, leave it off. Renaming a machine changes its address.
 
 If this machine uses API keys, the app sends one of this machine's keys. The other machine needs none. Without API keys these addresses only answer computers that may open this dashboard, normally just this one, and a key that is limited to certain models cannot use them.
 

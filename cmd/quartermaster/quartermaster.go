@@ -476,6 +476,7 @@ func main() {
 		listenAddrs = cfg.ListenerAddrs()
 	} else {
 		listenAddrs = []string{listenAddr}
+		initialSrv.SetListenAddr(listenAddr)
 	}
 
 	// Standalone playground: serve it on an extra listen address. It shares the

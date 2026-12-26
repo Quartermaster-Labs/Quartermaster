@@ -3,6 +3,6 @@
   { "title": "Models & config", "ids": ["loading-models", "models-page", "model-browser", "model-config", "config-variants", "config-yaml", "autogen", "speculative-decoding", "parallel-slots", "backends", "strata", "audio-cpp", "extra-models", "three-d-generation", "multi-listener", "multi-gpu", "peers"] },
   { "title": "Playground", "ids": ["playground-chat", "chat-extras", "playground-login", "web-search", "youtube", "qm-tools", "images", "video", "upscale", "segmentation", "speech-audio", "music", "decision-models", "rerank-embed", "settings"] },
   { "title": "Monitoring & VRAM", "ids": ["observe", "gpu-memory", "slot-kv-cache"] },
-  { "title": "API & other machines", "ids": ["machines", "http-api", "api-keys", "tools-api"] },
+  { "title": "API & other machines", "ids": ["connect-apps", "machines", "http-api", "api-keys", "tools-api"] },
   { "title": "Troubleshooting", "ids": ["troubleshooting", "known-issues"] }
 ]
