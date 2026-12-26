@@ -5,6 +5,8 @@
   import Select from "../Select.svelte";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
+  import { modelLabel } from "../../stores/farModels";
+  import { keepsPick } from "../../lib/farModels";
   import { userPref } from "../../stores/prefs";
   import {
     musicSessions,
@@ -151,7 +153,7 @@
       const store = STORE[mode];
       const cur = get(store);
       const pool = modelsFor[mode];
-      if (pool.length && !pool.some((m) => m.id === cur)) store.set(pool[0].id);
+      if (pool.length && !keepsPick(cur, pool)) store.set(pool[0].id);
     }
   });
 
@@ -1288,7 +1290,7 @@
                     {#if t.sourceLabel && t.task !== "separate" && t.task !== "transcribe" && t.task !== "generate"}
                       <span class="truncate max-w-[8rem] tabular-nums text-label text-txtsecondary" use:tip={`Source: ${t.sourceLabel}`}>← {t.sourceLabel}</span>
                     {/if}
-                    <span class="truncate min-w-0 max-w-[12rem] text-label text-txtsecondary" use:tip={t.model}>{t.model}</span>
+                    <span class="truncate min-w-0 max-w-[12rem] text-label text-txtsecondary" use:tip={$modelLabel(t.model)}>{$modelLabel(t.model)}</span>
                     {#if t.seed !== undefined}
                       <button
                         class="shrink-0 text-label text-txtsecondary hover:text-txtmain"

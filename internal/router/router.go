@@ -8,6 +8,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/config"
 	"github.com/quartermaster-labs/quartermaster/internal/logmon"
 	"github.com/quartermaster-labs/quartermaster/internal/process"
+	"github.com/quartermaster-labs/quartermaster/internal/router/scheduler"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -74,6 +75,11 @@ type LocalRouter interface {
 	// model is unknown or the router is shutting down; release is always safe to
 	// call and is idempotent.
 	Lease(modelID string) (release func(), ok bool)
+
+	// Outlook says what one more request for the model would meet now: a free
+	// slot, a wait, a load and whom that would evict. False when the model is not
+	// known to this router.
+	Outlook(modelID string) (scheduler.Outlook, bool)
 
 	// LaunchedCmd returns the actual argv the named model's running process
 	// spawned with (post rewrite), or "" when it is not running. Returns false

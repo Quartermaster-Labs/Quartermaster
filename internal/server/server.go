@@ -137,6 +137,7 @@ type Server struct {
 	// machines links this server to the user's other ones (machines.go). nil when
 	// main did not set it up, as in tests.
 	machines *link.Manager
+	auto     autoRouter // autoroute.go
 
 	// variantMu serializes minting of synthetic per-request model variants
 	// (X-QM-Backend, ?ctx=N). Each mint is a read-modify-ApplyConfig cycle over
@@ -1087,6 +1088,8 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/websearch", pgChain.ThenFunc(s.handleAPIWebSearch))
 	mux.Handle("POST /api/websearch", pgChain.ThenFunc(s.handleAPIWebSearch))
 	mux.Handle("GET /api/youtube/meta", pgChain.ThenFunc(s.handleAPIYouTubeMeta))
+	// The models of the connected machines, for the playground's picker.
+	mux.Handle("GET /api/machine-models", pgChain.ThenFunc(s.handleMachineModels))
 	mux.Handle("GET /api/imgproxy", pgChain.ThenFunc(s.handleAPIImageProxy))
 	mux.Handle("GET /api/fx", pgChain.ThenFunc(s.handleAPIFxRate))
 
@@ -1257,6 +1260,7 @@ func (s *Server) routes() {
 	mux.Handle("POST /api/machines/offer", adminChain.ThenFunc(s.handleMachineOffer))
 	mux.Handle("DELETE /api/machines/offer", adminChain.ThenFunc(s.handleMachineOfferCancel))
 	mux.Handle("POST /api/machines/pair", adminChain.ThenFunc(s.handleMachinePair))
+	mux.Handle("PUT /api/machines/auto", adminChain.ThenFunc(s.handleMachineAuto))
 	mux.Handle("PATCH /api/machines/{id}", adminChain.ThenFunc(s.handleMachineChange))
 	mux.Handle("DELETE /api/machines/{id}", adminChain.ThenFunc(s.handleMachineRemove))
 	mux.Handle("/api/machines/{id}/view/{path...}", adminChain.ThenFunc(s.handleMachineView))

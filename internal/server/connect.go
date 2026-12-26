@@ -298,6 +298,9 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if _, scoped := listenerModelSet(r); !scoped && scope == nil && !linked && s.machines != nil && (admin || valid) {
+			if s.machines.Auto() {
+				view.Auto = base + "/m/" + autoSlug
+			}
 			states := s.machines.Machines()
 			for i, slug := range machineSlugs(states) {
 				if states[i].Online && states[i].Status.Access != link.AccessNone {
@@ -324,6 +327,7 @@ type llmsView struct {
 	Running, Others []connectModel
 	Kinds           []connectKind
 	Machines        []llmsMachine
+	Auto            string // the Auto address, when it is on
 	One             *connectDTO
 }
 

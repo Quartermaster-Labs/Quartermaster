@@ -21,6 +21,7 @@
 // Neither pdf.js nor pdftotext does OCR: a scanned PDF yields (almost) no text,
 // which extractPdfText reports rather than attaching an empty document.
 
+import { nearFirst } from "./farModels";
 import type { Model } from "./types";
 
 export type DocKind = "text" | "pdf" | "docx" | "audio";
@@ -366,7 +367,9 @@ export async function extractDocxText(file: File): Promise<string> {
  * is already resident, because loading one evicts the chat model.
  */
 export function pickTranscribeModel(models: Model[], preferred?: string): Model | undefined {
-  const asr = models.filter((m) => !m.peerID && m.capabilities?.audio_transcriptions);
+  const all = models.filter((m) => !m.peerID && m.capabilities?.audio_transcriptions);
+  // Nobody chose where a recording goes, so it stays on this machine if it can.
+  const asr = preferred ? all : nearFirst(all);
   if (preferred) {
     const want = asr.find((m) => m.id === preferred);
     if (want) return want;

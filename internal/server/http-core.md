@@ -81,6 +81,24 @@ answers whoever may open the dashboard, normally this computer only: the other m
 one, not its neighbours. A new model route with no `/v1/` prefix must be in the route lists that
 feed `siteExact`, or `/m/` will not carry it.
 
+**Auto** (`autoroute.go`, opt-in) is a chooser in front of `forwardTo`, not a second scheduler: it asks
+each machine what the request would meet there (`scheduler.Outlook`), forwards, and every machine still
+decides for itself. A wrong guess costs a wait. What is easy to break:
+- `autoRouter.take` chooses AND counts under one lock. Two requests at once would otherwise both see the
+  last free slot.
+- `triedWriter` holds a refusal back so the next machine can be tried, which only works while nothing has
+  gone out. The router's "loading" comments go out first, hence `X-QM-No-Loading-State` on Auto's requests.
+- Conversations are kept by `sessionAnchor`, the slot cache's own key. Another key would move chats whose
+  cache is warm.
+- `autoPaths` takes routes that name a model and are finished when answered. A new route that leaves
+  something behind on the machine (a job, a stored voice) must stay out.
+
+**Models of other machines in the playground** are called `@<machine id>/<model>` (`@auto/<model>`). The name
+is kept in chats and preferences, so it holds the id, never the slug, which a rename changes. It becomes an
+address only where a request is made: `selfTarget` for loopback calls here, `target` in
+`ui-svelte/src/lib/farModels.ts` for the browser's own. A new loopback call that takes a model from the
+playground must go through `selfTarget`, or it 404s on this machine.
+
 - **Page script policy.** `handleUI` sends `script-src 'self'` plus the hash of index.html's one inline
   script (`uiPolicy`, computed from the embedded file). The page shows text written by models, web
   pages and other machines, on an origin that can change launch commands. A second inline script is

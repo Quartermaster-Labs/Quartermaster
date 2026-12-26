@@ -2,6 +2,7 @@
 // of an id like qwen3.8-27b-ud3-iq4_xs-32k. Cosmetic only: load, unload and links
 // always use the id.
 import type { Model } from "./types";
+import { splitFar } from "./farModels";
 import { baseKey, quantOf } from "./modelTable";
 
 // Short tokens that are initials, not words.
@@ -34,9 +35,10 @@ export function variantLabel(v: string): string {
 }
 
 export function nameParts(m: Pick<Model, "id" | "name" | "quant" | "quantLabel">): ModelName {
-  const base = baseKey(m.id);
+  const id = splitFar(m.id).model;
+  const base = baseKey(id);
   const quant = quantOf(m as Model);
-  let rest = m.id.slice(base.length).replace(/^[-_:.]/, "");
+  let rest = id.slice(base.length).replace(/^[-_:.]/, "");
   if (quant) rest = rest.replace(new RegExp(`^${escape(quant)}`, "i"), "").replace(/^[-_:.]/, "");
   // A name the user typed wins, whole.
   if (m.name && m.name !== m.id) return { title: m.name, quant, variant: rest };

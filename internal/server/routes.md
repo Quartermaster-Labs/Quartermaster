@@ -168,13 +168,19 @@ See [`hubapi.md`](hubapi.md).
 - `GET /api/hub/disk-usage` (`diskusage.go`) — total bytes of every file under the models root, for
   the dashboard's "On disk" tile. Cached 2 min per root; `?refresh=1` forces a rewalk.
 
-## Connected machines (`machines.go`, admin-gated except `/m/`)
+## Connected machines (`machines.go`, `autoroute.go`, admin-gated except `/m/` and the playground's list)
 
 - `GET /api/machines` — this machine, the paired ones with their state, and the pairing code being shown.
 - `POST`/`DELETE /api/machines/offer`, `POST /api/machines/pair`, `PATCH`/`DELETE /api/machines/{id}`.
 - `GET /api/machines/tailnet` — Tailscale's own peer list, as address suggestions. Grants nothing.
 - `/api/machines/{id}/view/{path...}` — replays a dashboard request on that machine.
 - `/m/{machine}/{path...}` (discoveryChain) — that machine's MODEL API and nothing else.
+- `/m/auto/{path...}` — the same for whichever machine can start first. 404 while Auto is off.
+- `PUT /api/machines/auto` `{on}` — turns Auto on or off; `PATCH /api/machines/{id}` `{auto}` keeps one machine out.
+- `GET /api/machine-models` (pgChain: the playground needs it) — every connected machine's models and live
+  readings, stripped by `sharedModels` of launch commands and paths.
+- On the link port only: `GET /link/outlook?model=`, `GET /link/models`. What paired machines ask each other;
+  outside `/v1` because apps have no use for them.
 
 ## Playground app (on `-playground-port`, `playground.go`)
 

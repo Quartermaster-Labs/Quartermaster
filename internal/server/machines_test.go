@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quartermaster-labs/quartermaster/internal/link"
+	"github.com/quartermaster-labs/quartermaster/internal/router"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,8 +43,15 @@ func freeTestPort(t *testing.T) int {
 // linkedPair returns two servers that are paired: near may do access on far.
 func linkedPair(t *testing.T, access link.Access) (near, far *Server, farID string) {
 	t.Helper()
-	start := func(name string) (*Server, *link.Manager) {
-		s := newTestServer(newEchoRouter(name), &stubRouter{})
+	return linkPair(t, access, newEchoRouter("near"), newEchoRouter("far"))
+}
+
+// linkPair takes the routers up front: once linked, the machines ask each other
+// for their state in the background, and that reads them.
+func linkPair(t *testing.T, access link.Access, here, there router.LocalRouter) (near, far *Server, farID string) {
+	t.Helper()
+	start := func(name string, local router.LocalRouter) (*Server, *link.Manager) {
+		s := newTestServer(local, &stubRouter{})
 		s.SetAdminAccess(true, nil)
 		m, err := link.New(link.Options{Dir: t.TempDir(), Host: "127.0.0.1", Port: freeTestPort(t), Version: "1", Serve: s.ServeLinked, Info: s.MachineInfo})
 		require.NoError(t, err)
@@ -51,8 +59,8 @@ func linkedPair(t *testing.T, access link.Access) (near, far *Server, farID stri
 		s.SetMachines(m)
 		return s, m
 	}
-	near, nm := start("near")
-	far, fm := start("far")
+	near, nm := start("near", here)
+	far, fm := start("far", there)
 	o, err := fm.Offer(access)
 	require.NoError(t, err)
 	code, addrs, err := link.ParseLink(o.Code, "127.0.0.1:"+strconv.Itoa(fm.Port()))

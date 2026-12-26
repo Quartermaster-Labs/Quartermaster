@@ -1,3 +1,4 @@
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 // A box prompt in image pixel coords (top-left, bottom-right).
@@ -53,7 +54,8 @@ export async function segment(
   prompt: { text?: string; box?: SamBox; points?: SamPoint[]; multimask?: boolean },
   signal?: AbortSignal,
 ): Promise<string | null> {
-  const body: Record<string, unknown> = { model, image: await toBase64(imageDataUrl) };
+  const to = target(model);
+  const body: Record<string, unknown> = { model: to.model, image: await toBase64(imageDataUrl) };
   const text = prompt.text?.trim();
   if (text) {
     body.text = text; // PCS path; box/points ignored server-side
@@ -63,7 +65,7 @@ export async function segment(
     if (prompt.multimask) body.multimask = true;
   }
 
-  const res = await fetch("/v1/segment", {
+  const res = await fetch(`${to.at}/v1/segment`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),

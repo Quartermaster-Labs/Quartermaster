@@ -130,7 +130,7 @@ export function activityOf(m: Model, reqs: Parameters<typeof laneFromStream>[1][
   return { ...base, mode: "prefill", progress: seen.reduce((a, l) => a + l.progress, 0) / seen.length, promptTps: seen.reduce((a, l) => a + l.promptTps, 0), label: "Processing prompt" };
 }
 
-export const isUp = (m: Model): boolean => !m.peerID && (m.state === "ready" || m.state === "starting" || m.state === "stopping");
+export const isUp = (m: Model): boolean => !m.peerID && !m.machine && (m.state === "ready" || m.state === "starting" || m.state === "stopping");
 
 export const running = derived(models, ($m) =>
   $m.filter(isUp).sort((a, b) => (b.estVramGB || b.sizeGB || 0) - (a.estVramGB || a.sizeGB || 0) || a.id.localeCompare(b.id)),

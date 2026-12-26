@@ -19,6 +19,8 @@ export interface Machine {
   access: Access;
   /** What this machine may do there. */
   granted: Access;
+  /** Auto may choose it. */
+  auto: boolean;
   pairedAt: string;
   online: boolean;
   /** This machine can connect to it, not only the other way round. */
@@ -44,6 +46,8 @@ export interface PairingCode {
 export interface MachineList {
   self: { id: string; name: string; version: string; os: string; addresses: string[]; listening: boolean; error?: string; info: MachineInfo };
   machines: Machine[];
+  /** The Auto address is on. */
+  auto: boolean;
   offer?: PairingCode;
 }
 
@@ -128,5 +132,6 @@ export const listTailnet = (): Promise<TailnetPeer[]> => call("GET", "/tailnet")
 export const makeCode = (access: Access): Promise<PairingCode> => call("POST", "/offer", { access });
 export const cancelCode = (): Promise<void> => call("DELETE", "/offer");
 export const pairMachine = (code: string, address: string, access: Access): Promise<Machine> => call("POST", "/pair", { code, address, access });
-export const changeMachine = (id: string, change: { name?: string; access?: Access }): Promise<void> => call("PATCH", `/${id}`, change);
+export const changeMachine = (id: string, change: { name?: string; access?: Access; auto?: boolean }): Promise<void> => call("PATCH", `/${id}`, change);
+export const setAuto = (on: boolean): Promise<void> => call("PUT", "/auto", { on });
 export const removeMachine = (id: string): Promise<void> => call("DELETE", `/${id}`);

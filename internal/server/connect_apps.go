@@ -372,6 +372,10 @@ These run Quartermaster too, with models and memory of their own. Each has the s
 {{range .Machines}}
 - {{.Name}}: {{.Base}}/v1, {{.Base}}/llms.txt
 {{- end}}
+{{- if .Auto}}
+
+{{.Auto}}/v1 is all of them, this one included: each request goes to the computer that can start on it first, and a conversation stays on the one that has it cached. GET {{.Auto}}/v1/models lists what they have between them. It takes chat, embeddings, pictures, speech and transcription, not video jobs or stored voices.
+{{- end}}
 {{- end}}
 {{- end}}
 

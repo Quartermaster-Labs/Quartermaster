@@ -16,6 +16,7 @@ import (
 	"github.com/quartermaster-labs/quartermaster/internal/logmon"
 	"github.com/quartermaster-labs/quartermaster/internal/process"
 	"github.com/quartermaster-labs/quartermaster/internal/router"
+	"github.com/quartermaster-labs/quartermaster/internal/router/scheduler"
 	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
@@ -29,6 +30,7 @@ type stubRouter struct {
 	loggers       map[string]*logmon.Monitor
 	launched      map[string]string
 	failures      map[string]process.Failure
+	outlooks      map[string]scheduler.Outlook
 }
 
 func newStubRouter(models []string, response string) *stubRouter {
@@ -66,6 +68,11 @@ func (s *stubRouter) ProcessLogger(modelID string) (*logmon.Monitor, bool) {
 	return nil, false
 }
 func (s *stubRouter) Inflight(_ string) (int64, bool) { return 0, false }
+
+func (s *stubRouter) Outlook(id string) (scheduler.Outlook, bool) {
+	o, ok := s.outlooks[id]
+	return o, ok || s.models[id]
+}
 
 func (s *stubRouter) Lease(_ string) (func(), bool) { return func() {}, false }
 func (s *stubRouter) LastFailure(id string) (process.Failure, bool) {

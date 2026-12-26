@@ -25,6 +25,8 @@ type Machine struct {
 	// Access is what it may do on THIS machine.
 	Access   Access    `json:"access"`
 	PairedAt time.Time `json:"pairedAt"`
+	// NoAuto keeps it out of the machines Auto may choose from.
+	NoAuto bool `json:"noAuto,omitempty"`
 }
 
 // ID is the short form of the key used in URLs. A lookup handle, never proof.
@@ -35,7 +37,10 @@ func shortID(key string) string { return key[:min(12, len(key))] }
 type storeData struct {
 	// Port is the one the listener got, kept so the addresses others remember
 	// stay right.
-	Port     int       `json:"port,omitempty"`
+	Port int `json:"port,omitempty"`
+	// Auto: requests to the Auto address are answered, by a machine chosen for
+	// each. Off until the user turns it on.
+	Auto     bool      `json:"auto,omitempty"`
 	Machines []Machine `json:"machines"`
 }
 
@@ -148,7 +153,7 @@ func (d *storeData) freeName(name, key string) string {
 // the list survive pairing again.
 func (d *storeData) remember(m Machine) {
 	if i := d.index(m.Key); i >= 0 {
-		m.Name = d.Machines[i].Name
+		m.Name, m.NoAuto = d.Machines[i].Name, d.Machines[i].NoAuto
 		d.Machines[i] = m
 		return
 	}

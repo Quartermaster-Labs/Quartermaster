@@ -2,6 +2,7 @@
   import { tip } from "../../lib/tooltip";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
+  import { keepsPick } from "../../lib/farModels";
   import { modelCategory } from "../../lib/modelUtils";
   import { userPref } from "../../stores/prefs";
   import { playgroundStores } from "../../stores/playgroundActivity";
@@ -88,7 +89,7 @@
   $effect(() => {
     const list = decisionModels;
     if (!list.length) return;
-    if (!list.some((m) => m.id === get(selectedModelStore))) selectedModelStore.set(list[0].id);
+    if (!keepsPick(get(selectedModelStore), list)) selectedModelStore.set(list[0].id);
   });
 
   // `files` is only accepted by models that read the modality. The dashboard

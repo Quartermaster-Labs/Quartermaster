@@ -2,6 +2,7 @@
 // loaded ones first.
 import type { Model } from "./types";
 import { buildRows, isLive } from "./modelTable";
+import { splitFar } from "./farModels";
 import { modelTitle, niceName } from "./modelName";
 
 export interface ChoiceVariant {
@@ -71,7 +72,7 @@ export function modelChoices(models: readonly Model[], pins: readonly string[], 
       .map((q) => ({
         name: q.base.name,
         id: q.base.id,
-        title: names === "id" ? q.base.id : modelTitle(q.base),
+        title: names === "id" ? splitFar(q.base.id).model : modelTitle(q.base),
         quant: names === "id" ? "" : q.quant,
         gb: q.base.estVramGB || q.base.sizeGB || 0,
         live: q.live,

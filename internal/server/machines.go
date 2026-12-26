@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -59,6 +60,14 @@ const refusedLinked = "forbidden: this machine lets yours use its models, not it
 // ServeLinked answers a paired machine. link.Manager has checked its key and that
 // it has some access here.
 func (s *Server) ServeLinked(m link.Machine, w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case linkOutlookPath:
+		s.serveLinkOutlook(w, r)
+		return
+	case linkModelsPath:
+		writeJSON(w, linkModels{Models: s.sharedModels(), Metrics: s.backendMetrics.snapshot()})
+		return
+	}
 	if m.Access != link.AccessFull && !inferencePath(r.URL.Path) {
 		shared.SendResponse(w, r, http.StatusForbidden, refusedLinked)
 		return
@@ -136,6 +145,7 @@ type machineDTO struct {
 	Slug      string      `json:"slug"` // its address here: /m/<slug>/v1
 	Addresses []string    `json:"addresses"`
 	Access    link.Access `json:"access"` // what it may do here
+	Auto      bool        `json:"auto"`   // Auto may choose it
 	PairedAt  time.Time   `json:"pairedAt"`
 
 	Online    bool   `json:"online"`
@@ -171,6 +181,7 @@ type machinesDTO struct {
 		Info      any      `json:"info"`
 	} `json:"self"`
 	Machines []machineDTO `json:"machines"`
+	Auto     bool         `json:"auto"` // the Auto address is on
 	Offer    *offerDTO    `json:"offer,omitempty"`
 }
 
@@ -180,7 +191,7 @@ func offerOf(o link.Offer) *offerDTO {
 
 func machineOf(st link.State) machineDTO {
 	d := machineDTO{
-		ID: st.ID(), Name: st.Name, Addresses: st.Addresses, Access: st.Access, PairedAt: st.PairedAt,
+		ID: st.ID(), Name: st.Name, Addresses: st.Addresses, Access: st.Access, Auto: !st.NoAuto, PairedAt: st.PairedAt,
 		Online: st.Online, Reachable: st.Reachable, Removed: st.Removed, Error: st.Error,
 		LatencyMS: st.Latency.Milliseconds(),
 		Host:      st.Status.Name, Version: st.Status.Version, OS: st.Status.OS, Granted: st.Status.Access, Info: st.Status.Info,
@@ -223,6 +234,7 @@ func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		out.Self.Error = err.Error()
 	}
+	out.Auto = s.machines.Auto()
 	out.Machines = []machineDTO{}
 	states := s.machines.Machines()
 	for i, slug := range machineSlugs(states) {
@@ -291,7 +303,7 @@ func (s *Server) handleMachinePair(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, machineOf(link.State{Machine: m, Online: true}))
 }
 
-// PATCH /api/machines/{id} {name?, access?}
+// PATCH /api/machines/{id} {name?, access?, auto?}
 func (s *Server) handleMachineChange(w http.ResponseWriter, r *http.Request) {
 	if !s.requireMachines(w, r) {
 		return
@@ -299,6 +311,7 @@ func (s *Server) handleMachineChange(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   *string      `json:"name"`
 		Access *link.Access `json:"access"`
+		Auto   *bool        `json:"auto"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		shared.SendResponse(w, r, http.StatusBadRequest, "invalid JSON")
@@ -307,6 +320,12 @@ func (s *Server) handleMachineChange(w http.ResponseWriter, r *http.Request) {
 	if err := s.machines.Change(r.PathValue("id"), in.Name, in.Access); err != nil {
 		s.machineError(w, r, err)
 		return
+	}
+	if in.Auto != nil {
+		if err := s.machines.SetInAuto(r.PathValue("id"), *in.Auto); err != nil {
+			s.machineError(w, r, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -366,6 +385,10 @@ func (s *Server) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		shared.SendResponse(w, r, http.StatusForbidden, "forbidden: create an API key to use connected machines from another computer")
 		return
 	}
+	if strings.EqualFold(name, autoSlug) {
+		s.handleAuto(w, r, path)
+		return
+	}
 	machines := s.machines.Machines()
 	i := slices.Index(machineSlugs(machines), strings.ToLower(name))
 	if i < 0 {
@@ -392,7 +415,7 @@ func machineSlugs(machines []link.State) []string {
 			}
 			return '-'
 		}, m.Name), "-")
-		if slug == "" || slug == "auto" || slices.Contains(out, slug) {
+		if slug == "" || slug == autoSlug || slices.Contains(out, slug) {
 			slug = m.ID()
 		}
 		out = append(out, slug)
@@ -418,12 +441,12 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 		shared.SendResponse(w, r, http.StatusBadRequest, "invalid path")
 		return
 	}
-	base := requestBase(r)
-	if machines := s.machines.Machines(); len(machines) > 0 {
-		if i := slices.IndexFunc(machines, func(m link.State) bool { return m.ID() == st.ID() }); i >= 0 {
-			base += "/m/" + machineSlugs(machines)[i]
-		}
+	slug := st.ID()
+	machines := s.machines.Machines()
+	if i := slices.IndexFunc(machines, func(m link.State) bool { return m.ID() == slug }); i >= 0 {
+		slug = machineSlugs(machines)[i]
 	}
+	base := requestBase(r) + "/m/" + slug
 	needsKey := len(s.config().RequiredAPIKeys) > 0
 	(&httputil.ReverseProxy{
 		Transport: rt,
@@ -451,6 +474,7 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 			for _, h := range []string{"Set-Cookie", "Clear-Site-Data", "Www-Authenticate", "Strict-Transport-Security", "Service-Worker-Allowed", "Refresh"} {
 				res.Header.Del(h)
 			}
+			res.Header.Set(answeredBy, slug)
 			if loc := res.Header.Get("Location"); strings.HasPrefix(loc, "/") {
 				res.Header.Set("Location", prefix+loc)
 			}
@@ -467,7 +491,11 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 			if r.Context().Err() == nil {
 				s.proxylog.Warnf("machines: %s %s on %s: %v", r.Method, to.Path, st.Name, err)
 			}
-			shared.SendResponse(w, r, http.StatusBadGateway, st.Name+" does not answer: "+err.Error())
+			why := ": " + err.Error()
+			if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
+				why = ". Is it on, and is Quartermaster running there?"
+			}
+			shared.SendResponse(w, r, http.StatusBadGateway, st.Name+" does not answer"+why)
 		},
 	}).ServeHTTP(w, r)
 }

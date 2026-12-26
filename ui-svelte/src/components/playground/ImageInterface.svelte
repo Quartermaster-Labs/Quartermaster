@@ -2,6 +2,8 @@
   import { tip } from "../../lib/tooltip";
   import { get } from "svelte/store";
   import { models, upstreamLogs, unloadSingleModel } from "../../stores/api";
+  import { modelLabel } from "../../stores/farModels";
+  import { nearFirst } from "../../lib/farModels";
   import { userPref } from "../../stores/prefs";
   import { selectedTabStore } from "../../stores/playground";
   import {
@@ -168,7 +170,7 @@
   // A segmentation-capable model (SAM) unlocks the AI-select tools (box/point/
   // lasso) inside the inpaint MaskEditor — same mask output, loaded on demand via
   // /v1/segment. "" = brush-only.
-  let segmentModel = $derived($models.find((m) => m.capabilities?.segmentation)?.id ?? "");
+  let segmentModel = $derived(nearFirst($models.filter((m) => m.capabilities?.segmentation))[0]?.id ?? "");
 
   // A preview of the base image with the masked region tinted, so the pending
   // mask (above the composer) and the sent turn show WHAT will be regenerated.
@@ -1656,7 +1658,7 @@
             <span class="text-label text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
             {#if t.model}
               <span class="flex items-center gap-1 min-w-0 text-micro font-medium text-txtsecondary">
-                <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{t.model}</span>
+                <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{$modelLabel(t.model)}</span>
               </span>
             {/if}
             {#if t.secs != null}

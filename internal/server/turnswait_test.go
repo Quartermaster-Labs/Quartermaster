@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/quartermaster-labs/quartermaster/internal/shared"
 )
 
 // The router narrates a pre-stream wait in SSE comment frames. streamSSE drops
@@ -163,5 +165,34 @@ func TestStreamSSE_QueuedInsideBackend(t *testing.T) {
 		if got != fmt.Sprint(want) {
 			t.Errorf("slots full=%v: events=%v, want %v", full, got, want)
 		}
+	}
+}
+
+// An answer that ends badly is told in words, not as the envelope or the Go error.
+func TestTurn_ErrorsAreReadable(t *testing.T) {
+	run := func(h http.HandlerFunc) string {
+		srv := httptest.NewServer(h)
+		defer srv.Close()
+		tm := newTurnTestManager(t)
+		tm.pg.SelfBase = srv.URL
+		_, err := tm.streamSSE(context.Background(), map[string]any{"model": "@abc/m"}, "c1", "",
+			func(string) {}, nil, nil, nil, nil, nil)
+		if err == nil {
+			t.Fatal("no error")
+		}
+		return err.Error()
+	}
+	if got := run(func(w http.ResponseWriter, r *http.Request) {
+		shared.SendResponse(w, r, http.StatusBadGateway, "Desk does not answer")
+	}); got != "Desk does not answer" {
+		t.Errorf("refused: %q", got)
+	}
+	if got := run(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(answeredBy, "desk")
+		_, _ = w.Write([]byte("data: {}\n\n"))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}); got != "the connection to desk broke off" {
+		t.Errorf("broken off: %q", got)
 	}
 }

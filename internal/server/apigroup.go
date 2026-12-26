@@ -870,6 +870,9 @@ func (s *Server) modelState(model string) process.ProcessState {
 // is RUNNING under when it is up (a live edit or offload rewrite can differ from
 // the config), else the configured one. 0 = unknown model or no -c flag.
 func (s *Server) conversationCtx(model string) int {
+	if strings.HasPrefix(model, "@") {
+		return s.farCtx(model)
+	}
 	cfg := s.config()
 	id, ok := cfg.RealModelName(model)
 	if !ok {

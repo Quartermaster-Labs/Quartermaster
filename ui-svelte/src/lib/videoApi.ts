@@ -1,3 +1,4 @@
+import { farId, splitFar, target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 import type { SdApiLoraRef } from "./types";
 
@@ -109,20 +110,23 @@ async function friendlyVideoError(response: Response, what: string): Promise<str
 }
 
 export async function startVideoJob(request: VideoGenRequest, signal?: AbortSignal): Promise<VideoJob> {
-  const response = await fetch("/sdcpp/v1/vid_gen", {
+  const to = target(request.model);
+  const response = await fetch(`${to.at}/sdcpp/v1/vid_gen`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(request),
+    body: JSON.stringify({ ...request, model: to.model }),
     signal,
   });
   if (!response.ok) throw new Error(await friendlyVideoError(response, "Video generation"));
   const job: VideoJob = await response.json();
   if (!job?.id) throw new Error("Video generation failed: the backend returned no job id");
-  return job;
+  // The job lives on the machine that took it: its name carries that along.
+  return { ...job, id: farId(splitFar(request.model).machine, job.id) };
 }
 
 export async function fetchVideoJob(id: string, signal?: AbortSignal): Promise<VideoJob> {
-  const response = await fetch(`/sdcpp/v1/jobs/${encodeURIComponent(id)}`, {
+  const to = target(id);
+  const response = await fetch(`${to.at}/sdcpp/v1/jobs/${encodeURIComponent(to.model)}`, {
     headers: inferenceHeaders(),
     signal,
   });
@@ -136,7 +140,8 @@ export async function fetchVideoJob(id: string, signal?: AbortSignal): Promise<V
 // as a failure to report loudly.
 export async function cancelVideoJob(id: string): Promise<boolean> {
   try {
-    const response = await fetch(`/sdcpp/v1/jobs/${encodeURIComponent(id)}/cancel`, {
+    const to = target(id);
+    const response = await fetch(`${to.at}/sdcpp/v1/jobs/${encodeURIComponent(to.model)}/cancel`, {
       method: "POST",
       headers: inferenceHeaders(),
     });

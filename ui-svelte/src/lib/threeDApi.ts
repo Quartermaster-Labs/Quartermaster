@@ -1,3 +1,4 @@
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 // TRELLIS.2 image-to-mesh, served by trellis2-server on POST /v1/3d/generations.
@@ -98,7 +99,8 @@ export async function generateMesh(
 ): Promise<ThreeDResult> {
   const { blob, mime } = await imageBody(imageUrl);
 
-  const q = new URLSearchParams({ model: req.model });
+  const to = target(req.model);
+  const q = new URLSearchParams({ model: to.model });
   if (req.steps != null) q.set("steps", String(req.steps));
   if (req.textureSize != null) q.set("texture_size", String(req.textureSize));
   if (req.pipeline != null) q.set("pipeline", String(req.pipeline));
@@ -107,7 +109,7 @@ export async function generateMesh(
   // sending the parameter at all. Sending -1 would be a literal seed.
   if (req.seed != null && req.seed >= 0) q.set("seed", String(req.seed));
 
-  const response = await fetch(`/v1/3d/generations?${q}`, {
+  const response = await fetch(`${to.at}/v1/3d/generations?${q}`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": mime }),
     body: blob,

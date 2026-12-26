@@ -1,7 +1,9 @@
 <script lang="ts">
   // The model to use: its name with a chevron, and a list to search.
   import { ChevronDown, Search, Star, X } from "lucide-svelte";
-  import { models } from "../../stores/api";
+  import { farModels, models } from "../../stores/api";
+  import { machineOf } from "../../stores/farModels";
+  import { AUTO, splitFar } from "../../lib/farModels";
   import { showIdorName } from "../../stores/modelPrefs";
   import { userPref } from "../../stores/prefs";
   import { modelChoices } from "../../lib/modelChoices";
@@ -18,7 +20,7 @@
     disabled?: boolean;
     capabilities?: string[];
     matchAny?: boolean;
-    /** Local models of this kind only. Another machine's are not sorted into kinds here, so they stay. */
+    /** Models of this kind only. A peer's are not sorted into kinds, so they stay. */
     category?: ModelCategory;
     /** The list keeps the button's right edge instead of its left one. */
     alignRight?: boolean;
@@ -45,13 +47,29 @@
     ),
   );
   let query = $state("");
-  const all = $derived(modelChoices(usable, $pins, "", $showIdorName));
-  const groups = $derived(query.trim() ? modelChoices(usable, $pins, query, $showIdorName) : all);
+  // One machine's models at a time: this one's, a connected one's, or what Auto can choose from.
+  const places = $derived.by(() => {
+    const has = new Set(usable.filter((m) => !m.unlisted).map((m) => m.machine?.id ?? ""));
+    const out = $farModels.machines.filter((m) => has.has(m.id)).map((m) => ({ id: m.id, name: m.name }));
+    if (has.has("")) out.unshift({ id: "", name: "This machine" });
+    if (has.has(AUTO)) out.push({ id: AUTO, name: "Auto" });
+    // The machine of the current pick keeps its place while it is away, or the list would not say why it is gone.
+    if (away && !out.some((p) => p.id === splitFar(value).machine)) out.push({ id: splitFar(value).machine, name: where });
+    return out;
+  });
+  let picked = $state("");
+  const place = $derived(places.some((p) => p.id === picked) ? picked : (places[0]?.id ?? ""));
+  const there = $derived(usable.filter((m) => (m.machine?.id ?? "") === place));
+  const all = $derived(modelChoices(there, $pins, "", $showIdorName));
+  const groups = $derived(query.trim() ? modelChoices(there, $pins, query, $showIdorName) : all);
   /** Every id in the order it is on screen, for the arrow keys. */
   const flat = $derived(groups.flatMap((g) => g.items.flatMap((c) => [c.id, ...c.variants.map((v) => v.id)])));
 
   const chosen = $derived($models.find((m) => m.id === value));
-  const label = $derived(!value ? placeholder : chosen && !chosen.peerID && $showIdorName !== "id" ? modelTitle(chosen) : value);
+  const label = $derived(!value ? placeholder : chosen && !chosen.peerID && $showIdorName !== "id" ? modelTitle(chosen) : splitFar(value).model);
+  const where = $derived($machineOf(value));
+  // The pick stays while its machine is away: the next message must not quietly run elsewhere.
+  const away = $derived(!!where && !chosen);
 
   let open = $state(false);
   let active = $state("");
@@ -66,6 +84,7 @@
     query = "";
     opened = "";
     active = value;
+    picked = splitFar(value).machine;
     open = true;
   }
   function hide(): void {
@@ -130,12 +149,13 @@
   }
 </script>
 
-{#if all.length}
+{#if usable.length || away}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div bind:this={root} class="min-w-0 max-w-full" {onkeydown}>
-    <button type="button" class="pick" class:is-open={open} {disabled} aria-haspopup="listbox" aria-expanded={open} aria-label="Model: {label}" use:tip={open ? "" : value || placeholder} onclick={() => (open ? hide() : show())}>
+    <button type="button" class="pick" class:is-open={open} {disabled} aria-haspopup="listbox" aria-expanded={open} aria-label="Model: {label}{where ? ` on ${where}` : ''}" use:tip={open ? "" : away ? `${where} is not available now` : splitFar(value).model || placeholder} onclick={() => (open ? hide() : show())}>
       <span class="truncate">{label}</span>
       {#if chosen && !chosen.peerID && $showIdorName !== "id" && quantOf(chosen)}<span class="shrink-0 font-normal opacity-70 max-sm:hidden">{quantOf(chosen)}</span>{/if}
+      {#if where}<span class="max-w-32 shrink-0 truncate font-normal {away ? 'text-warning' : 'text-primary'}">{where}</span>{/if}
       <ChevronDown size={14} class="shrink-0 transition-transform {open ? 'rotate-180' : ''}" />
     </button>
 
@@ -160,8 +180,16 @@
             <button type="button" class="clear" aria-label="Clear search" onclick={() => ((query = ""), search?.focus())}><X size={14} /></button>
           {/if}
         </div>
+        {#if places.length > 1}
+          <div class="places" role="group" aria-label="Machine">
+            {#each places as p (p.id)}
+              <button type="button" class="place" aria-pressed={p.id === place} onclick={() => ((picked = p.id), (opened = ""), (active = ""), search?.focus({ preventScroll: true }))}>{p.name}</button>
+            {/each}
+          </div>
+          {#if place === AUTO}<p class="px-4 pb-2 text-label text-txtsecondary">Runs on the machine that can start first. A chat stays where it began.</p>{/if}
+        {/if}
         <div bind:this={list} class="list pretty-scroll" role="listbox" aria-label="Models">
-          {#each groups as g (g.peer)}
+          {#each groups as g (`${place}/${g.peer}`)}
             {#if g.peer}<div class="px-3 pb-1 pt-3 text-label font-medium text-txtsecondary">{g.peer}</div>{/if}
             {#each g.items as c (c.id)}
               <div class="row" class:is-opened={opened === c.id} class:is-on={c.id === value} class:is-active={c.id === active}>
@@ -170,7 +198,7 @@
                 </button>
                 <div class="what">
                   <!-- Covers the whole row, so a press beside the name counts too. -->
-                  <button type="button" class="name" role="option" aria-selected={c.id === value} data-id={c.id} use:tip={c.id} onclick={() => select(c.id)}>
+                  <button type="button" class="name" role="option" aria-selected={c.id === value} data-id={c.id} use:tip={splitFar(c.id).model} onclick={() => select(c.id)}>
                     <span class="truncate">{c.title}</span>
                     {#if c.quant}<span class="quant">{c.quant}</span>{/if}
                     {#if c.baseLive}<span class="live" role="img" aria-label="Loaded" use:tip={"Loaded"}></span>{/if}
@@ -181,7 +209,7 @@
               </div>
             {/each}
           {:else}
-            <p class="px-3 py-6 text-center text-label text-txtsecondary">No model matches.</p>
+            <p class="px-3 py-6 text-center text-label text-txtsecondary">{away && place === splitFar(value).machine && !there.length ? `${where} is not available now. Your choice stays, or pick a model elsewhere.` : "No model matches."}</p>
           {/each}
         </div>
       </div>
@@ -243,6 +271,33 @@
     color: var(--color-txtsecondary);
   }
   .clear:hover {
+    color: var(--color-txtmain);
+  }
+  .places {
+    display: flex;
+    flex: none;
+    gap: 0.125rem;
+    overflow-x: auto;
+    padding: 0 0.75rem 0.5rem;
+    scrollbar-width: none;
+  }
+  .place {
+    flex: none;
+    max-width: 12rem;
+    overflow: hidden;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    font-size: var(--text-label);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-txtsecondary);
+  }
+  .place:hover {
+    color: var(--color-txtmain);
+  }
+  .place[aria-pressed="true"] {
+    background: var(--color-sel);
     color: var(--color-txtmain);
   }
   .list {

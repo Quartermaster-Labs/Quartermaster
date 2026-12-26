@@ -2,6 +2,7 @@
   // A model's variants on one line. Those that do not fit are behind "+2", which opens a second one.
   import type { ChoiceVariant } from "../../lib/modelChoices";
   import { fitChips } from "../../lib/modelChoices";
+  import { splitFar } from "../../lib/farModels";
   import { tip } from "../../lib/tooltip";
 
   interface Props {
@@ -47,7 +48,7 @@
 
 <div bind:this={box} class="chips" class:has-one={variants.some((v) => v.id === active || v.id === value)} class:is-opened={opened}>
   {#each variants as v, i (v.id)}
-    <button type="button" class="chip" class:is-out={!shown.has(i)} class:is-on={v.id === value} class:is-active={v.id === active} role="option" aria-selected={v.id === value} data-id={v.id} use:tip={v.live ? `${v.id}\nLoaded` : v.id} onclick={() => onselect(v.id)}>
+    <button type="button" class="chip" class:is-out={!shown.has(i)} class:is-on={v.id === value} class:is-active={v.id === active} role="option" aria-selected={v.id === value} data-id={v.id} use:tip={v.live ? `${splitFar(v.id).model}\nLoaded` : splitFar(v.id).model} onclick={() => onselect(v.id)}>
       {#if v.live}<span class="live"></span>{/if}{v.label}
     </button>
   {/each}

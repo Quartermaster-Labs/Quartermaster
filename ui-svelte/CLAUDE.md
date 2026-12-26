@@ -17,7 +17,7 @@ port-gated into two apps** (`App.svelte` `onMount` fetches `GET /api/mode`):
 |---|---|
 | [`dashboard.md`](dashboard.md) | Every dashboard route: Home, Models, a model's own page (Now / Parameters / Requests / Log), Activity, API keys, the Downloads menu, Settings + managed backends, and the LED drawings |
 | [`browse.md`](browse.md) | `/browse` — the Hugging Face model browser: filters, infinite scroll, model-card sanitization, the file table and the fit column |
-| [`playground-chat.md`](playground-chat.md) | `ChatInterface` / `ChatMessage` — server-run turns, reasoning headers, read-aloud, diagrams |
+| [`playground-chat.md`](playground-chat.md) | `ChatInterface` / `ChatMessage` — server-run turns, models of connected machines, reasoning headers, read-aloud, diagrams |
 | [`playground-tools.md`](playground-tools.md) | Modes, tools and the KV-prefix rules: web search, assistant tools, memory, ask wizard, shopping, file attachments |
 | [`playground-media.md`](playground-media.md) | The Image, Speech and Music studios + `MaskEditor` |
 | [`playground-3d.md`](playground-3d.md) | The 3D tab: the promptless composer, the synchronous TRELLIS.2 route and the GLB viewer's disposal rules |

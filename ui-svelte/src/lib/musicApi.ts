@@ -1,3 +1,4 @@
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 // Client for the music routes (internal/server/musicapi.go):
@@ -70,11 +71,12 @@ export async function errorText(resp: Response): Promise<string> {
   return text || `HTTP ${resp.status}`;
 }
 
-async function post(path: string, payload: unknown, signal?: AbortSignal): Promise<Response> {
-  const resp = await fetch(path, {
+async function post(path: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  const to = target(typeof payload.model === "string" ? payload.model : "");
+  const resp = await fetch(to.at + path, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(payload),
+    body: JSON.stringify(to.at ? { ...payload, model: to.model } : payload),
     signal,
   });
   if (!resp.ok) throw new Error(await errorText(resp));

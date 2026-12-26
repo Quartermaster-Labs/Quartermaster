@@ -10,9 +10,10 @@
   import Menu from "../components/Menu.svelte";
   import PageTop from "../components/PageTop.svelte";
   import Select from "../components/Select.svelte";
+  import Toggle from "../components/Toggle.svelte";
   import { gbText } from "../lib/cards";
   import { askConfirm, notify } from "../lib/confirm";
-  import { ACCESS, accessLabel, changeMachine, isTailscale, machineState, osLabel, removeMachine, type Access, type Machine, type MachineInfo } from "../lib/machines";
+  import { ACCESS, accessLabel, changeMachine, isTailscale, machineState, osLabel, removeMachine, setAuto, type Access, type Machine, type MachineInfo } from "../lib/machines";
   import { viewed } from "../lib/machineView";
   import { tip } from "../lib/tooltip";
   import { addingMachine, machines, machinesError, refreshMachines, showMachine, watchMachines } from "../stores/machines";
@@ -30,11 +31,20 @@
     now = Date.now();
   });
 
-  async function change(m: Machine, to: { name?: string; access?: Access }): Promise<void> {
+  async function change(m: Machine, to: { name?: string; access?: Access; auto?: boolean }): Promise<void> {
     try {
       await changeMachine(m.id, to);
     } catch (e) {
       void notify(`${m.name} was not changed`, e instanceof Error ? e.message : String(e));
+    }
+    await refreshMachines();
+  }
+
+  async function switchAuto(on: boolean): Promise<void> {
+    try {
+      await setAuto(on);
+    } catch (e) {
+      void notify("Auto was not changed", e instanceof Error ? e.message : String(e));
     }
     await refreshMachines();
   }
@@ -94,6 +104,17 @@
           {#if self.error}<p class="mt-3 text-sm text-error">Other machines cannot connect to this one: {self.error}</p>{/if}
         </section>
 
+        {#if $machines.machines.length}
+          <section class="py-5" aria-label="Auto">
+            <div class="flex items-center gap-3">
+              <h3 class="mb-0 text-base font-semibold">Auto</h3>
+              <Toggle size="sm" ariaLabel="Auto" checked={$machines.auto} onchange={(on) => void switchAuto(on)} />
+            </div>
+            <p class="mt-1.5 max-w-[42rem] text-sm text-txtsecondary">One more address, for all machines together. Each request goes to the one that can start on it first, and a conversation stays where it began. The other addresses keep meaning one machine.</p>
+            {#if $machines.auto}{@render row("Address for apps", addr, apiOf("/m/auto"))}{/if}
+          </section>
+        {/if}
+
         {#each $machines.machines as m (m.id)}
           {@const st = machineState(m, now)}
           <section class="py-5" aria-label={m.name}>
@@ -123,6 +144,12 @@
               <span class="w-36 shrink-0 text-txtsecondary">It can use here</span>
               <Select class="w-44" ariaLabel={`What ${m.name} may do on this machine`} value={m.access} options={ACCESS} onchange={(v) => void change(m, { access: v as Access })} />
             </div>
+            {#if $machines.auto}
+              <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span class="w-36 shrink-0 text-txtsecondary">Auto may choose it</span>
+                <Toggle size="sm" ariaLabel={`Auto may choose ${m.name}`} checked={m.auto} onchange={(on) => void change(m, { auto: on })} />
+              </div>
+            {/if}
           </section>
         {:else}
           <section class="max-w-[42rem] py-6">

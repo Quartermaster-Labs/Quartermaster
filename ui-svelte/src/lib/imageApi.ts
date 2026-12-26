@@ -1,4 +1,5 @@
 import type { ImageGenerationRequest, ImageGenerationResponse } from "./types";
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 export async function generateImage(
@@ -7,14 +8,15 @@ export async function generateImage(
   size: string,
   signal?: AbortSignal
 ): Promise<ImageGenerationResponse> {
+  const to = target(model);
   const request: ImageGenerationRequest = {
-    model,
+    model: to.model,
     prompt,
     n: 1,
     size,
   };
 
-  const response = await fetch("/v1/images/generations", {
+  const response = await fetch(`${to.at}/v1/images/generations`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(request),
@@ -39,10 +41,11 @@ export async function upscaleImage(
   model?: string,
   signal?: AbortSignal
 ): Promise<string> {
-  const response = await fetch("/v1/images/upscale", {
+  const to = target(model ?? "");
+  const response = await fetch(`${to.at}/v1/images/upscale`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ image, scale, ...(model ? { model } : {}) }),
+    body: JSON.stringify({ image, scale, ...(to.model ? { model: to.model } : {}) }),
     signal,
   });
 

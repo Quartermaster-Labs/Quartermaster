@@ -68,6 +68,7 @@ type FIFO struct {
 	effects Effects
 
 	limits   map[string]int
+	slots    map[string]int
 	active   map[string]*activeSwap
 	inFlight map[string]int
 	queued   []HandlerReq
@@ -107,7 +108,7 @@ type FIFO struct {
 // from models: each model's ConcurrencyLimit overrides defaultConcurrencyLimit
 // when set to a value greater than zero.
 func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.FifoConfig, models map[string]config.ModelConfig, eff Effects) *FIFO {
-	limits, renderModels := deriveModelParams(models)
+	limits, slots, renderModels := deriveModelParams(models)
 	return &FIFO{
 		name:         name,
 		logger:       logger,
@@ -115,6 +116,7 @@ func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.Fi
 		cfg:          cfg,
 		effects:      eff,
 		limits:       limits,
+		slots:        slots,
 		active:       make(map[string]*activeSwap),
 		inFlight:     make(map[string]int),
 		renderModels: renderModels,
@@ -125,14 +127,16 @@ func NewFIFO(name string, logger *logmon.Monitor, planner Swapper, cfg config.Fi
 	}
 }
 
-// deriveModelParams computes the per-model concurrency limits and the render-model
-// set from a config's model map — the two purely config-derived lookups FIFO
-// keeps. Shared by NewFIFO and ApplyConfig.
-func deriveModelParams(models map[string]config.ModelConfig) (limits map[string]int, renderModels map[string]bool) {
+// deriveModelParams computes the per-model concurrency limits and engine slots
+// and the render-model set from a config's model map — the purely config-derived
+// lookups FIFO keeps. Shared by NewFIFO and ApplyConfig.
+func deriveModelParams(models map[string]config.ModelConfig) (limits, slots map[string]int, renderModels map[string]bool) {
 	limits = make(map[string]int, len(models))
+	slots = make(map[string]int, len(models))
 	renderModels = make(map[string]bool)
 	for id, mc := range models {
-		limit := max(defaultConcurrencyLimit, slotCount(mc))
+		slots[id] = slotCount(mc)
+		limit := max(defaultConcurrencyLimit, slots[id])
 		if mc.ConcurrencyLimit > 0 {
 			limit = mc.ConcurrencyLimit
 		}
@@ -144,7 +148,7 @@ func deriveModelParams(models map[string]config.ModelConfig) (limits map[string]
 			}
 		}
 	}
-	return limits, renderModels
+	return limits, slots, renderModels
 }
 
 // ApplyConfig live-swaps the config-derived inputs while leaving active/queued/
@@ -152,7 +156,7 @@ func deriveModelParams(models map[string]config.ModelConfig) (limits map[string]
 func (s *FIFO) ApplyConfig(conf config.Config, planner Swapper) {
 	s.planner = planner
 	s.cfg = conf.Routing.Scheduler.Settings.Fifo
-	s.limits, s.renderModels = deriveModelParams(conf.Models)
+	s.limits, s.slots, s.renderModels = deriveModelParams(conf.Models)
 }
 
 // OnRequest decides what to do with one incoming ServeHTTP request. It never
@@ -259,6 +263,39 @@ func (s *FIFO) OnRequest(req HandlerReq) {
 	// (6) Start a new (possibly parallel) swap.
 	s.logger.Debugf("%s: starting swap for model %s, evicting %v", s.name, req.Model, evict)
 	s.startSwap(req, evict, running)
+}
+
+// Outlook answers the questions of OnRequest, in its order, and does nothing
+// about the answers. Keep the two together: what one learns to check, the other
+// has to say.
+func (s *FIFO) Outlook(model string) (Outlook, bool) {
+	state, ok := s.effects.ModelState(model)
+	if !ok {
+		return Outlook{}, false
+	}
+	o := Outlook{Busy: s.inFlight[model], Slots: max(s.slots[model], 1)}
+	for _, req := range s.queued {
+		if req.Model == model {
+			o.Waiting++
+		}
+	}
+	if sw, ok := s.active[model]; ok {
+		o.Loading = true
+		o.Waiting += len(sw.waiters)
+		return o, true
+	}
+	evict := s.planner.EvictionFor(model, s.runningSet(model))
+	collides := collidesWith(model, evict, s.active)
+	if state == process.StateReady && len(evict) == 0 && !collides {
+		o.Ready = true
+		return o, true
+	}
+	now := time.Now()
+	held, _ := s.heldAgainst(HandlerReq{Model: model, Arrived: now}, evict, now)
+	o.Evicts = evict
+	o.Blocked = collides || held != "" || conflictsWithInFlight(evict, s.inFlight) ||
+		(s.renderInFlight() && !s.renderModels[model])
+	return o, true
 }
 
 // holdWindow is how long req's model should be protected once req drains: the

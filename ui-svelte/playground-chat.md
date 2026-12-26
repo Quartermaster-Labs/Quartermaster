@@ -146,6 +146,18 @@ path sends the original wall of text: an overflow at best, a second full read at
 tooltip, because an answer that misses a detail is otherwise unexplained. Progress needs no UI
 work: the server's `busy` label ("Reading part 3 of 7") renders on the empty bubble like a search.
 
+### Models of connected machines (`lib/farModels.ts`, `stores/farModels.ts`)
+
+`models` and `backendMetrics` also hold the connected machines' models while the playground runs (`watchFar`), under
+ids like `@<machine>/<model>` and with `machine` set. Applies to every room, not only the chat:
+
+- **A request goes to `target(id)`**: its `at` before the path, its `model` in the body. A raw id in either 404s.
+- **Never fall back from a far pick.** `keepsPick` keeps it while its machine is away; answering from another
+  model without a word is worse than an error. A choice nobody made by hand goes through `nearFirst`.
+- **What is about THIS machine skips `m.machine`** the way it skips `peerID`: VRAM, load plans, load and unload.
+- **Show names with `modelLabel`**, not the id. An answer's own `machine` field says who did it, which under
+  Auto is the only place that does.
+
 ### Per-chat model memory
 
 A session records the model it ran on (`ChatSession.model`, written by `rememberModel()` on an

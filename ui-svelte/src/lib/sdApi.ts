@@ -1,11 +1,13 @@
 import type { SdApiTxt2ImgRequest, SdApiImg2ImgRequest, SdApiResponse, SdApiLora } from "./types";
+import { AUTO, splitFar, target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
-async function postSd(path: string, request: unknown, signal?: AbortSignal): Promise<SdApiResponse> {
-  const response = await fetch(path, {
+async function postSd(path: string, request: { model?: string }, signal?: AbortSignal): Promise<SdApiResponse> {
+  const to = target(request.model ?? "");
+  const response = await fetch(to.at + path, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(request),
+    body: JSON.stringify({ ...request, model: to.model }),
     signal,
   });
 
@@ -39,8 +41,11 @@ export async function fetchSdLoras(
   model: string,
   signal?: AbortSignal
 ): Promise<SdApiLora[]> {
+  // Which adapters there are depends on the machine, and Auto has not chosen one yet.
+  if (splitFar(model).machine === AUTO) return [];
+  const to = target(model);
   const response = await fetch(
-    `/sdapi/v1/loras?model=${encodeURIComponent(model)}`,
+    `${to.at}/sdapi/v1/loras?model=${encodeURIComponent(to.model)}`,
     { headers: inferenceHeaders(), signal }
   );
 
