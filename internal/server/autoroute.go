@@ -479,6 +479,7 @@ func (t *triedWriter) send() {
 		t.sent = true
 		maps.Copy(t.to.Header(), t.header)
 		t.to.Header().Set(answeredBy, t.by)
+		t.to.Header().Set("X-Content-Type-Options", "nosniff")
 		t.to.WriteHeader(t.status)
 	}
 }

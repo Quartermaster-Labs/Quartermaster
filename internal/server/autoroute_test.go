@@ -20,14 +20,13 @@ import (
 // autoPair is linkedPair with Auto on, both machines under the test's control.
 func autoPair(t *testing.T) (near *Server, here, there *autoStub) {
 	t.Helper()
-	near, far, _ := linkedPair(t, link.AccessModels)
 	stub := func(who string) *autoStub {
 		a := &autoStub{echoRouter: newEchoRouter(who)}
 		a.set(scheduler.Outlook{Slots: 1})
 		return a
 	}
 	here, there = stub("near"), stub("far")
-	near.local, far.local = here, there
+	near, _, _ = linkPair(t, link.AccessModels, here, there)
 	require.NoError(t, near.machines.SetAuto(true))
 	// usable needs what the first status exchange says.
 	require.Eventually(t, func() bool { return usable(near.machines.Machines()[0]) }, 10*time.Second, 20*time.Millisecond)
