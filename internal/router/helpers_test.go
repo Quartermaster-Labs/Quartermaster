@@ -145,6 +145,7 @@ func (f *fakeProcess) SetPostStart(fn func())                 { f.postStart.Stor
 
 func (f *fakeProcess) SetSpawnArgs(_ func([]string) ([]string, error)) {}
 func (f *fakeProcess) SetConfig(c config.ModelConfig)                  { f.lastConfig.Store(&c) }
+func (f *fakeProcess) LastFailure() (process.Failure, bool)            { return process.Failure{}, false }
 func (f *fakeProcess) LaunchedCmd() string                             { return "" }
 
 func (f *fakeProcess) Stop(timeout time.Duration) error {

@@ -68,6 +68,11 @@ failed, and returns "" for a healthy binary, a non-PE (every Linux backend), or 
 process that died for any other reason — so an OOM or a bad flag still reads the
 way it did before.
 
+**`LastFailure()`** keeps the last failed load or crash until the next start, for
+the dashboard's banner. Written by `run()` BEFORE the state change it explains, so
+a "stopped" listener can already read it. A stop or a cancelled load is never one.
+A crash takes the NEWEST error line (`lastReason`), a failed load the first.
+
 **...and otherwise the backend's own error line** (`exittail.go`). Each launch
 tees stdout/stderr into a fresh 16 KiB `exitTail`; when no DLL/missing-component
 hint applies, `prematureExit` appends `tail.reason()`: the FIRST error-looking

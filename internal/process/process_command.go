@@ -119,7 +119,11 @@ type startResult struct {
 	cancel    context.CancelFunc
 	handlerFn http.HandlerFunc
 	args      []string // final argv the process spawned with (post rewrite)
+	tail      *exitTail
 	err       error
+	// why is err for a person: without the wrapping, or the whole command line,
+	// that err carries for the log. Empty = err says it well enough.
+	why string
 }
 
 type ProcessCommand struct {
@@ -156,6 +160,11 @@ type ProcessCommand struct {
 	// so the UI can show what a running model is REALLY serving under, which
 	// differs from the current config after a live SetConfig or offload rewrite.
 	launchedArgs atomic.Pointer[[]string]
+
+	// failure is what LastFailure returns. Written only by run(), and always
+	// before the state change it explains, so whoever reacts to "stopped" can
+	// already read why.
+	failure atomic.Pointer[Failure]
 
 	lastUse  atomic.Int64 // unix nano timestamp of last ServeHTTP completion
 	inflight atomic.Int64 // current in-flight ServeHTTP calls
@@ -267,6 +276,7 @@ func (p *ProcessCommand) run() {
 		cmd          *exec.Cmd
 		cmdDone      <-chan struct{}
 		cmdCancel    context.CancelFunc
+		cmdTail      *exitTail
 		readyWaiters []waitReadyReq
 		// runResp parks the in-flight Run caller's response channel. The
 		// interface contract is that Run blocks until the process is
@@ -332,6 +342,7 @@ func (p *ProcessCommand) run() {
 			cmdCancel = nil
 			p.handler.Store(nil)
 			p.launchedArgs.Store(nil)
+			p.failure.Store(&Failure{Reason: cmdTail.lastReason(), At: time.Now(), Crashed: true})
 			setState(StateStopped)
 			respondRun(fmt.Errorf("[%s] upstream exited unexpectedly", p.id))
 
@@ -358,6 +369,7 @@ func (p *ProcessCommand) run() {
 				req.respond <- fmt.Errorf("[%s] could not be started in %s state", p.id, state)
 				continue
 			}
+			p.failure.Store(nil)
 			setState(StateStarting)
 
 			startCtx, cancelStart := context.WithCancel(context.Background())
@@ -379,6 +391,7 @@ func (p *ProcessCommand) run() {
 					cmd = res.cmd
 					cmdDone = res.cmdDone
 					cmdCancel = res.cancel
+					cmdTail = res.tail
 					fn := res.handlerFn
 					p.handler.Store(&fn)
 					la := res.args
@@ -424,6 +437,11 @@ func (p *ProcessCommand) run() {
 					// is exactly what someone opens this log to diagnose.
 					if !errors.Is(res.err, ErrStartAborted) {
 						p.proxyLogger.Errorf("<%s> failed to start: %v", p.id, res.err)
+						why := res.why
+						if why == "" {
+							why = res.err.Error()
+						}
+						p.failure.Store(&Failure{Reason: why, At: time.Now()})
 					}
 					setState(StateStopped)
 					notifyWaiters(res.err)
@@ -688,7 +706,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	cmdDone := make(chan struct{})
 	if err := cmd.Start(); err != nil {
 		cmdCancel()
-		return startResult{err: fmt.Errorf("failed to start command '%s': %w", strings.Join(args, " "), err)}
+		return startResult{err: fmt.Errorf("failed to start command '%s': %w", strings.Join(args, " "), err), why: err.Error()}
 	}
 	p.pid.Store(int32(cmd.Process.Pid))
 
@@ -730,12 +748,12 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		// the missing library costs one header walk on a path we already lost.
 		if hint := peimports.Hint(resolveExe(args[0])); hint != "" {
 			p.proxyLogger.Errorf("<%s> %s", p.id, hint)
-			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", hint)}
+			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", hint), why: hint}
 		}
 		// Same idea for a diffusion model launched without its VAE/encoder: the
 		// generator already knew, so say it again at the point of failure.
 		if missingNote != "" {
-			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", missingNote)}
+			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", missingNote), why: missingNote}
 		}
 		// Otherwise the backend usually said why on its way out ("failed to
 		// open file ...", "cudaMalloc failed: out of memory"), but only into the
@@ -744,9 +762,9 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		// prematureExit runs after cmdDone, i.e. after Wait drained the pipes,
 		// so the tail is complete here.
 		if reason := tail.reason(); reason != "" {
-			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", reason)}
+			return startResult{err: fmt.Errorf("upstream command exited prematurely: %s", reason), why: reason}
 		}
-		return startResult{err: fmt.Errorf("upstream command exited prematurely")}
+		return startResult{err: fmt.Errorf("upstream command exited prematurely"), why: "The backend quit without printing an error."}
 	}
 
 	if startCtx.Err() != nil {
@@ -756,7 +774,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	checkEndpoint := strings.TrimSpace(cfg.CheckEndpoint)
 	if checkEndpoint == "none" {
 		p.proxyLogger.Infof("<%s> started as pid %d (no health check configured)", p.id, cmd.Process.Pid)
-		return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn, args: args}
+		return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn, args: args, tail: tail}
 	}
 
 	// Wait 250ms for the command to start up before health checking
@@ -803,7 +821,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		}
 	}
 
-	return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn, args: args}
+	return startResult{cmd: cmd, cmdDone: cmdDone, cancel: cmdCancel, handlerFn: handlerFn, args: args, tail: tail}
 }
 
 // sendStopSignal runs the configured CmdStop (if any) or sends SIGTERM to
@@ -960,6 +978,13 @@ func (p *ProcessCommand) StopWithReason(reason StopReason, timeout time.Duration
 		return fmt.Errorf("[%s] shutdown", p.id)
 	}
 	return <-req.respond
+}
+
+func (p *ProcessCommand) LastFailure() (Failure, bool) {
+	if f := p.failure.Load(); f != nil {
+		return *f, true
+	}
+	return Failure{}, false
 }
 
 func (p *ProcessCommand) State() ProcessState {

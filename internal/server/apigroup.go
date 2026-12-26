@@ -91,6 +91,10 @@ type apiModel struct {
 	// window, launched over the card as written. A reload spills the same way,
 	// so the UI names the knobs instead of offering one.
 	DemotedFixed bool `json:"demotedFixed,omitempty"`
+	// Failure is why its last load did not work, or why it quit while running;
+	// gone once it starts again. Admin callers only: the text is the backend's own
+	// and names files on this machine.
+	Failure *apiFailure `json:"failure,omitempty"`
 	// PromptEnhancer is the rewrite model this IMAGE model hands its prompt to
 	// before rendering, already joined to its system prompt. nil for every model
 	// that has not opted in, which is all of them by default. The playground
@@ -258,6 +262,30 @@ func (s *Server) groupIndex() (modelGroup map[string]string, groupListeners map[
 	return modelGroup, groupListeners
 }
 
+type apiFailure struct {
+	Reason string `json:"reason"`
+	// At is unix ms: it tells one failure from the next, so dismissing the last
+	// one does not hide a new one.
+	At      int64 `json:"at"`
+	Crashed bool  `json:"crashed,omitempty"`
+}
+
+func (s *Server) modelFailure(id string) *apiFailure {
+	f, ok := s.local.LastFailure(id)
+	if !ok {
+		return nil
+	}
+	return &apiFailure{Reason: f.Reason, At: f.At.UnixMilli(), Crashed: f.Crashed}
+}
+
+// hideFailures drops what a playground caller, who may be anyone on the LAN,
+// has no business reading.
+func hideFailures(models []apiModel) {
+	for i := range models {
+		models[i].Failure = nil
+	}
+}
+
 // modelStatus returns every configured model joined with its current process
 // state (defaulting to "stopped"), followed by peer models.
 func (s *Server) modelStatus() []apiModel {
@@ -337,6 +365,7 @@ func (s *Server) modelStatus() []apiModel {
 			RunningCmd:         runningCmd,
 			DemotedMB:          s.demotion.liveMB(id),
 			DemotedFixed:       s.demotion.liveFixed(id),
+			Failure:            s.modelFailure(id),
 		})
 	}
 
@@ -356,7 +385,11 @@ func (s *Server) modelStatus() []apiModel {
 // inspection client (the quartermaster_inspect chat tool) sees every model that
 // exists rather than the slice one key is allowed to call.
 func (s *Server) handleAPICatalog(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"models": s.modelStatus()})
+	models := s.modelStatus()
+	if !s.adminAllowed(r) {
+		hideFailures(models)
+	}
+	writeJSON(w, map[string]any{"models": models})
 }
 
 // handleAPIUnloadAll stops every running local process.
@@ -672,8 +705,13 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			s.proxylog.Warn("handleAPIEvents sendBuffer full, dropped message")
 		}
 	}
+	fullFeed := s.adminAllowed(r)
 	sendModels := func() {
-		if data, err := json.Marshal(s.modelStatus()); err == nil {
+		models := s.modelStatus()
+		if !fullFeed {
+			hideFailures(models)
+		}
+		if data, err := json.Marshal(models); err == nil {
 			send(messageEnvelope{Type: msgTypeModelStatus, Data: string(data)})
 		}
 	}
@@ -724,7 +762,6 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 	// (pgChain) purely to populate its model picker, and it may be a stranger on
 	// the LAN, so the server's log stream, request history and backend telemetry
 	// are not part of the deal. An admin caller — the dashboard — gets the lot.
-	fullFeed := s.adminAllowed(r)
 	if fullFeed {
 		defer s.proxylog.OnLogData(func(data []byte) { sendLogData("proxy", data) })()
 		defer s.upstreamlog.OnLogData(func(data []byte) { sendLogData("upstream", data) })()

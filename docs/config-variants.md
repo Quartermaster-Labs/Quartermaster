@@ -13,4 +13,6 @@ Two kinds, both edited on the model's **Parameters** tab, in the **Variant** row
 - **Normal (per-model) variants** - belong to one model and appear only on it. Use them for that model's context tiers (e.g. 32k / 64k / 128k) or a specially tuned profile of that one model.
 - **Fleet-wide (default) variants** - shared by **every** model, saved globally (not on any single model). Use them for a profile you want available everywhere, like a standard low- and high-context pair. They're edited in the same place but saved separately, so a change applies across the whole fleet at once.
 
+To start from a variant you already have, select it and press **Duplicate**. The copy has all its settings and belongs to this model only, also when the original is shared by every model.
+
 Autogen can also emit **context-tier variants automatically** from a model's ctx tiers, so you often get 32k/64k/128k options without defining them by hand.

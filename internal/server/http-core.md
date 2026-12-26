@@ -142,6 +142,8 @@ listed in [`routes.md`](routes.md).
   flows through it, then emits one `ConfigFileChangedEvent`. NOT live-swapped: bound listen sockets
   (main warns via `listenerAddrsChanged`; per-listener *scoping* does refresh) and peer targets —
   both need a restart.
+- `failure` = `LastFailure`: why the last load failed or the backend quit (`loadFailures.ts` draws the
+  banner). `hideFailures` strips it for non-admin callers: the text names files on this machine.
 - **`RunningCmd` in `modelStatus`** = the actual argv the process spawned with
   (`s.local.LaunchedCmd(id)`), set only while running. It differs from the config command after a
   live settings edit or a spawn-time offload rewrite, so the UI staging card shows what is REALLY

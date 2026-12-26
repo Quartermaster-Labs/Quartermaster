@@ -42,7 +42,19 @@ func (t *exitTail) Write(p []byte) (int, error) {
 // "failed to load model", then "exiting due to model loading error"; the last
 // line is the least specific one. An argument error is a single line, so
 // either rule finds it.
-func (t *exitTail) reason() string {
+func (t *exitTail) reason() string { return t.pick(false) }
+
+// lastReason is reason for a backend that quit AFTER it had loaded. By then the
+// tail also holds what it printed while serving, errors it got over included, so
+// the newest error is the one that belongs to the exit.
+func (t *exitTail) lastReason() string {
+	if t == nil {
+		return ""
+	}
+	return t.pick(true)
+}
+
+func (t *exitTail) pick(newest bool) string {
 	t.mu.Lock()
 	text := string(t.buf)
 	wrapped := len(t.buf) >= exitTailMax
@@ -62,10 +74,15 @@ func (t *exitTail) reason() string {
 		lines = lines[1:]
 	}
 	pick := lines[len(lines)-1]
+	if newest {
+		pick = "" // an ordinary line it served by explains nothing
+	}
 	for _, l := range lines {
 		if looksLikeError(l) {
 			pick = l
-			break
+			if !newest {
+				break
+			}
 		}
 	}
 	return clipRunes(pick, exitReasonMax)

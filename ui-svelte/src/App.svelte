@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Router from "svelte-spa-router";
+  import LoadFailures from "./components/LoadFailures.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import WhatsNewModal from "./components/WhatsNewModal.svelte";
@@ -172,8 +173,9 @@
   <div class="flex h-screen bg-background" style:display={$activeTabId ? "none" : null}>
     <Sidebar />
     <!-- Each page brings its own header and scrolls its own content. -->
-    <main use:room class="min-w-0 flex-1 overflow-hidden border-l border-border {isNative ? 'pt-11' : ''}">
-      <Router {routes} on:routeLoaded={handleRouteLoaded} />
+    <main use:room class="flex min-w-0 flex-1 flex-col overflow-hidden border-l border-border {isNative ? 'pt-11' : ''}">
+      <LoadFailures />
+      <div class="min-h-0 flex-1"><Router {routes} on:routeLoaded={handleRouteLoaded} /></div>
     </main>
   </div>
 {:else}

@@ -148,6 +148,18 @@ export interface Model {
   // That demotion was a pinned placement with a chosen context, launched over
   // the card as written: a reload spills the same way, so no Reload is offered.
   demotedFixed?: boolean;
+  // Why its last load did not work, or why it quit while running. Gone once it
+  // starts again; never sent to a playground caller.
+  failure?: ModelFailure;
+}
+
+export interface ModelFailure {
+  /** The backend's own words; empty when it left none. */
+  reason: string;
+  /** Unix ms, which tells one failure from the next. */
+  at: number;
+  /** It had loaded and was running when it quit. */
+  crashed?: boolean;
 }
 
 export interface TokenMetrics {

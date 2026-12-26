@@ -29,7 +29,8 @@
   import { modelCategory } from "../lib/modelUtils";
   import { get } from "svelte/store";
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
-  import { FolderOpen, Globe, Plus, Trash2, Undo2, X } from "lucide-svelte";
+  import { Copy, FolderOpen, Globe, Plus, Trash2, Undo2, X } from "lucide-svelte";
+  import { copyVariant } from "../lib/variantCopy";
   import { tip } from "../lib/tooltip";
   import { askConfirm, notify } from "../lib/confirm";
   import { teleport } from "../lib/teleport";
@@ -1704,6 +1705,14 @@
     focusVariantName();
   }
 
+  // Always this model's own, also when the original is shared by every model: a
+  // copy is made to be changed, and that should not reach the others.
+  function duplicateVariantEntry(from: ModelVariant) {
+    variants = [...variants, copyVariant($state.snapshot(from) as ModelVariant, [...variants, ...ctxTiers, ...defaultVariants].map((v) => v.name))];
+    selectedV = variants[variants.length - 1];
+    void focusVariantName();
+  }
+
   // Remove a tab from whichever bucket holds it (per-model variant, ctx tier, or
   // fleet-wide default variant). Fleet-wide removals save globally.
   async function removeVariantEntry(gone: ModelVariant) {
@@ -2588,6 +2597,7 @@
         <button type="button" aria-pressed={!onlyOwn} onclick={() => (onlyOwn = false)}>Everything</button>
         <button type="button" aria-pressed={onlyOwn} onclick={() => (onlyOwn = true)}>Only its own</button>
       </div>
+      <button type="button" class="icon-btn" aria-label={`Duplicate ${selectedV.name || "this variant"}`} use:tip={selectedIsDefault ? "Duplicate, for this model only" : "Duplicate this variant"} onclick={() => selectedV && duplicateVariantEntry(selectedV)}><Copy size={15} /></button>
       <button type="button" class="icon-btn hover:!text-error" aria-label={`Delete ${selectedV.name || "this variant"}`} use:tip={selectedIsDefault ? "Delete it from every model" : "Delete this variant"} onclick={() => selectedV && removeVariantEntry(selectedV)}><Trash2 size={15} /></button>
     </div>
   {/if}

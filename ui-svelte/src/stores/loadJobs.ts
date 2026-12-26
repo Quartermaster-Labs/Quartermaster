@@ -3,6 +3,7 @@ import { get, writable } from "svelte/store";
 import { SvelteSet } from "svelte/reactivity";
 import { loadModel, models, unloadSingleModel } from "./api";
 import { notify } from "../lib/confirm";
+import { clearFailure, reportFailure } from "./loadFailures";
 
 export const pendingLoads = writable<Record<string, boolean>>({});
 const controllers = new Map<string, AbortController>();
@@ -11,11 +12,12 @@ export async function startLoad(id: string): Promise<void> {
   if (controllers.has(id)) return;
   const c = new AbortController();
   controllers.set(id, c);
+  clearFailure(id);
   pendingLoads.update((p) => ({ ...p, [id]: true }));
   try {
     await loadModel(id, c.signal);
   } catch (e) {
-    await notify("This model did not load", e instanceof Error ? e.message : String(e));
+    reportFailure(id, e instanceof Error ? e.message : String(e));
   } finally {
     controllers.delete(id);
     pendingLoads.update(({ [id]: _, ...rest }) => rest);
