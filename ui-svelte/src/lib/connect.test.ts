@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskKey, pickCode, usableKeys } from "./connect";
+import { maskKey, networkOf, pickCode, usableKeys } from "./connect";
 
 describe("connect", () => {
   const keys = [
@@ -11,6 +11,9 @@ describe("connect", () => {
     expect(usableKeys(keys, "a", false).map((k) => k.name)).toEqual(["all", "some"]);
     expect(usableKeys(keys, "b", false).map((k) => k.name)).toEqual(["all"]);
     expect(usableKeys(keys, "a", true).map((k) => k.name)).toEqual(["all"]);
+  });
+  it("tells the networks apart", () => {
+    expect(["100.105.2.59", "192.168.2.250", "26.250.131.215", "203.0.113.5"].map((ip) => networkOf(`http://${ip}:1250/v1`))).toEqual(["Tailscale", "Your network", "VPN", "Public address"]);
   });
   it("never shows a whole key", () => {
     expect(maskKey("qm-0123456789abcdef")).toBe("qm-012••••••••");

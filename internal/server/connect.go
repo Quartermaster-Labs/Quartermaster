@@ -174,9 +174,16 @@ func requestBase(r *http.Request) string {
 // where other computers reach it. Call once, before serving.
 func (s *Server) SetListenAddr(addr string) { s.listenAddr = addr }
 
+// connectAddress is a base URL for other computers, and the network adapter it is
+// on: a machine with a VPN has several that look alike.
+type connectAddress struct {
+	URL string `json:"url"`
+	Via string `json:"via,omitempty"`
+}
+
 // elsewhere lists the base URLs other computers can use, none when the server
 // only listens on this one.
-func (s *Server) elsewhere(r *http.Request) []string {
+func (s *Server) elsewhere(r *http.Request) []connectAddress {
 	host, port, err := net.SplitHostPort(s.listenAddr)
 	if err != nil {
 		return nil
@@ -189,22 +196,24 @@ func (s *Server) elsewhere(r *http.Request) []string {
 		return nil
 	}
 	scheme, _, _ := strings.Cut(requestBase(r), "://")
+	out := make([]connectAddress, len(addrs))
 	for i, a := range addrs {
-		addrs[i] = scheme + "://" + a + "/v1"
+		h, _, _ := net.SplitHostPort(a)
+		out[i] = connectAddress{URL: scheme + "://" + a + "/v1", Via: link.Adapter(h)}
 	}
-	return addrs
+	return out
 }
 
 type connectDTO struct {
 	connectModel
-	Base      string       `json:"base"` // with /v1
-	Root      string       `json:"root"` // without: what Anthropic clients want
-	NeedsKey  bool         `json:"needsKey"`
-	Key       string       `json:"keyPlaceholder"`
-	Elsewhere []string     `json:"elsewhere,omitempty"`
-	Own       string       `json:"own,omitempty"` // an address that serves this model alone
-	Test      *connectStep `json:"test,omitempty"`
-	Apps      []connectApp `json:"apps"`
+	Base      string           `json:"base"` // with /v1
+	Root      string           `json:"root"` // without: what Anthropic clients want
+	NeedsKey  bool             `json:"needsKey"`
+	Key       string           `json:"keyPlaceholder"`
+	Elsewhere []connectAddress `json:"elsewhere,omitempty"`
+	Own       string           `json:"own,omitempty"` // an address that serves this model alone
+	Test      *connectStep     `json:"test,omitempty"`
+	Apps      []connectApp     `json:"apps"`
 }
 
 func (s *Server) connectFor(r *http.Request, m connectModel) connectDTO {

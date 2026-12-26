@@ -1,5 +1,6 @@
 // "Connect an app": what another program needs to use a model here. The server
 // has the facts and the settings (internal/server/connect.go).
+import { isPrivate, isTailscale } from "./machines";
 import { hereFetch, viewed } from "./machineView";
 import type { ApiKey } from "./types";
 
@@ -34,7 +35,7 @@ export interface Connect {
   root: string;
   needsKey: boolean;
   keyPlaceholder: string;
-  elsewhere?: string[];
+  elsewhere?: { url: string; via?: string }[];
   own?: string;
   test?: ConnectStep;
   apps: ConnectApp[];
@@ -57,6 +58,15 @@ export async function getKeys(id: string): Promise<ApiKey[]> {
 
 export function usableKeys(keys: ApiKey[], id: string, elsewhere: boolean): ApiKey[] {
   return keys.filter((k) => !k.builtin && (!k.models?.length || (!elsewhere && k.models.includes(id))));
+}
+
+/** What kind of network an address is on. 25.x and 26.x look public and are not:
+ * Hamachi and Radmin VPN use them. */
+export function networkOf(url: string): string {
+  const host = url.replace(/^https?:\/\//, "");
+  if (isTailscale(host)) return "Tailscale";
+  if (isPrivate(host)) return "Your network";
+  return /^2[56]\./.test(host) ? "VPN" : "Public address";
 }
 
 /** Enough of a key to tell it from another. */

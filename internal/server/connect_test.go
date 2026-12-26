@@ -111,18 +111,19 @@ func TestServer_Connect_Facts(t *testing.T) {
 
 func TestServer_Connect_Elsewhere(t *testing.T) {
 	s := connectServer(t)
-	for addr, want := range map[string][]string{
+	for addr, want := range map[string][]connectAddress{
 		"127.0.0.1:1250":    nil,
 		"localhost:1250":    nil,
 		"[::1]:1250":        nil,
-		"192.168.1.20:1250": {"http://192.168.1.20:1250/v1"},
+		"203.0.113.20:1250": {{URL: "http://203.0.113.20:1250/v1"}},
 	} {
 		s.SetListenAddr(addr)
 		assert.Equal(t, want, connectOf(t, s, "small").Elsewhere, addr)
 	}
 	s.SetListenAddr(":1250")
 	for _, a := range connectOf(t, s, "small").Elsewhere {
-		assert.Regexp(t, `^http://[0-9.]+:1250/v1$`, a)
+		assert.Regexp(t, `^http://[0-9.]+:1250/v1$`, a.URL)
+		assert.NotEmpty(t, a.Via)
 	}
 }
 

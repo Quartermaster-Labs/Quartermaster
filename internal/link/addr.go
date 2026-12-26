@@ -41,6 +41,20 @@ func LocalAddresses(port int) []string {
 	return rankAddresses(ips, port)
 }
 
+// Adapter names the network adapter that has ip, "" when none has.
+func Adapter(ip string) string {
+	ifs, _ := net.Interfaces()
+	for _, in := range ifs {
+		addrs, _ := in.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.String() == ip {
+				return in.Name
+			}
+		}
+	}
+	return ""
+}
+
 // rankAddresses keeps the IPv4 addresses worth handing out. IPv6 is left out:
 // home routers renew those addresses, and every network here has IPv4 as well.
 func rankAddresses(ips []netip.Addr, port int) []string {

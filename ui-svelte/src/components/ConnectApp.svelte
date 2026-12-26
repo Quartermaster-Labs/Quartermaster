@@ -3,9 +3,8 @@
   // settings to paste for the usual coding agents.
   import { Check, Copy } from "lucide-svelte";
   import { push } from "svelte-spa-router";
-  import { getConnect, getKeys, maskKey, pickCode, type Connect, type ConnectCode, type ConnectStep } from "../lib/connect";
+  import { getConnect, getKeys, maskKey, networkOf, pickCode, type Connect, type ConnectCode, type ConnectStep } from "../lib/connect";
   import { copyText } from "../lib/copy";
-  import { isPrivate, isTailscale } from "../lib/machines";
   import { tip } from "../lib/tooltip";
   import type { ApiKey } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -134,10 +133,7 @@
 
     {#if info.elsewhere?.length}
       <h3 class="mt-5 font-semibold">From another computer</h3>
-      {#each info.elsewhere as a (a)}
-        {@const host = a.replace(/^https?:\/\//, "")}
-        {@render line(isTailscale(host) ? "Tailscale" : isPrivate(host) ? "Your network" : "Other network", a)}
-      {/each}
+      {#each info.elsewhere as a (a.url)}{@render line(networkOf(a.url), a.url, a.via === networkOf(a.url) ? "" : a.via)}{/each}
     {/if}
 
     {#if info.test}
