@@ -1,3 +1,4 @@
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 import type { PromptEnhancerInfo } from "./types";
 import { resolveImageDataUrl } from "./imageNormalize";
@@ -95,13 +96,14 @@ export async function enhancePrompt(
     messages.push({ role: "user", content: text });
   }
 
+  const to = target(enhancer.model);
   let res: Response;
   try {
-    res = await fetch("/v1/chat/completions", {
+    res = await fetch(`${to.at}/v1/chat/completions`, {
       method: "POST",
       headers: inferenceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
-        model: enhancer.model,
+        model: to.model,
         messages,
         stream: false,
         // A rewriter's job is precision, not variety. Its own sampler defaults

@@ -93,6 +93,8 @@ export interface Model {
   description: string;
   unlisted: boolean;
   peerID: string;
+  // The connected machine it is on, in the playground's list only (lib/farModels.ts).
+  machine?: { id: string; name: string };
   capabilities?: ModelCapabilities;
   // Image-generation defaults read off this model's own launch line
   // (--steps/--cfg-scale/--sampling-method/--width/--height). Absent for
@@ -443,6 +445,8 @@ export interface ChatMessage {
   thinkTitles?: string[];
   // Total wall time of the assistant turn (ms), shown in the message footer.
   genTimeMs?: number;
+  // The connected machine that answered. Absent for this one.
+  machine?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   // Web searches run during this assistant turn, folded into the one bubble and

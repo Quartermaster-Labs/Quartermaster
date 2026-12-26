@@ -1,4 +1,5 @@
 import type { AudioTranscriptionResponse } from "./types";
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 export async function transcribeAudio(
@@ -9,11 +10,12 @@ export async function transcribeAudio(
   // filename has to be supplied when there isn't one.
   filename = "audio.wav"
 ): Promise<AudioTranscriptionResponse> {
+  const to = target(model);
   const formData = new FormData();
   formData.append("file", file, file instanceof File ? file.name : filename);
-  formData.append("model", model);
+  formData.append("model", to.model);
 
-  const response = await fetch("/v1/audio/transcriptions", {
+  const response = await fetch(`${to.at}/v1/audio/transcriptions`, {
     method: "POST",
     headers: inferenceHeaders(),
     body: formData,

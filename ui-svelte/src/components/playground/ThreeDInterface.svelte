@@ -2,6 +2,7 @@
   import { tip } from "../../lib/tooltip";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
+  import { modelLabel } from "../../stores/farModels";
   import { userPref } from "../../stores/prefs";
   import { selectedTabStore } from "../../stores/playground";
   import {
@@ -494,7 +495,7 @@
             <span class="text-label text-txtsecondary tabular-nums">{ti + 1}/{turns.length}</span>
             {#if t.model}
               <span class="flex items-center gap-1 min-w-0 text-micro font-medium text-txtsecondary">
-                <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{t.model}</span>
+                <Sparkles class="w-3 h-3 shrink-0" /><span class="truncate">{$modelLabel(t.model)}</span>
               </span>
             {/if}
             {#if t.bytes}

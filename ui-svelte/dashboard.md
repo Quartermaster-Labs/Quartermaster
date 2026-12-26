@@ -409,6 +409,8 @@ window) it wraps `fetch` and `EventSource` before anything runs, and dashboard r
 machine goes into its `LOCAL` pattern, and nothing may reach the server past those two (an `<img src>`
 or a link to `/api/...` shows this machine's). Switching reloads the page, because stores kept from
 one machine could be saved to another; `keepTabs`/`restoreTabs` carry the app window's tabs over.
+**Auto** is a switch with an address, and per machine "Auto may choose it" while it is on. Off by default: with
+the other addresses one knows where a request runs.
 A code is only made once "Show a code" is pressed: that opens the port, and Windows asks about it.
 
 ## Connecting an app (`components/ConnectApp.svelte`, `lib/connect.ts`)

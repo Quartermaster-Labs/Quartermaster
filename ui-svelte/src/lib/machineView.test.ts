@@ -16,7 +16,7 @@ describe("viewPath", () => {
 
 const base: Machine = {
   id: "a", name: "Desktop", slug: "desktop", addresses: [], access: "full", granted: "full",
-  online: true, reachable: true, pairedAt: "2026-01-01T00:00:00Z",
+  online: true, reachable: true, auto: true, pairedAt: "2026-01-01T00:00:00Z",
 };
 
 describe("machineState", () => {

@@ -25,7 +25,7 @@ export default defineConfig({
     host: "0.0.0.0",
     allowedHosts: true,
     proxy: Object.fromEntries(
-      ["/api", "/logs", "/upstream", "/unload", "/v1", "/sdapi"].map((path) => [
+      ["/api", "/auth", "/logs", "/upstream", "/unload", "/v1", "/sdapi", "/sdcpp", "^/m/"].map((path) => [
         path,
         process.env.QUARTERMASTER_URL ?? "http://localhost:8080",
       ]),

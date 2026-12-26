@@ -27,6 +27,7 @@
   import { cachedVoices, fetchVoices, hasCachedVoices, voiceLabel, voiceSubstitution } from "../lib/voices";
   import { generateSpeech } from "../lib/speechApi";
   import { models } from "../stores/api";
+  import { watchFar } from "../stores/farModels";
   import {
     DEFAULT_BUILTIN_PROMPT,
     DEFAULT_SEARCH_PROMPT,
@@ -69,6 +70,8 @@
   import PlaygroundSidebar, { PLACES } from "../components/playground/PlaygroundSidebar.svelte";
   import { fade } from "svelte/transition";
   import { ownsWindowRow, windowDrag } from "../lib/windowRow";
+
+  $effect(() => watchFar());
 
   let showSettings = $state(false);
   // Which settings category the modal's side-nav has selected.

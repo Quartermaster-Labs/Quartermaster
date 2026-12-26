@@ -4,6 +4,8 @@
   import { tip as tooltip } from "../../lib/tooltip";
   import { get } from "svelte/store";
   import { models, backendMetrics, loadModel } from "../../stores/api";
+  import { modelLabel, refreshFar } from "../../stores/farModels";
+  import { isFar, keepsPick } from "../../lib/farModels";
   import { summarizeConversation, summarizeInPlace, compactInPlacePrompt, estimateKeptTokens, titleInPlace, TITLE_PROMPT, TitleError, COMPACT_AT, KEEP_RECENT } from "../../lib/chatCompact";
   import {
     selectedModelStore,
@@ -607,8 +609,8 @@
     // don't snap away from it.
     const listed = chatable.filter((m) => !m.unlisted);
     if (listed.length === 0) return;
-    if (!chatable.some((m) => m.id === $selectedModelStore)) {
-      const ready = listed.find((m) => m.state === "ready");
+    if (!keepsPick($selectedModelStore, chatable)) {
+      const ready = listed.find((m) => m.state === "ready" && !m.machine);
       selectedModelStore.set((ready ?? listed[0]).id);
     }
   });
@@ -1563,6 +1565,7 @@
   // they just stop being resent to the model. Best-effort: any failure leaves
   // the conversation untouched.
   async function maybeCompact(id: string, modelId: string, signal: AbortSignal) {
+    if (isFar(modelId)) await refreshFar();
     const bm = get(backendMetrics)[modelId];
     if (!bm || !bm.n_ctx || bm.kv_cache_usage_ratio < COMPACT_AT) return;
     await compactNow(id, modelId, signal);
@@ -2132,7 +2135,7 @@
           <ChatMessageComponent
             role={message.role}
             content={message.content}
-            model={message.model}
+            model={$modelLabel(message.model, message.machine)}
             reasoning_content={message.reasoning_content}
             reasoningTimeMs={message.reasoningTimeMs}
             thinkMs={message.thinkMs}

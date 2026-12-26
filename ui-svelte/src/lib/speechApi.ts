@@ -1,4 +1,5 @@
 import type { SpeechGenerationRequest } from "./types";
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 import { safeVoice } from "./voices";
 
@@ -65,10 +66,11 @@ async function speechRequest(
     ...(instructions ? { instructions } : {}),
   };
 
-  const response = await fetch("/v1/audio/speech", {
+  const to = target(model);
+  const response = await fetch(`${to.at}/v1/audio/speech`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(request),
+    body: JSON.stringify({ ...request, model: to.model }),
     signal,
   });
 

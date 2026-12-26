@@ -18,7 +18,7 @@ models.subscribe((list) => {
 });
 
 export function wantPlan(m: Model): void {
-  if (asked.has(m.id) || m.peerID || !llamaSized(m)) return;
+  if (asked.has(m.id) || m.peerID || m.machine || !llamaSized(m)) return;
   asked.add(m.id);
   estimatePlan(m.id, { actual: true })
     .then((p) => plans.update((all) => ({ ...all, [m.id]: p })))

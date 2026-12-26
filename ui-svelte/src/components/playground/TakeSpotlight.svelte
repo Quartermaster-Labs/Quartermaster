@@ -2,6 +2,7 @@
   import { tip } from "../../lib/tooltip";
   import { X } from "lucide-svelte";
   import AudioPlayer from "./AudioPlayer.svelte";
+  import { modelLabel } from "../../stores/farModels";
   import { splitSpans, spanWeight, findPauses, spanTimes, activeSpan, type VoiceMap } from "../../lib/takeTiming";
   import type { Turn } from "../../stores/speechHistory";
 
@@ -66,7 +67,7 @@
     <span class="text-micro font-medium text-txtsecondary shrink-0">Now playing</span>
     <span class="shrink-0 text-label text-txtsecondary">{turn.voice || "Default"}</span>
     {#if turn.model}
-      <span class="truncate text-label text-txtsecondary" use:tip={turn.model}>{turn.model}</span>
+      <span class="truncate text-label text-txtsecondary" use:tip={$modelLabel(turn.model)}>{$modelLabel(turn.model)}</span>
     {/if}
     <button class="icon-btn ml-auto !w-6 !h-6" onclick={onclose} use:tip={"Close"} aria-label="Close">
       <X class="w-3.5 h-3.5" />

@@ -165,7 +165,7 @@ models.subscribe(($models) => {
   // segmentation/3D backend has no llama plan at all (the TRELLIS.2 package is a
   // DIRECTORY, not a gguf), so asking is a guaranteed error for every model that
   // goes ready.
-  const ready = $models.filter((m) => m.state === "ready" && llamaSized(m)).map((m) => m.id);
+  const ready = $models.filter((m) => !m.machine && m.state === "ready" && llamaSized(m)).map((m) => m.id);
   const readySet = new Set(ready);
   let dropped = false;
   for (const id of Object.keys(estCache)) {
@@ -384,7 +384,7 @@ export const vramBreakdown = derived(
     if (!$gpu) return null;
 
     const live = $models.filter(
-      (m) => m.state === "ready" || m.state === "starting" || m.state === "stopping",
+      (m) => !m.machine && (m.state === "ready" || m.state === "starting" || m.state === "stopping"),
     );
     const rawUsed = $gpu.usedMb;
     // Carve foreign VRAM out of the total before splitting the rest into

@@ -1,4 +1,5 @@
 import { viewed } from "../lib/machineView";
+import { farList, farMetrics, isFar, type FarModels } from "../lib/farModels";
 import { get, writable } from "svelte/store";
 import { confirmDecisionBackend } from "../lib/decisionBackend";
 import { persistentStore } from "./persistent";
@@ -23,6 +24,17 @@ const LOG_LENGTH_LIMIT = 1024 * 100; /* 100KB of log data */
 
 // Stores
 export const models = writable<Model[]>([]);
+// The playground also lists the models of the connected machines (stores/farModels.ts):
+// `models` and `backendMetrics` hold both, whichever of the two changed last.
+export const farModels = writable<FarModels>({ auto: false, machines: [] });
+let ownModels: Model[] = [];
+let ownMetrics: Record<string, BackendMetrics> = {};
+function publishModels(): void {
+  models.set([...ownModels, ...farList(get(farModels), ownModels)]);
+}
+function publishMetrics(): void {
+  backendMetrics.set({ ...ownMetrics, ...farMetrics(get(farModels)) });
+}
 // Last modelStatus snapshot, for detecting load-start edges (clear stale stats).
 let prevModelStatus: Model[] = [];
 export const proxyLogs = writable<string>("");
@@ -45,6 +57,12 @@ export const versionInfo = writable<VersionInfo>({
   build_date: "unknown",
   commit: "unknown",
   version: "unknown",
+});
+
+farModels.subscribe((far) => {
+  if (!far.machines.length && !get(models).some((m) => m.machine)) return;
+  publishModels();
+  publishMetrics();
 });
 
 let apiEventSource: EventSource | null = null;
@@ -115,6 +133,8 @@ export function enableAPIEvents(enabled: boolean): void {
       inFlightRequests.set(0);
       liveRequests.set({});
       backendMetrics.set({});
+      ownModels = [];
+      ownMetrics = {};
       models.set([]);
       prevModelStatus = [];
       retryCount = 0;
@@ -146,14 +166,16 @@ export function enableAPIEvents(enabled: boolean): void {
             );
             if (nowStarting.length > 0) {
               liveRequests.set({});
-              backendMetrics.set({});
+              ownMetrics = {};
+              publishMetrics();
               // Tally EVERY real load edge (button, playground, or API-triggered
               // swap) so the quick-load ranking reflects actual usage, not only
               // dashboard-button loads.
               for (const m of nowStarting) recordLoad(m.id);
             }
             prevModelStatus = newModels;
-            models.set(newModels);
+            ownModels = newModels;
+            publishModels();
             break;
           }
 
@@ -210,9 +232,8 @@ export function enableAPIEvents(enabled: boolean): void {
           }
           case "backendMetrics": {
             const snapshot = JSON.parse(message.data) as BackendMetrics[];
-            backendMetrics.set(
-              Object.fromEntries(snapshot.map((m) => [m.model, m])),
-            );
+            ownMetrics = Object.fromEntries(snapshot.map((m) => [m.model, m]));
+            publishMetrics();
             break;
           }
         }
@@ -278,6 +299,7 @@ export async function unloadAllModels(): Promise<void> {
 }
 
 export async function unloadSingleModel(model: string): Promise<void> {
+  if (isFar(model)) return; // what runs over there is that machine's to stop
   try {
     const response = await fetch(`/api/models/unload/${model}`, {
       method: "POST",
@@ -306,6 +328,7 @@ export async function loadModel(
   model: string,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (isFar(model)) return; // the request itself loads it there
   // Every load button comes through here, so this is the one place the
   // outdated-backend warning has to live.
   if (!(await confirmDecisionBackend(get(models).find((m) => m.id === model)))) return;

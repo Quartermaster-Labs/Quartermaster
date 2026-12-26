@@ -1,4 +1,5 @@
 import type { ChatMessage } from "./types";
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 // Auto-compact: when a conversation nears the model's context window, the oldest
@@ -99,7 +100,8 @@ export async function summarizeConversation(
   }
   parts.push({ role: "user", content: SUMMARY_PROMPT });
 
-  const res = await fetch("/v1/chat/completions", {
+  const to = target(model);
+  const res = await fetch(`${to.at}/v1/chat/completions`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
     // enable_thinking:false for the same reason generateTitle sets it, and it
@@ -108,7 +110,7 @@ export async function summarizeConversation(
     // flat "Compaction failed" on a perfectly healthy model -- and only
     // sometimes, since it depends on how long it happened to think.
     body: JSON.stringify({
-      model,
+      model: to.model,
       messages: parts,
       stream: false,
       temperature: 0.3,

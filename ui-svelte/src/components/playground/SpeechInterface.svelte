@@ -3,6 +3,8 @@
   import Toggle from "../Toggle.svelte";
   import { get } from "svelte/store";
   import { models } from "../../stores/api";
+  import { modelLabel } from "../../stores/farModels";
+  import { target } from "../../lib/farModels";
   import { userPref } from "../../stores/prefs";
   import {
     speechSessions,
@@ -193,7 +195,8 @@
     if (!model || !name) return;
     if (!(await askConfirm({ title: `Delete voice "${name}"?`, confirmLabel: "Delete", danger: true }))) return;
     try {
-      const resp = await fetch(`/v1/audio/voices/${encodeURIComponent(name)}?model=${encodeURIComponent(model)}`, {
+      const to = target(model);
+      const resp = await fetch(`${to.at}/v1/audio/voices/${encodeURIComponent(name)}?model=${encodeURIComponent(to.model)}`, {
         method: "DELETE",
         headers: inferenceHeaders(),
       });
@@ -364,9 +367,10 @@
     createVoiceError = "";
     try {
       const wav_b64 = await blobToBase64(source);
-      const body: Record<string, unknown> = { model, name, wav_b64 };
+      const to = target(model);
+      const body: Record<string, unknown> = { model: to.model, name, wav_b64 };
       if (refText.trim()) body.ref_text = refText.trim();
-      const resp = await fetch("/v1/audio/voices", {
+      const resp = await fetch(`${to.at}/v1/audio/voices`, {
         method: "POST",
         headers: { ...inferenceHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -896,7 +900,7 @@
                     <div class="flex items-center gap-2 min-w-0">
                       <span class="truncate text-label text-txtsecondary">{t.voice || "Default"}</span>
                       {#if t.model}
-                        <span class="truncate min-w-0 text-label text-txtsecondary" use:tip={t.model}>{t.model}</span>
+                        <span class="truncate min-w-0 text-label text-txtsecondary" use:tip={$modelLabel(t.model)}>{$modelLabel(t.model)}</span>
                       {/if}
                       {#if t.secs}
                         <span class="shrink-0 text-label text-txtsecondary tabular-nums" use:tip={"Generation time"}>{t.secs.toFixed(1)}s</span>

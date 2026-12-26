@@ -1,4 +1,5 @@
 import { get } from "svelte/store";
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 import { userPref } from "../stores/prefs";
 
@@ -82,7 +83,8 @@ export function hasCachedVoices(model: string): boolean {
 export async function fetchVoices(model: string): Promise<string[]> {
   let voices: string[] | null = null;
   try {
-    const response = await fetch(`/v1/audio/voices?model=${encodeURIComponent(model)}`, {
+    const to = target(model);
+    const response = await fetch(`${to.at}/v1/audio/voices?model=${encodeURIComponent(to.model)}`, {
       headers: inferenceHeaders(),
     });
     if (response.ok) {

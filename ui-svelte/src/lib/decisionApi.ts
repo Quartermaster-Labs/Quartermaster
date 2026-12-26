@@ -1,3 +1,4 @@
+import { target } from "./farModels";
 import { inferenceHeaders } from "./inferenceAuth";
 
 // Client for POST /v1/systemone, the TypeSafe-compatible System One route that
@@ -263,10 +264,11 @@ export function errorMessage(status: number, body: string): string {
 }
 
 export async function runDecision(req: SystemOneRequest, signal?: AbortSignal): Promise<SystemOneResponse> {
-  const res = await fetch("/v1/systemone", {
+  const to = target(req.model);
+  const res = await fetch(`${to.at}/v1/systemone`, {
     method: "POST",
     headers: inferenceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify(req),
+    body: JSON.stringify({ ...req, model: to.model }),
     signal,
   });
   const text = await res.text();
