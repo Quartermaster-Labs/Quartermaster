@@ -13,6 +13,7 @@ listed in [`routes.md`](routes.md).
 | `apigroup.go` | UI-facing `/api/*` JSON endpoints: the SSE event stream, unload, metrics/performance/version/capture, and the `modelStatus` payload (fork: tags each model with `family`, `group`, `listeners`, plus the Models-table columns `quant`/`sizeGB`/`estVramGB`/`estRamGB`). |
 | `modelmeta.go` | Model file facts for the Models table. `quantFromPath` reads the **first** quant-shaped `-`-part of the gguf name (what follows is a build tag (`-MTP`, `-00001-of-000NN`), and autogen only strips the quant when it ends the filename, so an id can carry it twice; a preceding `UD`/`i1` recipe marker is folded in, `UD-Q4_K_XL`). `modelKeys` adds the table's grouping axes from the gguf HEADER (`autogen.IdentityOf`) with the id rules as fallback — see the gotcha below. `fileSizeGB` is shard-set aware via the `-00001-of-000NN` glob. All feed `modelStatus`, which re-renders on every SSE tick, so sizes AND identities are cached in a `sync.Map` — one stat per path per process. |
 | `auth.go` | Auth, request-context and CORS middleware; `Access-Control-Request-Headers` sanitization. |
+| `crosssite.go` | Fork: refuses requests other websites make through a local browser (`createSiteGuardMiddleware`, `openToSites`) and admin access under a public host name (`trustedAdminHost`, `ParseAdminHosts`). |
 | `admin.go` | Fork: the remote-address gate for the unauthenticated admin surface (`adminChain`). `SetAdminAccess(localOnly, allow)` + `ParseAdminAllow`. |
 | `apikeyscope.go` | Fork: per-key model scoping — `buildKeyScopes` (`cfg.APIKeyModels` → key ⇒ allowed-model set, dropping empty lists as unrestricted), `withKeyScope`, `apiKeyModelSet` (`ok=false` = unrestricted). Read by the auth middleware, `handleListModels` and `localPeerHandler`. |
 | `listener.go` | Fork: per-listener catalog scoping. `ServeListener` stores a listen address's allowed model set in request context; `listenerModelSet` reads it back. |
@@ -79,11 +80,17 @@ listed in [`routes.md`](routes.md).
   expose the dashboard, `/upstream/*`, captures, unload and the config editor to every host that can
   reach the port — and since API + dashboard share one port, the split can't be per-listener.
   `adminChain` (`s.requireAdmin`, `admin.go`) 403s any admin route whose `r.RemoteAddr` isn't
-  loopback or inside an `-admin-allow` CIDR (e.g. `100.64.0.0/10` for a tailnet). `main` enables it
-  automatically when a non-playground listen address is non-loopback; `-admin-open` restores the
-  wide-open behaviour. Ungated: `/v1/*` (the keys' job), `/health`, `/api/version`, `/metrics`,
+  loopback or inside an `-admin-allow` CIDR (e.g. `100.64.0.0/10` for a tailnet). It is on for every
+  bind address (a loopback API shares this mux with a playground that may not be on loopback);
+  `-admin-open` restores the wide-open behaviour. Ungated: `/v1/*` (the keys' job), `/health`, `/api/version`, `/metrics`,
   `/favicon.ico`, and every playground route (own port + login; `isPlaygroundRequest` exempt).
   **Adding a new `/api/*` ops or editor route means wiring it to `adminChain`, not `apiChain`.**
+- **Loopback is not proof of the operator: a browser there runs other people's pages.** `crosssite.go`
+  wraps the whole mux and 403s any request marked `Sec-Fetch-Site: cross-site` or `same-site` (or,
+  without that header, carrying a foreign `Origin`), except on the paths `openToSites` names (the
+  inference API, the UI bundle, health). CORS preflight answers on those same paths only. Address trust
+  also needs a `Host` a website cannot own (`trustedAdminHost`; `-admin-host` adds names), against DNS
+  rebinding. Tests must set `r.Host`: httptest defaults to `example.com`, which is refused.
 - **Per-listener catalog filtering** lives in the request context, not the handler. `ServeListener`
   injects the address's allowed model set; `handleListModels` and `localPeerHandler` read it via
   `listenerModelSet`. `ok=false` = unrestricted (legacy single `--listen`). Peer models are omitted

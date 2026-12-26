@@ -52,6 +52,7 @@ Three groups, then a collapsed **Advanced** block. Everything except Advanced **
 **Network**: where Quartermaster listens.
 - **API address** (the dashboard is on it too) and **Playground address**: `host:port`. An empty host or `0.0.0.0` means every network interface, `127.0.0.1` means this machine only. A blank field uses the built-in default.
 - **Dashboard hosts**: when the API listens beyond this machine, the dashboard and admin pages still answer only to this machine. Add comma-separated IPs or CIDR ranges to let others in (a tailnet is `100.64.0.0/10`). The inference API is not affected.
+- **Dashboard names**: only for a reverse proxy on this machine that serves the dashboard under your own domain. List that name here; localhost, IP addresses, `.local` names and Tailscale names always work.
 - **Dashboard for every host**: removes that restriction. The dashboard has no password, so this hands config editing to anyone who can reach the port. Prefer the list.
 
 There is no HTTPS field here. TLS is set with the `-tls-cert-file` and `-tls-key-file` flags, or `tlsCertFile` and `tlsKeyFile` under `settings.app` in `quartermaster-generate.yaml`. Both are needed together.

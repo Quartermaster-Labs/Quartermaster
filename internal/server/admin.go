@@ -26,7 +26,13 @@ import (
 type adminAccess struct {
 	localOnly bool
 	allow     []*net.IPNet
+	hosts     []string // extra host names the dashboard may be opened under
 }
+
+// SetAdminHosts adds host names the dashboard may be opened under, for a reverse
+// proxy on this machine that passes its public name through (see crosssite.go).
+// Same startup-only rule as SetAdminAccess.
+func (s *Server) SetAdminHosts(hosts []string) { s.admin.hosts = hosts }
 
 // SetAdminAccess configures who may reach the admin surface. localOnly=false
 // restores the legacy wide-open behaviour. allow holds extra IPs/CIDRs that are
@@ -35,7 +41,7 @@ type adminAccess struct {
 // Call once at startup, before the listeners start serving: the value is read
 // per request but never written again.
 func (s *Server) SetAdminAccess(localOnly bool, allow []*net.IPNet) {
-	s.admin = adminAccess{localOnly: localOnly, allow: allow}
+	s.admin.localOnly, s.admin.allow = localOnly, allow
 }
 
 // ParseAdminAllow parses a comma-separated list of IPs and CIDRs into networks.
@@ -70,10 +76,28 @@ func ParseAdminAllow(list string) ([]*net.IPNet, error) {
 // shares this one mux, so a per-listener exemption would publish the whole admin
 // surface on that port. The playground's own needs are handled by an explicit
 // allowlist instead (requirePlaygroundOrAdmin), never by widening this.
-func (s *Server) adminAllowed(r *http.Request) bool {
+func (s *Server) adminAllowed(r *http.Request) bool { return s.adminRefusal(r) == "" }
+
+const (
+	refusedAddr = "forbidden: admin endpoints are restricted to this host (start Quartermaster with -admin-allow <cidr> or -admin-open to widen)"
+	refusedHost = "forbidden: the dashboard was opened under a name it does not know (start Quartermaster with -admin-host <name> to allow it)"
+)
+
+// adminRefusal says why a request may not reach the admin surface, "" when it may.
+func (s *Server) adminRefusal(r *http.Request) string {
 	if !s.admin.localOnly {
-		return true
+		return ""
 	}
+	if !s.adminAddrAllowed(r) {
+		return refusedAddr
+	}
+	if !trustedAdminHost(r.Host, s.admin.hosts) {
+		return refusedHost
+	}
+	return ""
+}
+
+func (s *Server) adminAddrAllowed(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -98,15 +122,17 @@ func (s *Server) adminAllowed(r *http.Request) bool {
 // dashboard can see why from the response alone.
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.adminAllowed(r) {
-			s.proxylog.Warnf("denied admin request %s %s from %s (not loopback; use -admin-allow or -admin-open)",
-				r.Method, r.URL.Path, r.RemoteAddr)
-			shared.SendResponse(w, r, http.StatusForbidden,
-				"forbidden: admin endpoints are restricted to this host (start Quartermaster with -admin-allow <cidr> or -admin-open to widen)")
+		if why := s.adminRefusal(r); why != "" {
+			s.denyAdmin(w, r, why)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *Server) denyAdmin(w http.ResponseWriter, r *http.Request, why string) {
+	s.proxylog.Warnf("denied admin request %s %s from %s (host %q): %s", r.Method, r.URL.Path, r.RemoteAddr, r.Host, why)
+	shared.SendResponse(w, r, http.StatusForbidden, why)
 }
 
 // adminMiddleware returns the guard as a chain.Middleware.
@@ -128,7 +154,8 @@ func (s *Server) adminMiddleware() chain.Middleware { return s.requireAdmin }
 func (s *Server) requirePlaygroundOrAdmin(loginRequired bool) chain.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if s.adminAllowed(r) {
+			why := s.adminRefusal(r)
+			if why == "" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -140,10 +167,7 @@ func (s *Server) requirePlaygroundOrAdmin(loginRequired bool) chain.Middleware {
 				shared.SendResponse(w, r, http.StatusUnauthorized, "not logged in")
 				return
 			}
-			s.proxylog.Warnf("denied admin request %s %s from %s (not loopback; use -admin-allow or -admin-open)",
-				r.Method, r.URL.Path, r.RemoteAddr)
-			shared.SendResponse(w, r, http.StatusForbidden,
-				"forbidden: admin endpoints are restricted to this host (start Quartermaster with -admin-allow <cidr> or -admin-open to widen)")
+			s.denyAdmin(w, r, why)
 		})
 	}
 }

@@ -772,6 +772,7 @@
   let pListen = $state("");
   let pPlayground = $state("");
   let pAdminAllow = $state("");
+  let pAdminHosts = $state("");
   let pAdminOpen = $state(false);
   let pWatch = $state(true);
   let pWatchInterval = $state(5);
@@ -788,6 +789,7 @@
     pListen = r.settings.listen;
     pPlayground = r.settings.playgroundListen;
     pAdminAllow = r.settings.adminAllow;
+    pAdminHosts = r.settings.adminHosts;
     pAdminOpen = r.settings.adminOpen;
     pWatch = r.settings.watchModels;
     pWatchInterval = r.settings.watchModelsIntervalSec || r.running.watchModelsIntervalSec || 5;
@@ -819,6 +821,7 @@
     if (pendingAddr(s.listen, r.listen)) out.push("API address");
     if (pendingAddr(s.playgroundListen, r.playgroundListen)) out.push("Playground address");
     if (s.adminAllow.trim() !== r.adminAllow.trim()) out.push("Dashboard access list");
+    if (s.adminHosts.trim() !== r.adminHosts.trim()) out.push("Dashboard names");
     if (s.adminOpen !== r.adminOpen) out.push("Open dashboard");
     if (s.watchModels !== r.watchModels) out.push("Watch models folder");
     if (s.watchModelsIntervalSec > 0 && s.watchModelsIntervalSec !== r.watchModelsIntervalSec)
@@ -832,6 +835,7 @@
       (pListen !== proc.settings.listen ||
         pPlayground !== proc.settings.playgroundListen ||
         pAdminAllow !== proc.settings.adminAllow ||
+        pAdminHosts !== proc.settings.adminHosts ||
         pAdminOpen !== proc.settings.adminOpen ||
         pWatch !== proc.settings.watchModels ||
         pWatchInterval !== (proc.settings.watchModelsIntervalSec || proc.running.watchModelsIntervalSec) ||
@@ -849,6 +853,7 @@
         listen: pListen.trim(),
         playgroundListen: pPlayground.trim(),
         adminAllow: pAdminAllow.trim(),
+        adminHosts: pAdminHosts.trim(),
         adminOpen: pAdminOpen,
         watchModels: pWatch,
         watchModelsIntervalSec: Math.max(0, Math.round(pWatchInterval || 0)),
@@ -1124,6 +1129,9 @@
         </SettingRow>
         <SettingRow wide label="Dashboard hosts" help="When the API listens beyond this machine, the dashboard and admin endpoints stay restricted to localhost; the inference API is unaffected. List extra IPs or CIDR ranges to let them in too, comma-separated. A tailnet is the usual case: 100.64.0.0/10. Empty means this machine only.">
           <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" placeholder="this machine only" bind:value={pAdminAllow} />
+        </SettingRow>
+        <SettingRow wide label="Dashboard names" flag="-admin-host" help="Only for a reverse proxy on this machine that serves the dashboard under your own domain: list that name here, for example qm.example.com. localhost, IP addresses, .local names and Tailscale names always work.">
+          <input type="text" class="cfg-input min-w-0 flex-1 font-mono" spellcheck="false" placeholder="none" bind:value={pAdminHosts} />
         </SettingRow>
         <SettingRow label="Dashboard for every host" help="The dashboard has no password. This hands config editing, the model browser and the API keys page to anyone who can reach the port. Prefer the list of hosts above.">
           <Toggle size="sm" checked={pAdminOpen} onchange={(v: boolean) => (pAdminOpen = v)} />

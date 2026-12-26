@@ -1571,6 +1571,7 @@ export interface ProcessSettings {
   listen: string;
   playgroundListen: string;
   adminAllow: string;
+  adminHosts: string;
   adminOpen: boolean;
   watchModels: boolean;
   watchModelsIntervalSec: number;
@@ -1589,6 +1590,7 @@ export interface ProcessSettingsResponse {
     listen: string;
     playgroundListen: string;
     adminAllow: string;
+    adminHosts: string;
     adminOpen: boolean;
     watchModels: boolean;
     watchModelsIntervalSec: number;

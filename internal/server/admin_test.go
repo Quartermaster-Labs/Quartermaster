@@ -16,6 +16,7 @@ func TestServer_AdminAllowed(t *testing.T) {
 
 	req := func(remote string, playground bool) *http.Request {
 		r := httptest.NewRequest("GET", "/api/settings", nil)
+		r.Host = "localhost:1250"
 		r.RemoteAddr = remote
 		if playground {
 			r = r.WithContext(context.WithValue(r.Context(), playgroundCtxKey{}, true))
@@ -63,6 +64,7 @@ func TestServer_RequirePlaygroundOrAdmin(t *testing.T) {
 
 	call := func(mw func(http.Handler) http.Handler, remote string, playground, loggedIn bool) int {
 		r := httptest.NewRequest("GET", "/api/events", nil)
+		r.Host = "localhost:1250"
 		r.RemoteAddr = remote
 		if playground {
 			r = r.WithContext(context.WithValue(r.Context(), playgroundCtxKey{}, true))

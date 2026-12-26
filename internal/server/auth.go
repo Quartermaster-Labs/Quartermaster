@@ -78,12 +78,13 @@ func CreateRequestContextMiddleware(cfg config.Config) chain.Middleware {
 }
 
 // CreateCORSMiddleware returns middleware that answers OPTIONS preflight
-// requests with permissive CORS headers (see issues #81, #77, #42). Non-OPTIONS
-// requests pass through untouched.
+// requests with permissive CORS headers (see issues #81, #77, #42), on the routes
+// other websites may use only (crosssite.go). Everything else passes through
+// untouched.
 func CreateCORSMiddleware() chain.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodOptions {
+			if r.Method != http.MethodOptions || !openToSites(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}

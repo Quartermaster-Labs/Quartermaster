@@ -23,6 +23,7 @@ func newBundleFlags() *flag.FlagSet {
 	fs.Bool("app", false, "")
 	fs.Bool("tray", false, "")
 	fs.String("admin-allow", "", "")
+	fs.String("admin-host", "", "")
 	fs.Bool("admin-open", false, "")
 	fs.String("tls-cert-file", "", "")
 	fs.String("tls-key-file", "", "")
