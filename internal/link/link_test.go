@@ -1,7 +1,9 @@
 package link
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -264,6 +266,60 @@ func TestLink_ChangeAccess(t *testing.T) {
 	if err := desk.Change(id, &name, nil); err != nil || desk.Machines()[0].Name != "my laptop" {
 		t.Errorf("rename: %v, %q", err, desk.Machines()[0].Name)
 	}
+}
+
+// askAgain repeats the pairing request of m, as it was sent the first time.
+func askAgain(t *testing.T, m testMachine, addr, code string) int {
+	t.Helper()
+	conn, err := m.dialTLS(t.Context(), addr, "")
+	if err != nil {
+		return 0
+	}
+	defer conn.Close()
+	body, _ := json.Marshal(pairMessage{Proto: Proto, Name: "again", Proof: proofOf(cleanCode(code), "client", m.key, keyOf(conn.ConnectionState().PeerCertificates[0]))})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+machineHost+pairPath, bytes.NewReader(body))
+	res, err := transportOver(conn).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func TestLink_UsedCodeGivesNothingBack(t *testing.T) {
+	desk, laptop := startMachine(t, nil), startMachine(t, nil)
+	o, err := desk.Offer(AccessFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := laptop.Pair(t.Context(), cleanCode(o.Code), []string{desk.addr}, AccessNone); err != nil {
+		t.Fatal(err)
+	}
+	id, none := desk.Machines()[0].ID(), AccessNone
+	if err := desk.Change(id, nil, &none); err != nil {
+		t.Fatal(err)
+	}
+	if code := askAgain(t, laptop, desk.addr, o.Code); code != 200 {
+		t.Errorf("the answer to a repeat: %d", code)
+	}
+	if got := desk.Machines()[0].Access; got != AccessNone {
+		t.Errorf("access after a repeat: %s", got)
+	}
+	if err := desk.Remove(id); err != nil {
+		t.Fatal(err)
+	}
+	askAgain(t, laptop, desk.addr, o.Code)
+	if n := len(desk.Machines()); n != 0 {
+		t.Errorf("a removed machine let itself back in: %d", n)
+	}
+}
+
+func TestLink_PortClosesAfterACodeIsUsed(t *testing.T) {
+	defer func(d time.Duration) { repeatLife = d }(repeatLife)
+	repeatLife = 100 * time.Millisecond
+	desk, laptop := startMachine(t, nil), startMachine(t, nil)
+	pairUp(t, desk, laptop, AccessNone, AccessNone)
+	eventually(t, "the port closes", func() bool { on, _ := desk.Listening(); return !on })
 }
 
 func TestParseLink(t *testing.T) {

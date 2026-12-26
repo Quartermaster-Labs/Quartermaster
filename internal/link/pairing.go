@@ -33,9 +33,15 @@ const (
 	codeLen      = 12
 	offerLife    = 10 * time.Minute
 	offerTries   = 10
-	linkScheme   = "qm://"
-	pairPath     = "/link/pair"
+	// maxPairing is how many may be trying codes at the same moment.
+	maxPairing = 16
+	linkScheme = "qm://"
+	pairPath   = "/link/pair"
 )
+
+// repeatLife is how long the port stays open after a code was used, for the answer
+// to reach a machine that knocks at every address at once.
+var repeatLife = 20 * time.Second
 
 // Offer is a code waiting to be used.
 type Offer struct {
@@ -51,7 +57,8 @@ type offer struct {
 	access  Access
 	expires time.Time
 	tries   int
-	// usedBy may ask again: the answer to its first try can get lost.
+	// usedBy may ask again: the answer to its first try can get lost. It is only
+	// told again, and gets nothing it has lost since.
 	usedBy string
 }
 
@@ -180,32 +187,53 @@ func (m *Manager) servePair(w http.ResponseWriter, r *http.Request, clientKey st
 		return
 	}
 
-	m.mu.Lock()
-	o := m.offer
-	ok := o.open(time.Now()) && (o.usedBy == "" || o.usedBy == clientKey)
-	if ok && !goodProof(in.Proof, o.code, "client", clientKey, m.key) {
-		ok = false
-		if o.tries++; o.tries >= offerTries {
-			m.offer = nil
-			m.warnf("pairing: too many wrong codes, the code was withdrawn")
-		}
-	}
-	if ok {
-		o.usedBy = clientKey
-	}
-	m.mu.Unlock()
-	if !ok {
+	code, first, err := m.takeOffer(clientKey, in)
+	if errors.Is(err, errBadCode) {
 		m.warnf("pairing: refused %s, wrong or expired code", r.RemoteAddr)
-		http.Error(w, "the code is wrong or has run out", http.StatusForbidden)
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-
-	if err := m.remember(Machine{Key: clientKey, Name: in.Name, Addresses: mergeAddresses(in.Addresses, nil), Access: o.access, PairedAt: time.Now()}); err != nil {
+	if err == nil && first {
+		err = m.met(clientKey, in.Name)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(pairMessage{Proto: Proto, Name: m.Name(), Addresses: m.Addresses(), Proof: proofOf(o.code, "server", clientKey, m.key)})
+	_ = json.NewEncoder(w).Encode(pairMessage{Proto: Proto, Name: m.Name(), Addresses: m.Addresses(), Proof: proofOf(code, "server", clientKey, m.key)})
+}
+
+var errBadCode = errors.New("the code is wrong or has run out")
+
+// takeOffer checks the proof and, the first time, lets the machine in. Both under
+// one lock: a code grants its access exactly once, so whatever is taken away
+// afterwards stays away, however often the request is repeated.
+func (m *Manager) takeOffer(clientKey string, in pairMessage) (code string, first bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.offer
+	if !o.open(time.Now()) || (o.usedBy != "" && o.usedBy != clientKey) {
+		return "", false, errBadCode
+	}
+	if !goodProof(in.Proof, o.code, "client", clientKey, m.key) {
+		if o.tries++; o.tries >= offerTries {
+			m.offer = nil
+			m.warnf("pairing: too many wrong codes, the code was withdrawn")
+		}
+		return "", false, errBadCode
+	}
+	if o.usedBy != "" {
+		return o.code, false, nil
+	}
+	mc := Machine{Key: clientKey, Name: in.Name, Addresses: mergeAddresses(in.Addresses, nil), Access: o.access, PairedAt: time.Now()}
+	if err := m.store.update(func(d *storeData) error { d.remember(mc); return nil }); err != nil {
+		return "", false, err
+	}
+	o.usedBy = clientKey
+	o.expires = time.Now().Add(repeatLife)
+	time.AfterFunc(repeatLife+time.Second, func() { _ = m.syncListener() })
+	return o.code, true, nil
 }
 
 // Pair uses a code shown on another machine. access is what that machine may do

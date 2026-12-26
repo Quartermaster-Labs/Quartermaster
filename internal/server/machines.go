@@ -31,8 +31,10 @@ import (
 // dashboard request there. The browser keeps talking to this one, so nothing about the
 // other machine has to be reachable, or trusted, by the browser.
 //
-// One hop only: a request that came in over the link is answered here or not at
-// all. Two machines that forward to each other would pass it back and forth.
+// One hop only: a request that came in over the link is never sent on over
+// another one. Two machines that forward to each other would pass it back and
+// forth. The `peers:` of the config are not links: their models are in this
+// machine's own list, so whoever may use its models may use those.
 
 // SetMachines hands the server its paired machines. Call once, before serving.
 func (s *Server) SetMachines(m *link.Manager) { s.machines = m }
@@ -45,6 +47,12 @@ func linkedFrom(r *http.Request) (link.Machine, bool) {
 	m, ok := r.Context().Value(linkedCtxKey{}).(link.Machine)
 	return m, ok
 }
+
+// linkedAddr stands in for the address of every paired machine. It is from the
+// block reserved for documentation, so no check for loopback, a home network or an
+// allowed range takes it for a caller of its own. Never put anything the other
+// machine says here: one that calls itself 127.0.0.1 would pass for this computer.
+const linkedAddr = "192.0.2.1:0"
 
 const refusedLinked = "forbidden: this machine lets yours use its models, not its dashboard"
 
@@ -59,7 +67,7 @@ func (s *Server) ServeLinked(m link.Machine, w http.ResponseWriter, r *http.Requ
 	// loopback (open a file, show a folder dialog, quit). A forwarder in front of
 	// the link port can make a remote machine arrive from 127.0.0.1, so the
 	// address is replaced by one no such check accepts. The log shows the name.
-	r.RemoteAddr = m.Name + ":0"
+	r.RemoteAddr = linkedAddr
 	r.Header.Del("X-Forwarded-For")
 	r.Header.Del("X-Real-Ip")
 	r = r.WithContext(context.WithValue(r.Context(), linkedCtxKey{}, m))
@@ -330,8 +338,10 @@ func (s *Server) handleMachineView(w http.ResponseWriter, r *http.Request) {
 //
 // Whoever may use the models here is not thereby welcome on the other machine,
 // which has let in this one and not its neighbours. Without an API key the
-// address therefore answers this computer only, and a key that is limited to
-// some models here says nothing about the models there.
+// address therefore answers only those who may use the dashboard, who could open
+// the other machine there anyway: this computer, and what -admin-allow or
+// -admin-open adds. A key that is limited to some models here says nothing about
+// the models there.
 func (s *Server) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 	if !s.requireMachines(w, r) {
 		return
@@ -424,7 +434,10 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 			}
 		},
 		ModifyResponse: func(res *http.Response) error {
-			res.Header.Del("Set-Cookie")
+			// What acts on this origin in the browser, or would have it ask for a password.
+			for _, h := range []string{"Set-Cookie", "Clear-Site-Data", "Www-Authenticate", "Strict-Transport-Security", "Service-Worker-Allowed", "Refresh"} {
+				res.Header.Del(h)
+			}
 			if loc := res.Header.Get("Location"); strings.HasPrefix(loc, "/") {
 				res.Header.Set("Location", prefix+loc)
 			}

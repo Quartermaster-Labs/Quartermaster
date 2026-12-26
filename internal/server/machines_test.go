@@ -149,6 +149,24 @@ func TestServer_MachineView(t *testing.T) {
 	assert.Equal(t, 403, machineCall(near, "GET", view+"/running", "", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }).Code)
 }
 
+// The other machine picks its name, so a name must never pass for an address.
+func TestServer_MachineCalledLocalhost(t *testing.T) {
+	for _, name := range []string{"127.0.0.1", "localhost", "::1", "[::1]"} {
+		var addr string
+		s := newTestServer(newEchoRouter("far"), &stubRouter{})
+		h := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			addr = r.RemoteAddr
+			assert.Equal(t, "machine:"+name, clientIP(r))
+		}))
+		s.handler.Store(&h)
+		s.ServeLinked(link.Machine{Name: name, Access: link.AccessFull}, httptest.NewRecorder(), httptest.NewRequest("GET", "/x", nil))
+		host, _, err := net.SplitHostPort(addr)
+		require.NoError(t, err)
+		assert.False(t, isLoopbackIP(host), name)
+		assert.False(t, net.ParseIP(host).IsPrivate(), name)
+	}
+}
+
 func TestServer_MachinesAPI(t *testing.T) {
 	near, _, id := linkedPair(t, link.AccessFull)
 	var got machinesDTO

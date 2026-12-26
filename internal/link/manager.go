@@ -109,6 +109,9 @@ type Manager struct {
 	port      int
 	listenErr error
 	closed    bool
+
+	// pairing holds a place for everyone trying a code right now.
+	pairing chan struct{}
 }
 
 // New loads this machine's key and its paired machines, and starts talking to
@@ -128,7 +131,7 @@ func New(opt Options) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{opt: opt, cert: cert, key: key, store: st, peers: map[string]*peer{}}
+	m := &Manager{opt: opt, cert: cert, key: key, store: st, peers: map[string]*peer{}, pairing: make(chan struct{}, maxPairing)}
 	for _, mc := range st.snapshot().Machines {
 		m.startPeer(mc.Key)
 	}
@@ -259,13 +262,24 @@ func (m *Manager) serveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := keyOf(r.TLS.PeerCertificates[0])
+	if r.URL.Path == pairPath || r.URL.Path == statusPath {
+		// Both are a small message sent in one go.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(pollTimeout))
+	}
 	if r.URL.Path == pairPath {
-		m.servePair(w, r, key)
+		select {
+		case m.pairing <- struct{}{}:
+			defer func() { <-m.pairing }()
+			m.servePair(w, r, key)
+		default:
+			http.Error(w, "too many machines are trying codes", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	mc, ok := m.store.byKey(key)
 	if !ok {
 		w.Header().Set(notPairedHeader, "1")
+		w.Header().Set("Connection", "close")
 		http.Error(w, "this machine is not paired", http.StatusForbidden)
 		return
 	}
@@ -285,6 +299,12 @@ func (m *Manager) serveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer m.untrack(key, &cancel)
+	// Read again now that cut can find this request: its access may have been
+	// taken away since the first look.
+	if mc, ok = m.store.byKey(key); !ok || mc.Access == AccessNone {
+		http.Error(w, "this machine is not paired", http.StatusForbidden)
+		return
+	}
 	m.opt.Serve(mc, w, r.WithContext(ctx))
 }
 
@@ -397,7 +417,8 @@ func (m *Manager) startPeer(key string) {
 		live:      map[*context.CancelFunc]struct{}{},
 	}
 	m.mu.Lock()
-	if m.peers[key] != nil || m.closed {
+	_, known := m.store.byKey(key) // it may have been removed a moment ago
+	if m.peers[key] != nil || m.closed || !known {
 		m.mu.Unlock()
 		cancel()
 		m.Refresh()
@@ -504,8 +525,13 @@ func (m *Manager) remember(mc Machine) error {
 	if err := m.store.update(func(d *storeData) error { d.remember(mc); return nil }); err != nil {
 		return err
 	}
-	m.startPeer(mc.Key)
-	m.opt.Infof("machines: paired with %s", mc.Name)
+	return m.met(mc.Key, mc.Name)
+}
+
+// met starts dealing with a machine that was just added to the store.
+func (m *Manager) met(key, name string) error {
+	m.startPeer(key)
+	m.opt.Infof("machines: paired with %s", cleanName(name))
 	return m.syncListener()
 }
 
