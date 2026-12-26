@@ -19,6 +19,7 @@
   import { modelPath, openModel, useModel, type ModelTab } from "../lib/nav";
   import { tip } from "../lib/tooltip";
   import { ago } from "../lib/when";
+  import ConnectApp from "../components/ConnectApp.svelte";
   import CardStage from "../components/CardStage.svelte";
   import Facts from "../components/Facts.svelte";
   import FireField from "../components/FireField.svelte";
@@ -104,6 +105,7 @@
   $effect(() => {
     if (tab === "parameters") opened = id;
   });
+  let connecting = $state(false);
   let slot = $state<HTMLElement | undefined>();
 </script>
 
@@ -126,6 +128,7 @@
             {#if pinned}<PinOff size={17} />{:else}<Pin size={17} />{/if}
           </button>
         {/if}
+        {#if local}<button class="btn" use:tip={"The address, the model's name and ready settings for pi, OpenCode, Codex and others"} onclick={() => (connecting = true)}>Connect</button>{/if}
         {#if live.loading || $pendingLoads[id]}
           <button class="btn" onclick={() => cancelLoad(id)}>Cancel</button>
         {:else if up}
@@ -257,6 +260,8 @@
     {/if}
   {/if}
 </div>
+
+{#if connecting}<ConnectApp model={id} onclose={() => (connecting = false)} />{/if}
 
 {#snippet sibling(to: string, label: string, gb: number | undefined, on = to === id)}
   {@const m = $models.find((x) => x.id === to)}

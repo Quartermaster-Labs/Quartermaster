@@ -20,6 +20,12 @@ The `/api/...` routes the dashboard uses are deliberately **not** documented her
 curl http://127.0.0.1:1250/v1/models -H "Authorization: Bearer qm-..."
 ```
 
+**`GET /llms.txt`** - how to use this server, in plain text for an agent: addresses, running models with their context size, endpoints. `?model=<model>` adds a test command and settings for common apps. Needs no key, but with API keys in use it names the models only to a caller that sends one, or on this computer. A program that asks for `/` gets the same page.
+
+```
+curl http://127.0.0.1:1250/llms.txt
+```
+
 **`GET /health`**, **`GET /wol-health`** - liveness. Answers `OK` without touching a model.
 
 ```

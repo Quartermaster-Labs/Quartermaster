@@ -81,7 +81,7 @@ func inferencePath(path string) bool {
 	if strings.Contains(path, "//") || slices.Contains(strings.Split(path, "/"), "..") || slices.Contains(strings.Split(path, "/"), ".") {
 		return false
 	}
-	if path == "/health" || strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v/") ||
+	if path == "/health" || path == "/llms.txt" || strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/v/") ||
 		strings.HasPrefix(path, "/sdapi/") || strings.HasPrefix(path, "/sdcpp/") {
 		return true
 	}
@@ -418,6 +418,13 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 		shared.SendResponse(w, r, http.StatusBadRequest, "invalid path")
 		return
 	}
+	base := requestBase(r)
+	if machines := s.machines.Machines(); len(machines) > 0 {
+		if i := slices.IndexFunc(machines, func(m link.State) bool { return m.ID() == st.ID() }); i >= 0 {
+			base += "/m/" + machineSlugs(machines)[i]
+		}
+	}
+	needsKey := len(s.config().RequiredAPIKeys) > 0
 	(&httputil.ReverseProxy{
 		Transport: rt,
 		Rewrite: func(p *httputil.ProxyRequest) {
@@ -431,6 +438,12 @@ func (s *Server) forwardTo(w http.ResponseWriter, r *http.Request, id, prefix st
 				if h == "Cookie" || h == "Authorization" || h == "X-Api-Key" || h == "Origin" || h == "Referer" || strings.HasPrefix(h, "Sec-") {
 					p.Out.Header.Del(h)
 				}
+			}
+			// So the other machine can say under which address it was asked (connect.go).
+			p.Out.Header.Set(callerBaseHeader, base)
+			p.Out.Header.Del(callerKeyHeader)
+			if needsKey {
+				p.Out.Header.Set(callerKeyHeader, "1")
 			}
 		},
 		ModifyResponse: func(res *http.Response) error {

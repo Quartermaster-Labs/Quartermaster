@@ -59,7 +59,9 @@ Auth-gated but **not** model-dispatched (`discoveryChain`):
 
 ## Catalog, ops and UI
 
-- `GET /logs`, `/logs/stream[/{logMonitorID...}]`; `GET /health`, `/wol-health`, `/{$}` redirect;
+- `GET /logs`, `/logs/stream[/{logMonitorID...}]`; `GET /health`, `/wol-health`, `/{$}` (redirect for a
+  browser, `/llms.txt` for a program); `GET /llms.txt` (open), `GET /api/connect?model=` (admin): connecting an app,
+  `connect.go`;
   `GET /ui/`, `/favicon.ico` (embedded SPA); `GET /metrics` (Prometheus); `GET /unload`,
   `/running`; `GET /upstream`, `/upstream/{upstreamPath...}`.
 - `POST /api/models/unload[/{model...}]`; `GET /api/events`, `/api/metrics`, `/api/performance`,

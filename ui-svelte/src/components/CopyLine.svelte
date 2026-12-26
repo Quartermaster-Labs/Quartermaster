@@ -1,11 +1,12 @@
 <script lang="ts">
   // Something to paste elsewhere, with the button that copies it.
   import { Check, Copy } from "lucide-svelte";
+  import { copyText } from "../lib/copy";
   import { tip } from "../lib/tooltip";
   let { text, label = "Copy", class: cls = "" }: { text: string; label?: string; class?: string } = $props();
   let copied = $state(false);
   async function copy(): Promise<void> {
-    await navigator.clipboard.writeText(text);
+    if (!(await copyText(text))) return;
     copied = true;
     setTimeout(() => (copied = false), 1400);
   }

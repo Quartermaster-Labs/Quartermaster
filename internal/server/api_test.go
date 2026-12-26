@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/quartermaster-labs/quartermaster/internal/config"
@@ -59,12 +60,16 @@ func TestServer_HandleListModels(t *testing.T) {
 // silently broke three catalog tests.
 func TestServer_DisplayNameIsPublicID(t *testing.T) {
 	s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
-	s.cfg.Store(&config.Config{
-		Models: map[string]config.ModelConfig{
-			"qwen3-35b-a3b-q4": {Name: "qwen-primary"},
-			"plain":            {},
-		},
-	})
+	// The alias is what makes the name route; the generated config writes both.
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+models:
+  qwen3-35b-a3b-q4: {cmd: "x --port ${PORT}", name: qwen-primary, aliases: [qwen-primary]}
+  plain: {cmd: "x --port ${PORT}"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cfg.Store(&cfg)
 
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))

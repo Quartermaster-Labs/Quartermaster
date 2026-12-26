@@ -63,6 +63,7 @@ describes: see the subsystem table in [`CLAUDE.md`](../CLAUDE.md).
 
 ## API & other machines
 
+- [Connect an app or coding agent](connect-apps.md)
 - [Connected machines](machines.md)
 - [HTTP API reference](http-api.md)
 - [API keys and access](api-keys.md)

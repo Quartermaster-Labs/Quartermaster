@@ -3,7 +3,7 @@
   export interface DialogTab {
     id: string;
     label: string;
-    icon: typeof X;
+    icon?: typeof X;
   }
   // Escape is for the one in front.
   const stack: object[] = [];
@@ -102,7 +102,7 @@
           <div class="qm-side-list pretty-scroll">
             <div>
               {#each tabs ?? [] as t (t.id)}
-                <button type="button" class="qm-side-row" aria-current={t.id === tab ? "page" : undefined} onclick={() => (tab = t.id)}><t.icon size={16} class="shrink-0" />{t.label}</button>
+                <button type="button" class="qm-side-row" aria-current={t.id === tab ? "page" : undefined} onclick={() => (tab = t.id)}>{#if t.icon}<t.icon size={16} class="shrink-0" />{/if}{t.label}</button>
               {/each}
             </div>
           </div>

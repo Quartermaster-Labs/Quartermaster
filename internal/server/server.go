@@ -160,6 +160,10 @@ type Server struct {
 	// See playground.go.
 	playground *Playground
 
+	// listenAddr is the main address this server is bound to, "" when nobody said
+	// (connect.go).
+	listenAddr string
+
 	shutdownCtx  context.Context
 	shutdownFn   context.CancelFunc
 	shuttingDown atomic.Bool
@@ -885,7 +889,7 @@ func (s *Server) localPeerHandler(w http.ResponseWriter, r *http.Request) {
 		s.proxylog.Debugf("dispatch: using peer for model: %s", data.ModelID)
 		s.peer.ServeHTTP(w, r)
 	default:
-		shared.SendError(w, r, router.ErrNoRouterFound)
+		shared.SendResponse(w, r, http.StatusNotFound, fmt.Sprintf("no model called %q here. GET /v1/models lists them, GET /llms.txt explains this server", data.Model))
 	}
 }
 
@@ -1021,7 +1025,11 @@ func (s *Server) routes() {
 
 	mux.HandleFunc("GET /health", handleHealth)
 	mux.HandleFunc("GET /wol-health", handleHealth)
-	mux.HandleFunc("GET /{$}", handleRootRedirect)
+	mux.HandleFunc("GET /{$}", s.handleRoot)
+	// How to use this server, for agents (connect.go). Open like /health: with API
+	// keys in use it names no model to a caller without one.
+	mux.HandleFunc("GET /llms.txt", s.handleLLMsTxt)
+	mux.Handle("GET /api/connect", adminChain.ThenFunc(s.handleConnect))
 
 	// Embedded UI. Admin-gated: the dashboard drives every unauthenticated ops
 	// endpoint, so serving it to a remote host would be handing out the keys.
@@ -1265,7 +1273,7 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/extra-models", adminChain.ThenFunc(s.handleExtraModelsGet))
 	mux.Handle("PUT /api/extra-models", adminChain.ThenFunc(s.handleExtraModelsPut))
 
-	var h http.Handler = chain.New(CreateRequestLogMiddleware(s.proxylog), CreateCORSMiddleware(), s.createSiteGuardMiddleware()).Then(mux)
+	var h http.Handler = chain.New(CreateRequestLogMiddleware(s.proxylog), CreateCORSMiddleware(), s.createSiteGuardMiddleware()).Then(explainNotFound(mux))
 	s.handler.Store(&h)
 }
 

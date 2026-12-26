@@ -14,9 +14,9 @@ var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 // skipInterfaces are virtual networks that end inside this machine.
 var skipInterfaces = []string{"vethernet", "docker", "br-", "veth", "virbr", "vmnet", "virtualbox", "vmware", "podman", "lxc"}
 
-// localAddresses lists where another machine may reach this one, best first:
+// LocalAddresses lists where another machine may reach this one, best first:
 // Tailscale addresses, which work from anywhere, then the home network.
-func localAddresses(port int) []string {
+func LocalAddresses(port int) []string {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil

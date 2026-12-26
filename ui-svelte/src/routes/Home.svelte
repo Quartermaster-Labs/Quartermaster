@@ -11,7 +11,9 @@
   import type { Model } from "../lib/types";
   import { modelCategory } from "../lib/modelUtils";
   import { speeds } from "../lib/speeds";
+  import { tip } from "../lib/tooltip";
   import { ago } from "../lib/when";
+  import ConnectApp from "../components/ConnectApp.svelte";
   import CardStage from "../components/CardStage.svelte";
   import FireField from "../components/FireField.svelte";
   import MachineFacts from "../components/MachineFacts.svelte";
@@ -20,6 +22,7 @@
   import RequestList from "../components/RequestList.svelte";
   import Split from "../components/Split.svelte";
 
+  let connecting = $state("");
   const title = $derived($appTitle && $appTitle !== "Quartermaster" ? $appTitle : $versionInfo.host || "Home");
   // Measured, so it adds up with the bar above it; the plan only until there is a reading.
   function takes(m: Model): string {
@@ -53,6 +56,7 @@
         <ModelPick model={m} note={says(m.id)} lit={a?.mode !== "idle"}>
           <FireField mode={a?.mode ?? "idle"} progress={a?.progress} tps={a?.tps} tokens={a?.tokens} pitch={6} history={[0]} class="h-[34px] min-w-0 flex-1 snug:hidden" />
           <span class="w-20 shrink-0 text-right text-sm snug:ml-auto">{takes(m)}</span>
+          <button class="btn shrink-0" use:tip={"The address, the model's name and ready settings for pi, OpenCode, Codex and others"} onclick={() => (connecting = m.id)}>Connect</button>
           {#if m.state === "starting"}
             <button class="btn w-20 shrink-0 justify-center" onclick={() => cancelLoad(m.id)}>Cancel</button>
           {:else}
@@ -96,3 +100,5 @@
     {#snippet side()}<MachineFacts />{/snippet}
   </Split>
 </div>
+
+{#if connecting}<ConnectApp model={connecting} onclose={() => (connecting = "")} />{/if}
