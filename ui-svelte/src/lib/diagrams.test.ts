@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { diagramBlocks } from "./diagrams";
 
 // jsdom has no SVG layout, so mermaid's draw stage always throws here
@@ -56,8 +56,9 @@ describe("diagramBlocks", () => {
     watch.observe(document.body, { childList: true });
 
     const action = diagramBlocks(node);
-    // Long enough to outlast every retry (300ms + 600ms of backoff).
-    await new Promise((r) => setTimeout(r, 2500));
+    // "error" is set once every retry has failed. Waited for rather than timed:
+    // loading mermaid alone can take seconds on a busy machine.
+    await vi.waitFor(() => expect(code.getAttribute("data-diagram")).toBe("error"), { timeout: 15000, interval: 50 });
 
     watch.disconnect();
     expect(parked).toEqual([]);
