@@ -38,6 +38,10 @@ type variantDTO struct {
 	// 0 => the model's.
 	ListenPort       int `json:"listenPort"`
 	ConcurrencyLimit int `json:"concurrencyLimit"`
+	// StripParams ("none" drops the model's list) and SetParams, laid over the
+	// model's. SetParams is text, one `name: value` per line.
+	StripParams string `json:"stripParams"`
+	SetParams   string `json:"setParams"`
 	// Engine knobs (variant carries the full launch shape; zero/empty => inherit).
 	KvInRam    bool   `json:"kvInRam"`
 	CpuOffload int    `json:"cpuOffload"`
@@ -109,6 +113,7 @@ type variantDTO struct {
 	ClipGPath       string  `json:"clipGPath"`
 	T5Path          string  `json:"t5Path"`
 	TextEncoderPath string  `json:"textEncoderPath"`
+	AudioVaePath    string  `json:"audioVaePath"`
 	OffloadToCpu    string  `json:"offloadToCpu"`
 	TeOnCpu         string  `json:"teOnCpu"`
 	VaeOnCpu        string  `json:"vaeOnCpu"`
@@ -122,6 +127,8 @@ type variantDTO struct {
 	DefaultSampler  string  `json:"defaultSampler"`
 	DefaultWidth    int     `json:"defaultWidth"`
 	DefaultHeight   int     `json:"defaultHeight"`
+	DefaultFrames   int     `json:"defaultFrames"` // video only, like fps
+	DefaultFps      int     `json:"defaultFps"`
 	// Strata knobs (a Strata model's variant); empty/0 => inherit the model's.
 	StrataKv         string  `json:"strataKv,omitempty"`
 	StrataMtp        string  `json:"strataMtp,omitempty"`
@@ -202,9 +209,12 @@ type overrideDTO struct {
 	Skip     bool         `json:"skip"`
 	// ListenPort also serves the model on a port of its own; ConcurrencyLimit is
 	// how many requests are passed on at once. 0 => unset.
-	ListenPort       int   `json:"listenPort"`
-	ConcurrencyLimit int   `json:"concurrencyLimit"`
-	SlotCache        *bool `json:"slotCache"` // opt this model into on-disk slot KV persistence; nil/absent => OFF (opt-in)
+	ListenPort       int `json:"listenPort"`
+	ConcurrencyLimit int `json:"concurrencyLimit"`
+	// Request parameters: fields removed from and set on every request.
+	StripParams string `json:"stripParams"`
+	SetParams   string `json:"setParams"`
+	SlotCache   *bool  `json:"slotCache"` // opt this model into on-disk slot KV persistence; nil/absent => OFF (opt-in)
 	// SlotCachePreamble opts the model out of the preamble (shared system+tools
 	// seed) half only, keeping conversation snapshots. nil/absent => on.
 	SlotCachePreamble *bool `json:"slotCachePreamble"`
@@ -278,6 +288,7 @@ type overrideDTO struct {
 	ClipGPath       string `json:"clipGPath"`
 	T5Path          string `json:"t5Path"`
 	TextEncoderPath string `json:"textEncoderPath"`
+	AudioVaePath    string `json:"audioVaePath"`
 	OffloadToCpu    string `json:"offloadToCpu"`
 	TeOnCpu         string `json:"teOnCpu"`
 	VaeOnCpu        string `json:"vaeOnCpu"`
@@ -304,6 +315,8 @@ type overrideDTO struct {
 	DefaultSampler           string  `json:"defaultSampler"`
 	DefaultWidth             int     `json:"defaultWidth"`
 	DefaultHeight            int     `json:"defaultHeight"`
+	DefaultFrames            int     `json:"defaultFrames"` // video only, like fps
+	DefaultFps               int     `json:"defaultFps"`
 }
 
 type modelConfigResp struct {
@@ -454,6 +467,7 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		Ub: v.Ub, Dry: v.Dry, CtxCheckpoints: v.CtxCheckpoints,
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		ListenPort: v.ListenPort, ConcurrencyLimit: v.ConcurrencyLimit,
+		StripParams: v.StripParams, SetParams: autogen.SetParamsText(v.SetParams),
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
@@ -469,10 +483,10 @@ func variantToDTO(v autogen.VariantSpec) variantDTO {
 		RopeScaling: v.RopeScaling, RopeScale: v.RopeScale, RopeFreqBase: v.RopeFreqBase, YarnOrigCtx: v.YarnOrigCtx,
 		SplitMode: v.SplitMode, TensorSplit: v.TensorSplit, MainGpu: v.MainGpu, OverrideTensor: v.OverrideTensor,
 		VaePath: v.VaePath, ClipLPath: v.ClipLPath, ClipGPath: v.ClipGPath,
-		T5Path: v.T5Path, TextEncoderPath: v.TextEncoderPath,
+		T5Path: v.T5Path, TextEncoderPath: v.TextEncoderPath, AudioVaePath: v.AudioVaePath,
 		OffloadToCpu: v.OffloadToCpu, TeOnCpu: v.TeOnCpu, VaeOnCpu: v.VaeOnCpu, VaeTiling: v.VaeTiling, TemporalTiling: v.TemporalTiling, StreamLayers: v.StreamLayers, DiffusionFa: v.DiffusionFa, RefEdit: v.RefEdit,
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
-		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
+		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight, DefaultFrames: v.DefaultFrames, DefaultFps: v.DefaultFps,
 		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
 		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB, StrataKvResident: v.StrataKvResident,
 	}
@@ -541,6 +555,7 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		Loras:            toLoraRefDTOs(o.Loras),
 		Unlisted:         o.Unlisted, Skip: o.Skip, SlotCache: o.SlotCache,
 		ListenPort: o.ListenPort, ConcurrencyLimit: o.ConcurrencyLimit,
+		StripParams: o.StripParams, SetParams: autogen.SetParamsText(o.SetParams),
 		SlotCachePreamble: o.SlotCachePreamble,
 		CtxVariants:       o.CtxVariants, CtxCheckpoints: o.CtxCheckpoints,
 		PreserveThinking: o.PreserveThinking,
@@ -558,14 +573,14 @@ func toOverrideDTO(o autogen.Override) *overrideDTO {
 		SplitMode: o.SplitMode, TensorSplit: o.TensorSplit, MainGpu: o.MainGpu, OverrideTensor: o.OverrideTensor,
 		AudioDevice: o.AudioDevice, AudioWeightType: o.AudioWeightType,
 		VaePath: o.VaePath, ClipLPath: o.ClipLPath, ClipGPath: o.ClipGPath,
-		T5Path: o.T5Path, TextEncoderPath: o.TextEncoderPath,
+		T5Path: o.T5Path, TextEncoderPath: o.TextEncoderPath, AudioVaePath: o.AudioVaePath,
 		OffloadToCpu: o.OffloadToCpu, TeOnCpu: o.TeOnCpu, VaeOnCpu: o.VaeOnCpu, VaeTiling: o.VaeTiling, TemporalTiling: o.TemporalTiling, StreamLayers: o.StreamLayers, DiffusionFa: o.DiffusionFa, RefEdit: o.RefEdit,
 		PromptEnhancer:           o.PromptEnhancer,
 		PromptEnhancerEdit:       o.PromptEnhancerEdit,
 		PromptEnhancerPrompt:     o.PromptEnhancerPrompt,
 		PromptEnhancerEditPrompt: o.PromptEnhancerEditPrompt,
 		DefaultSteps:             o.DefaultSteps, DefaultCfg: o.DefaultCfg, DefaultSampler: o.DefaultSampler,
-		DefaultWidth: o.DefaultWidth, DefaultHeight: o.DefaultHeight,
+		DefaultWidth: o.DefaultWidth, DefaultHeight: o.DefaultHeight, DefaultFrames: o.DefaultFrames, DefaultFps: o.DefaultFps,
 	}
 	for _, v := range o.Variants {
 		dto.Variants = append(dto.Variants, variantToDTO(v))
@@ -580,6 +595,7 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		Ub: v.Ub, Dry: v.Dry, CtxCheckpoints: v.CtxCheckpoints,
 		Unlisted: v.Unlisted, PreserveThinking: v.PreserveThinking, SlotCache: v.SlotCache,
 		ListenPort: v.ListenPort, ConcurrencyLimit: v.ConcurrencyLimit,
+		StripParams: strings.TrimSpace(v.StripParams), SetParams: setParamsOf(v.SetParams),
 		KvInRam: v.KvInRam, CpuOffload: v.CpuOffload,
 		FlashAttn: v.FlashAttn, Mmap: v.Mmap, Mlock: v.Mlock,
 		Threads: v.Threads, Parallel: v.Parallel, CustomArgs: v.CustomArgs, ExtraArgs: v.ExtraArgs, Env: v.Env,
@@ -595,10 +611,10 @@ func toVariantSpec(v variantDTO) autogen.VariantSpec {
 		RopeScaling: v.RopeScaling, RopeScale: v.RopeScale, RopeFreqBase: v.RopeFreqBase, YarnOrigCtx: v.YarnOrigCtx,
 		SplitMode: v.SplitMode, TensorSplit: v.TensorSplit, MainGpu: v.MainGpu, OverrideTensor: v.OverrideTensor,
 		VaePath: v.VaePath, ClipLPath: v.ClipLPath, ClipGPath: v.ClipGPath,
-		T5Path: v.T5Path, TextEncoderPath: v.TextEncoderPath,
+		T5Path: v.T5Path, TextEncoderPath: v.TextEncoderPath, AudioVaePath: v.AudioVaePath,
 		OffloadToCpu: v.OffloadToCpu, TeOnCpu: v.TeOnCpu, VaeOnCpu: v.VaeOnCpu, VaeTiling: v.VaeTiling, TemporalTiling: v.TemporalTiling, StreamLayers: v.StreamLayers, DiffusionFa: v.DiffusionFa, RefEdit: v.RefEdit,
 		DefaultSteps: v.DefaultSteps, DefaultCfg: v.DefaultCfg, DefaultSampler: v.DefaultSampler,
-		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight,
+		DefaultWidth: v.DefaultWidth, DefaultHeight: v.DefaultHeight, DefaultFrames: v.DefaultFrames, DefaultFps: v.DefaultFps,
 		StrataKv: v.StrataKv, StrataMtp: v.StrataMtp, StrataSpec: v.StrataSpec,
 		StrataPrefill: v.StrataPrefill, StrataRamKeepGiB: v.StrataRamKeepGiB, StrataKvResident: v.StrataKvResident,
 	}
@@ -678,6 +694,8 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.SlotCachePreamble = body.SlotCachePreamble
 	ov.ListenPort = body.ListenPort
 	ov.ConcurrencyLimit = body.ConcurrencyLimit
+	ov.StripParams = strings.TrimSpace(body.StripParams)
+	ov.SetParams = setParamsOf(body.SetParams)
 	ov.CtxVariants = body.CtxVariants
 	ov.CtxCheckpoints = body.CtxCheckpoints
 	ov.AudioDevice = body.AudioDevice
@@ -732,6 +750,7 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.ClipGPath = strings.TrimSpace(body.ClipGPath)
 	ov.T5Path = strings.TrimSpace(body.T5Path)
 	ov.TextEncoderPath = strings.TrimSpace(body.TextEncoderPath)
+	ov.AudioVaePath = strings.TrimSpace(body.AudioVaePath)
 	ov.OffloadToCpu = body.OffloadToCpu
 	ov.TeOnCpu = body.TeOnCpu
 	ov.VaeOnCpu = body.VaeOnCpu
@@ -749,6 +768,8 @@ func applyOverrideFields(ov *autogen.Override, body overrideDTO) {
 	ov.DefaultSampler = strings.TrimSpace(body.DefaultSampler)
 	ov.DefaultWidth = body.DefaultWidth
 	ov.DefaultHeight = body.DefaultHeight
+	ov.DefaultFrames = max(body.DefaultFrames, 0)
+	ov.DefaultFps = max(body.DefaultFps, 0)
 	ov.Variants = ov.Variants[:0]
 	for _, v := range body.Variants {
 		ov.Variants = append(ov.Variants, toVariantSpec(v))
@@ -807,6 +828,12 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	}
 	if p.ConcurrencyLimit > 0 {
 		ov.ConcurrencyLimit = p.ConcurrencyLimit
+	}
+	if strings.TrimSpace(p.StripParams) != "" {
+		ov.StripParams = strings.TrimSpace(p.StripParams)
+	}
+	if m := setParamsOf(p.SetParams); m != nil {
+		ov.SetParams = m
 	}
 	if p.KvInRam {
 		ov.KvInRam = true
@@ -978,6 +1005,9 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	if strings.TrimSpace(p.TextEncoderPath) != "" {
 		ov.TextEncoderPath = strings.TrimSpace(p.TextEncoderPath)
 	}
+	if strings.TrimSpace(p.AudioVaePath) != "" {
+		ov.AudioVaePath = strings.TrimSpace(p.AudioVaePath)
+	}
 	if p.OffloadToCpu != "" {
 		ov.OffloadToCpu = p.OffloadToCpu
 	}
@@ -1017,6 +1047,19 @@ func applyVariantPatch(ov *autogen.Override, p variantDTO) {
 	if p.DefaultHeight != 0 {
 		ov.DefaultHeight = p.DefaultHeight
 	}
+	if p.DefaultFrames > 0 {
+		ov.DefaultFrames = p.DefaultFrames
+	}
+	if p.DefaultFps > 0 {
+		ov.DefaultFps = p.DefaultFps
+	}
+}
+
+// setParamsOf reads the setParams text. A save has refused bad text already
+// (requestParamsErr); a preview of half-typed text just goes without.
+func setParamsOf(text string) map[string]any {
+	m, _ := autogen.ParseSetParams(text)
+	return m
 }
 
 // blankToEmpty collapses an all-whitespace string to "", leaving anything else

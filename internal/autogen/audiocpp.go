@@ -38,6 +38,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
 )
 
 // audioCppKind is the registry kind for an audio.cpp build. The aliases are the
@@ -365,6 +367,21 @@ var audioCppCompanions = map[string]audioCppCompanion{
 	},
 }
 
+// AudioCppMainFile is the gguf discovery found an audio.cpp model by, which is what
+// its override is matched against. A family that loads from a folder is served with
+// the folder as its path, and a setting stored under that would match no row.
+func AudioCppMainFile(a config.AudioCppConfig) string {
+	if c, ok := audioCppCompanions[a.Family]; ok {
+		if f := a.SessionOptions[c.mainOption]; f != "" {
+			return strings.TrimSuffix(a.Path, "/") + "/" + f
+		}
+	}
+	if anchor, ok := audioCppDirFamilies[a.Family]; ok {
+		return strings.TrimSuffix(a.Path, "/") + "/" + anchor
+	}
+	return a.Path
+}
+
 // audioCppMusicOverheadGB is audioCppOverheadGB for a music generator: a song
 // is minutes of audio latent plus a vocoder decode over all of it, which is not
 // the working set of a sentence of speech. A first estimate, to be replaced by
@@ -454,7 +471,11 @@ func AudioCppFamilySupport(family string) (task string, known bool) {
 // launches the model (resolution is filtered to audio.cpp rows anyway), and a
 // class of their own would add a default-star slot to the backends page that
 // could only ever hold the same build.
-func audioCppClass(family string) string {
+func audioCppClass(family string) string { return AudioCppClass(family) }
+
+// AudioCppClass is audioCppClass for the config editor, which filters its
+// backend picker by the class generation resolves with.
+func AudioCppClass(family string) string {
 	if audioCppTask(family) == "asr" {
 		return "asr"
 	}

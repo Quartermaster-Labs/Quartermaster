@@ -74,6 +74,24 @@ func TestServer_modelGguf_audioCppBlock(t *testing.T) {
 // A Strata model and its variants share their run config as the catalog family,
 // so the Models table shows the variants as pills on one row. modelGguf must
 // still answer "" for them: the delete route removes what it names.
+// Two quants of a folder-loaded audio.cpp model share their folder, and must not
+// share a row: the settings page of the second edited the first.
+func TestServer_catalogFamily_audioCppFolder(t *testing.T) {
+	quant := func(f string) config.ModelConfig {
+		return config.ModelConfig{Cmd: "audiocpp_server --port 1", AudioCpp: config.AudioCppConfig{
+			Family: "yue2", Path: "D:/m/Yue2", SessionOptions: map[string]string{"yue2.model_gguf": f},
+		}}
+	}
+	for _, f := range []string{"yue2-3b-bf16.gguf", "yue2-3b-q8_0.gguf"} {
+		if got := catalogFamily(quant(f)); got != "D:/m/Yue2/"+f {
+			t.Errorf("catalogFamily(%s) = %q, want its own file", f, got)
+		}
+	}
+	if got := modelGguf(quant("x.gguf")); got != "D:/m/Yue2" {
+		t.Errorf("modelGguf = %q, want the folder the delete route refuses", got)
+	}
+}
+
 func TestServer_catalogFamily_strataRunConfig(t *testing.T) {
 	src := "E:/Strata/install/qwen4.json"
 	base := config.ModelConfig{Cmd: "strata.cmd serve --port 1", Strata: config.StrataConfig{Source: src, MaxContext: 262144}}

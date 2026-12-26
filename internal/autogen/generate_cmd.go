@@ -807,6 +807,12 @@ func plainCmd(cmd string) (ComposedCmd, error) {
 // needs: the generated command, the effective one a save would produce, and
 // per-token provenance for rendering it.
 func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (ComposedCmd, error) {
+	// The name the emitter works from. Families, edit models and prompt enhancers
+	// are told apart by it; a caller with only a path falls back to that.
+	name := row.ID
+	if name == "" {
+		name = row.FullPath
+	}
 	// SAM models render a sam3_server command (no metadata; matched by IsSam).
 	if row.IsSam {
 		return plainCmd(strings.Join(samCmdLines(s, row, &ov), " "))
@@ -840,13 +846,13 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		// provenance: the editor's panes light up for a diffusion model exactly
 		// as they do for llama-server, instead of falling back to plainCmd's
 		// bare string, which owns no knobs and badges nothing on the form.
-		cmd, _, _, _, _ := imageCmdLines(s, row, &ov, effectiveImageArch(meta), row.FullPath, meta.CondHidden, vid)
+		cmd, _, _, _, _ := imageCmdLines(s, row, &ov, effectiveImageArch(meta), name, meta.CondHidden, vid)
 		cmd.Issues = validateComposedWith(SdFlags, cmd, imageExe(s, &ov))
 		return cmd, nil
 	}
 	// Diffusion models render an sd-server command, not a llama-server one.
 	if imgArch := effectiveImageArch(meta); isImageArch(imgArch) {
-		cmd, _, _, _, _ := imageCmdLines(s, row, &ov, imgArch, row.FullPath, meta.CondHidden, videoInfo{})
+		cmd, _, _, _, _ := imageCmdLines(s, row, &ov, imgArch, name, meta.CondHidden, videoInfo{})
 		cmd.Issues = validateComposedWith(SdFlags, cmd, imageExe(s, &ov))
 		return cmd, nil
 	}
@@ -898,6 +904,10 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 	}
 	// Same default as emitModel — this used to hardcode q8_0 with no MoE branch,
 	// so the editor previewed a KV type the emitted config never used.
+	peDir, _, isPE := promptEnhancerName(row.ID)
+	if isPE && ov.Ctx == 0 {
+		ov.Ctx = enhancerCtx
+	}
 	soloTarget := s.TargetVramGB
 	if ov.VramTargetGB > 0 {
 		soloTarget = ov.VramTargetGB
@@ -947,6 +957,12 @@ func RenderSoloCmdLayers(s Settings, meta Metadata, row GgufRow, ov Override) (C
 		pin := strings.ToLower(strings.TrimSpace(ov.Mmproj))
 		if pin == "" {
 			pin = "ram"
+			// A prompt enhancer sees a picture on every call or never (generate.go).
+			if isPE && peDir == PEDirText {
+				pin = "none"
+			} else if isPE {
+				pin = "gpu"
+			}
 		}
 		if pin = resolveMmprojPin(pin, ov, nil, s.ServerExe, func() {}); pin != "none" {
 			prof.placeMmproj(pin, MmprojVramGB(mPath, mSize, s))

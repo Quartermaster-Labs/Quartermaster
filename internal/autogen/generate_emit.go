@@ -610,7 +610,8 @@ func writeDisplayName(b *strings.Builder, s Settings, id string) {
 }
 
 // writeAccess emits how a model is reached: a port of its own beside the main
-// address, and how many requests it takes at once. Every emitter calls it.
+// address, how many requests it takes at once, and what is changed in them on the
+// way. Every emitter calls it.
 func writeAccess(b *strings.Builder, ov *Override) {
 	if ov == nil {
 		return
@@ -621,9 +622,11 @@ func writeAccess(b *strings.Builder, ov *Override) {
 	if ov.ConcurrencyLimit > 0 {
 		fmt.Fprintf(b, "    concurrencyLimit: %d\n", ov.ConcurrencyLimit)
 	}
+	writeRequestParams(b, ov)
 }
 
-// mergeAccess lays a variant's own port and limit over the model's.
+// mergeAccess lays a variant's own port, limit and request parameters over the
+// model's.
 func mergeAccess(o *Override, v VariantSpec) {
 	if v.ListenPort > 0 {
 		o.ListenPort = v.ListenPort
@@ -631,6 +634,7 @@ func mergeAccess(o *Override, v VariantSpec) {
 	if v.ConcurrencyLimit > 0 {
 		o.ConcurrencyLimit = v.ConcurrencyLimit
 	}
+	mergeRequestParams(o, v)
 }
 
 func emitProfile(b *strings.Builder, s Settings, meta Metadata, row GgufRow, prof profile, ctx, ngl, ncpuMoe int, plan LoadPlan, kvK, kvV string, kvInRam bool, ov *Override) {

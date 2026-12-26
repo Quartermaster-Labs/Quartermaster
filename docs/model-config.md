@@ -19,10 +19,25 @@ Parameters have the names their engine uses. Point at a name for the flag it set
 
 The number on a slider is its knob: drag it, or use the arrow keys. **Automatic** above a slider hands the choice back to Quartermaster.
 
-All of them are on one page, in sections: **Basic** (what you change most), **Prompt cache and sessions**, **Reasoning and sampling**, **Speed**, **Memory and devices**, **Files**, **RoPE and SWA**, **Access** (name, port, request limit, visibility) and **Launch** (your own arguments and the final command). Which ones appear depends on the kind of model and its **Backend**, the program that runs it (llama.cpp, vLLM, ...). Settings are stored per backend. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
+All of them are on one page, in sections: **Basic** (what you change most), **Prompt cache and sessions**, **Reasoning and sampling**, **Speed**, **Memory and devices**, **Files**, **RoPE and SWA**, **Access and requests** (name, port, request limit, visibility, and rules for what apps send) and **Launch** (your own arguments and the final command). Which ones appear depends on the kind of model and its **Backend**, the program that runs it (llama.cpp, vLLM, ...). Settings are stored per backend. Speculative decoding and parallel slots each have their own article (**Speculative decoding**, **Serving several users at once**).
 
 - **Custom launch arguments**: your own flags, for anything the page does not model. If the backend accepts it, you can set it here. A flag typed here wins over the control for the same thing, which is then dimmed and shows the flag. **Final launch arguments** shows the complete command.
 
 **Save** applies the changes. A running model keeps answering with its old settings, and the new ones are used from its next load. **Reset** removes everything set by hand. Leaving with unsaved changes asks whether to save or discard them.
+
+## Changing what apps send
+
+Two parameters under **Access and requests** edit every JSON request before the model sees it (a form with an uploaded file is passed on as it is). They need no reload of the model:
+
+- **Strip params**: request fields to remove, separated by commas. `temperature, top_p` makes the model use its own sampling whatever the app asks for.
+- **Set params**: fields to set, one per line, over what the app sent. Nested fields work too:
+
+```
+top_k: 20
+chat_template_kwargs:
+  enable_thinking: false
+```
+
+`model` can be neither removed nor set. On a variant, **Set params** is added to Default's and **Strip params** replaces Default's (`none` strips nothing).
 
 The other tabs of the page are **Now** (what the model is doing, its speed, how full its context is, and the command it was started with), **Requests** and **Log**.

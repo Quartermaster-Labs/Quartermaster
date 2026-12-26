@@ -345,6 +345,9 @@ func (s *Server) modelStatus() []apiModel {
 		ctxSize, slots := perSlotCtx(info)
 		gguf := modelGguf(mc)
 		family := catalogFamily(mc)
+		if !mc.AudioCpp.Empty() {
+			gguf = family // the block may name a folder, which has no size or quant
+		}
 		quantName, quantLabel, modelKey, familyKey := modelKeys(gguf, id)
 		modelKey = engineScopedKey(modelKey, mc)
 		models = append(models, apiModel{

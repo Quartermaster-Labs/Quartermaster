@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/quartermaster-labs/quartermaster/internal/config"
 )
 
 // audioCppSettings is a fleet with one installed audio.cpp build of the given
@@ -654,6 +656,22 @@ func TestAudioCppFlavour_Rocm(t *testing.T) {
 		s := Settings{Backends: []BackendEntry{{ID: "a", Kind: "audiocpp", Variant: v}}}
 		if got := audioCppFlavour(s, "a"); got != "hip" {
 			t.Errorf("variant %q: flavour = %q, want hip", v, got)
+		}
+	}
+}
+
+// A folder model's settings must be stored under the file its row is matched by.
+func TestAudioCppMainFile(t *testing.T) {
+	for _, tc := range []struct {
+		in   config.AudioCppConfig
+		want string
+	}{
+		{config.AudioCppConfig{Family: "yue2", Path: "D:/m/YuE2", SessionOptions: map[string]string{"yue2.model_gguf": "a-q8_0.gguf"}}, "D:/m/YuE2/a-q8_0.gguf"},
+		{config.AudioCppConfig{Family: "minimax_music3", Path: "D:/m/MM3"}, "D:/m/MM3/vocoder.gguf"},
+		{config.AudioCppConfig{Family: "qwen3_asr", Path: "D:/m/asr.gguf"}, "D:/m/asr.gguf"},
+	} {
+		if got := AudioCppMainFile(tc.in); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.in.Family, got, tc.want)
 		}
 	}
 }

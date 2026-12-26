@@ -347,6 +347,8 @@ export interface ModelVariant {
   slotCache?: boolean | null; // null/undefined => inherit model-wide; true/false explicit
   listenPort?: number; // 0/absent => the model's
   concurrencyLimit?: number;
+  stripParams?: string; // "none" drops the model's
+  setParams?: string; // laid over the model's
   // Strata knobs (a Strata variant only; same meaning as on ModelOverride).
   // Blank/0 => inherit the model-wide value; strataMtp "off" turns the head off.
   strataKv?: string;
@@ -427,6 +429,7 @@ export interface ModelVariant {
   clipGPath?: string;
   t5Path?: string;
   textEncoderPath?: string;
+  audioVaePath?: string;
   offloadToCpu?: string;
   teOnCpu?: string;
   vaeOnCpu?: string;
@@ -440,6 +443,8 @@ export interface ModelVariant {
   defaultSampler?: string;
   defaultWidth?: number;
   defaultHeight?: number;
+  defaultFrames?: number; // video only, like fps
+  defaultFps?: number;
 }
 
 // LoraRef is one attached LoRA adapter. A bare `path` resolves against the LLM
@@ -549,6 +554,8 @@ export interface ModelOverride {
   slotCache?: boolean; // opt this model into on-disk slot KV persistence
   listenPort?: number; // also serve it on a port of its own; 0 => main address only
   concurrencyLimit?: number; // requests passed on at once; 0 => the scheduler's default
+  stripParams?: string; // request fields removed, comma list
+  setParams?: string; // request fields set, one `name: value` per line
   // Preamble (shared system+tools seed) half only. undefined/null => on for a
   // model that set slotCache; false => conversation snapshots but never mint a
   // preamble cache for it.
@@ -618,6 +625,7 @@ export interface ModelOverride {
   clipGPath?: string;
   t5Path?: string;
   textEncoderPath?: string;
+  audioVaePath?: string;
   // Placement tri-states: "" => generator default, "on"/"off" pin it.
   offloadToCpu?: string;
   teOnCpu?: string;
@@ -645,6 +653,8 @@ export interface ModelOverride {
   defaultSampler?: string;
   defaultWidth?: number;
   defaultHeight?: number;
+  defaultFrames?: number; // video only, like fps
+  defaultFps?: number;
 }
 
 export interface ModelConfig {

@@ -32,6 +32,31 @@ func envErr(text string) string {
 	return ""
 }
 
+// requestParamsErr checks stripParams and setParams, of the model and of every
+// variant.
+func requestParamsErr(body overrideDTO) string {
+	check := func(name, strip, set string) string {
+		for _, f := range strings.Split(strip, ",") {
+			if f = strings.TrimSpace(f); slices.Contains(config.ProtectedParams, f) || strings.Contains(f, "${") {
+				return fmt.Sprintf("Strip params%s: %q cannot be removed", name, f)
+			}
+		}
+		if _, err := autogen.ParseSetParams(set); err != nil {
+			return "Set params" + name + ": " + err.Error()
+		}
+		return ""
+	}
+	if msg := check("", body.StripParams, body.SetParams); msg != "" {
+		return msg
+	}
+	for _, v := range body.Variants {
+		if msg := check(" of "+v.Name, v.StripParams, v.SetParams); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
 // overrideEnvErr checks the model's env and every variant's.
 func overrideEnvErr(body overrideDTO) string {
 	if msg := envErr(body.Env); msg != "" {
@@ -194,6 +219,9 @@ func (s *Server) resolveModelPath(w http.ResponseWriter, r *http.Request, allowS
 	}
 	cmd = cfg.Models[realID].Cmd
 	gguf = modelGguf(cfg.Models[realID])
+	if a := cfg.Models[realID].AudioCpp; gguf != "" && gguf == a.Path {
+		gguf = autogen.AudioCppMainFile(a)
+	}
 	if gguf == "" && allowStrata {
 		gguf = cfg.Models[realID].Strata.Source
 	}
@@ -295,6 +323,13 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	if is3D {
 		isImage, isVideo, isAudio, isTTS, isASR = false, false, false, false, false
 	}
+	// A music, separation or score model declares none of the audio in/out
+	// capabilities above, so it used to get the llama form. The audiocpp: block
+	// says it runs on audio.cpp whatever it is for.
+	isAudioCpp := hasMC && !mc.AudioCpp.Empty()
+	if isAudioCpp {
+		isAudio = true
+	}
 	// Class is what the UI filters the backend picker by, so it must name the
 	// engine class autogen resolves against (kindClass), not just the form shape:
 	// TTS and ASR share the audio form but not their backends.
@@ -304,6 +339,8 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 		class = "segment"
 	case is3D:
 		class = "3d"
+	case isAudioCpp:
+		class = autogen.AudioCppClass(mc.AudioCpp.Family)
 	case isImage:
 		class = "image"
 	case isTTS:
@@ -315,7 +352,7 @@ func (s *Server) handleAPIModelConfigGet(w http.ResponseWriter, r *http.Request)
 	// model": autogen writes it from the gguf header (general.architecture), so it
 	// is exact, and re-sniffing the file here could only disagree with the config
 	// the model will actually launch with.
-	resp := modelConfigResp{Id: realID, Gguf: gguf, Cmd: strings.TrimSpace(cmd), IsImage: isImage, IsVideo: isVideo, IsAudio: isAudio, IsSam: isSam, Is3D: is3D, Class: class, IsAudioCpp: hasMC && !mc.AudioCpp.Empty(), HasOverride: existing != nil, MaxParallel: autogen.MaxParallelSlots()}
+	resp := modelConfigResp{Id: realID, Gguf: gguf, Cmd: strings.TrimSpace(cmd), IsImage: isImage, IsVideo: isVideo, IsAudio: isAudio, IsSam: isSam, Is3D: is3D, Class: class, IsAudioCpp: isAudioCpp, HasOverride: existing != nil, MaxParallel: autogen.MaxParallelSlots()}
 	if hasMC && slices.Contains(autogen.AudioCppWeightTypeFamilies, mc.AudioCpp.Family) {
 		if gf, err := autogen.LoadGenerateFile(s.autogen.GeneratePath, s.autogen.ModelsDir); err == nil {
 			resp.AudioWeightTypeAuto = autogen.AudioCppWeightTypeAuto(gf.Settings, existing, mc.AudioCpp.Family, mc.AudioCpp.SessionOptions)
@@ -419,6 +456,10 @@ func (s *Server) handleAPIDefaultVariantsPut(w http.ResponseWriter, r *http.Requ
 		}
 		vs = append(vs, toVariantSpec(v))
 	}
+	if msg := requestParamsErr(overrideDTO{Variants: body}); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
 	if msg := s.overridePortErr(overrideDTO{Variants: body}); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
@@ -458,6 +499,10 @@ func (s *Server) handleAPIModelOverridePut(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if msg := ngramIoErr(body.NgramIo); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	if msg := requestParamsErr(body); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
@@ -663,6 +708,10 @@ func (s *Server) handleAPIModelVariantPost(w http.ResponseWriter, r *http.Reques
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
 	}
+	if msg := requestParamsErr(overrideDTO{Variants: []variantDTO{v}}); msg != "" {
+		shared.SendResponse(w, r, http.StatusBadRequest, msg)
+		return
+	}
 	if msg := envErr(v.Env); msg != "" {
 		shared.SendResponse(w, r, http.StatusBadRequest, msg)
 		return
@@ -735,7 +784,10 @@ func (s *Server) handleAPIModelCmdPreview(w http.ResponseWriter, r *http.Request
 		writeJSON(w, map[string]string{"cmd": cmd})
 		return
 	}
-	row := autogen.GgufRow{FullPath: gguf}
+	settings, row, found := autogen.DiscoveredRow(gf.Settings, gguf)
+	if !found {
+		row = autogen.GgufRow{FullPath: gguf}
+	}
 	var meta autogen.Metadata
 	// A TRELLIS.2 package is a directory with no gguf header to read: its command
 	// renders from the path alone (RenderSoloCmd takes the trellis branch before it
@@ -745,6 +797,8 @@ func (s *Server) handleAPIModelCmdPreview(w http.ResponseWriter, r *http.Request
 	// the header, since the vllm window is sized from it.
 	if autogen.IsTrellisPackageDir(gguf) {
 		row.IsTrellis = true
+	} else if row.IsSam {
+		// Raw ggml, no header to read either.
 	} else if hf, ok := autogen.HFRowFor(gguf); ok {
 		row = hf
 		if meta, err = autogen.ReadHFMetadata(gguf); err != nil {
@@ -754,16 +808,16 @@ func (s *Server) handleAPIModelCmdPreview(w http.ResponseWriter, r *http.Request
 	} else if meta, err = autogen.ReadGgufMetadataCached(gguf); err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "reading gguf metadata failed: "+err.Error())
 		return
-	} else {
-		// The files discovery pairs with it. Without them the preview has no -md,
-		// --mmproj or --ple, and picks --load-mode as if there were no table to
-		// stream: a launch that is not the one a save produces.
+	} else if !found {
+		// Not in the index yet, a download of the last half minute: pair its files by
+		// hand. Without them the preview has no -md, --mmproj or --ple, and picks
+		// --load-mode as if there were no table to stream.
 		roots := s.modelsRoots()
 		row.DraftPath, row.DraftKind, row.DraftSizeGB, _ = autogen.DraftSidecarFor(roots, gguf)
 		row.MmprojPath, row.MmprojSizeGB, _ = autogen.MmprojSidecarFor(roots, gguf)
 		_, row.NgramPath, row.NgramSizeGB, _ = autogen.NgramInfoFor(roots, gguf, meta)
 	}
-	layers, err := autogen.RenderSoloCmdLayers(gf.Settings, meta, row, ov)
+	layers, err := autogen.RenderSoloCmdLayers(settings, meta, row, ov)
 	if err != nil {
 		shared.SendResponse(w, r, http.StatusInternalServerError, "rendering command failed: "+err.Error())
 		return

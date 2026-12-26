@@ -386,6 +386,7 @@ type inheritedSidecars struct {
 
 type sidecarIndexEntry struct {
 	at    time.Time
+	rows  []GgufRow
 	byKey map[string]inheritedSidecars
 }
 
@@ -398,8 +399,30 @@ var (
 // sidecarIndexTTL. nil when discovery fails - callers then answer "none", which
 // is the same answer they gave before inheritance existed.
 func sidecarIndexFor(roots []string) map[string]inheritedSidecars {
+	return discoveryIndexFor(roots).byKey
+}
+
+// DiscoveredRow is the row a regen would build this model from: its served id,
+// size and every file paired with it. s comes back with the two tables Generate
+// derives from the whole set of rows, so rendering with both gives the launch that
+// is saved. ok is false for a path outside the models folders, or one downloaded
+// within the last sidecarIndexTTL.
+func DiscoveredRow(s Settings, path string) (_ Settings, row GgufRow, ok bool) {
+	rows := discoveryIndexFor(s.RootList()).rows
+	key := config.PathKey(path)
+	for _, r := range rows {
+		if config.PathKey(r.FullPath) == key {
+			s.autoEnhancers = detectEnhancers(rows)
+			s.qwen3Aligner = detectQwen3Aligner(rows)
+			return s, r, true
+		}
+	}
+	return s, GgufRow{}, false
+}
+
+func discoveryIndexFor(roots []string) (entry sidecarIndexEntry) {
 	if len(roots) == 0 {
-		return nil
+		return entry
 	}
 	key := strings.Join(roots, "\x00")
 
@@ -410,12 +433,12 @@ func sidecarIndexFor(roots []string) map[string]inheritedSidecars {
 	}
 	sidecarIndexMu.Unlock()
 	if ok {
-		return entry.byKey
+		return entry
 	}
 
 	rows, err := DiscoverGgufModelsMulti(roots)
 	if err != nil {
-		return nil
+		return sidecarIndexEntry{}
 	}
 	byKey := map[string]inheritedSidecars{}
 	for _, row := range rows {
@@ -428,10 +451,11 @@ func sidecarIndexFor(roots []string) map[string]inheritedSidecars {
 			ngram:  ngramSidecar{path: row.NgramPath, sizeGB: row.NgramSizeGB},
 		}
 	}
+	entry = sidecarIndexEntry{at: time.Now(), rows: rows, byKey: byKey}
 	sidecarIndexMu.Lock()
-	sidecarIndexes[key] = sidecarIndexEntry{at: time.Now(), byKey: byKey}
+	sidecarIndexes[key] = entry
 	sidecarIndexMu.Unlock()
-	return byKey
+	return entry
 }
 
 // DraftSidecarFor answers "which drafter would this model launch with": the one

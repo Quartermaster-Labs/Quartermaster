@@ -43,7 +43,7 @@
   import { takeOf } from "../stores/fit";
   import { wantPlan } from "../stores/plans";
   import { room } from "../lib/room";
-  import { LLAMA, OTHER, SD, STRATA, clearFields, isOwn, ownParams, paramTip, variantFacts, type Param } from "../lib/params";
+  import { LLAMA, OTHER, SD, STRATA, clearFields, isOwn, onlyCtx, ownParams, paramTip, variantFacts, type Param } from "../lib/params";
   import KnobSlider from "./KnobSlider.svelte";
   import PlanBars from "./PlanBars.svelte";
   import MemoryBar from "./MemoryBar.svelte";
@@ -233,7 +233,7 @@
     slotPromptSimilarity: number | ""; ropeScaling: string; ropeScale: number | ""; ropeFreqBase: number | "";
     yarnOrigCtx: number | ""; splitMode: string; tensorSplit: string; mainGpu: number | ""; overrideTensor: string;
     chatTemplateFile: string; mmprojFile: string; ngramFile: string; ngramIo: string;
-    listenPort: number | ""; concurrencyLimit: number | "";
+    listenPort: number | ""; concurrencyLimit: number | ""; stripParams: string; setParams: string;
     // Sampler defaults. "" => omit the flag (llama's default, or the arch
     // baseline for top-k/min-p); a number pins it, INCLUDING 0 — which is why
     // these round-trip through null rather than the 0-means-inherit convention
@@ -247,7 +247,7 @@
       swaFull: false, checkpointMinStep: "", contextShift: "", specDraftNMin: "",
       slotPromptSimilarity: "", ropeScaling: "", ropeScale: "", ropeFreqBase: "",
       yarnOrigCtx: "", splitMode: "", tensorSplit: "", mainGpu: "", overrideTensor: "",
-      chatTemplateFile: "", mmprojFile: "", ngramFile: "", ngramIo: "", listenPort: "", concurrencyLimit: "",
+      chatTemplateFile: "", mmprojFile: "", ngramFile: "", ngramIo: "", listenPort: "", concurrencyLimit: "", stripParams: "", setParams: "",
       temp: "", topK: "", topP: "", minP: "", presencePenalty: "",
     };
   }
@@ -267,6 +267,7 @@
       chatTemplateFile: o?.chatTemplateFile ?? "", mmprojFile: o?.mmprojFile ?? "",
       ngramFile: o?.ngramFile ?? "", ngramIo: o?.ngramIo === "disk" ? "" : (o?.ngramIo ?? ""),
       listenPort: o?.listenPort || "", concurrencyLimit: o?.concurrencyLimit || "",
+      stripParams: o?.stripParams ?? "", setParams: o?.setParams ?? "",
       // `?? ""`, never `|| ""`: a saved 0 (greedy temp, min-p off) is a pin, and
       // `||` would silently read it back as "inherit".
       temp: o?.temp ?? "", topK: o?.topK ?? "", topP: o?.topP ?? "",
@@ -293,6 +294,7 @@
       chatTemplateFile: adv.chatTemplateFile.trim(), mmprojFile: adv.mmprojFile.trim(),
       ngramFile: adv.ngramFile.trim(), ngramIo: adv.ngramIo,
       listenPort: n(adv.listenPort), concurrencyLimit: n(adv.concurrencyLimit),
+      stripParams: adv.stripParams.trim(), setParams: adv.setParams.trim(),
       temp: nn(adv.temp), topK: nn(adv.topK), topP: nn(adv.topP),
       minP: nn(adv.minP), presencePenalty: nn(adv.presencePenalty),
     };
@@ -453,6 +455,9 @@
   let defaultSampler = $state("");
   let defaultWidth = $state<number | "">("");
   let defaultHeight = $state<number | "">("");
+  let defaultFrames = $state<number | "">("");
+  let defaultFps = $state<number | "">("");
+  let audioVaePath = $state("");
 
   // The Settings row the typed id resolves to, or undefined. Free text, NOT a
   // dropdown: the enhancer id is just a string the chat request is made with,
@@ -695,7 +700,7 @@
       dryOn, dryMultiplier, dryBase, dryAllowedLength, specDraftNMax, specDefault, specNgramSizeN, specNgramSizeM, specNgramMinHits,
       vaePath, clipLPath, clipGPath, t5Path, textEncoderPath, offloadToCpu, teOnCpu, vaeOnCpu, vaeTiling, diffusionFa,
       temporalTiling, streamLayers,
-      defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight,
+      defaultSteps, defaultCfg, defaultSampler, defaultWidth, defaultHeight, defaultFrames, defaultFps, audioVaePath,
       strataKv, strataMtpOff, strataSpec, strataPrefill, strataRamKeepGiB, strataPleIo, strataKvResident, env, slotCacheOn, mmprojMode,
       selectedV?.ctx, selectedV?.kvK, selectedV?.kvV, selectedV?.kvInRam, selectedV?.spec,
       selectedV?.reasoningFmt, selectedV?.flashAttn, selectedV?.mmap, selectedV?.mlock,
@@ -766,6 +771,7 @@
         clipGPath: inheritStr(v.clipGPath, base.clipGPath),
         t5Path: inheritStr(v.t5Path, base.t5Path),
         textEncoderPath: inheritStr(v.textEncoderPath, base.textEncoderPath),
+        audioVaePath: inheritStr(v.audioVaePath, base.audioVaePath),
         offloadToCpu: v.offloadToCpu || base.offloadToCpu,
         teOnCpu: v.teOnCpu || base.teOnCpu,
         vaeOnCpu: v.vaeOnCpu || base.vaeOnCpu,
@@ -780,6 +786,8 @@
         defaultSampler: v.defaultSampler || base.defaultSampler,
         defaultWidth: v.defaultWidth || base.defaultWidth,
         defaultHeight: v.defaultHeight || base.defaultHeight,
+        defaultFrames: v.defaultFrames || base.defaultFrames,
+        defaultFps: v.defaultFps || base.defaultFps,
         extraArgs: inheritStr(v.extraArgs, base.extraArgs),
         customArgs: "",
         unlisted: v.unlisted ?? false,
@@ -1222,6 +1230,9 @@
     defaultSampler = o?.defaultSampler ?? "";
     defaultWidth = o?.defaultWidth ? o.defaultWidth : "";
     defaultHeight = o?.defaultHeight ? o.defaultHeight : "";
+    defaultFrames = o?.defaultFrames || "";
+    defaultFps = o?.defaultFps || "";
+    audioVaePath = o?.audioVaePath ?? "";
   }
 
   // A ModelVariant with every field at its inherit/default value except name+ctx.
@@ -1239,7 +1250,7 @@
       vaePath: "", clipLPath: "", clipGPath: "", t5Path: "", textEncoderPath: "",
       offloadToCpu: "", teOnCpu: "", vaeOnCpu: "", vaeTiling: "", diffusionFa: "", refEdit: "",
       temporalTiling: "", streamLayers: "",
-      defaultSteps: 0, defaultCfg: 0, defaultSampler: "", defaultWidth: 0, defaultHeight: 0,
+      defaultSteps: 0, defaultCfg: 0, defaultSampler: "", defaultWidth: 0, defaultHeight: 0, defaultFrames: 0, defaultFps: 0,
     };
   }
 
@@ -1267,20 +1278,6 @@
     // The array's proxied element, not the literal (see addImageVariantEntry).
     selectedV = variants[variants.length - 1];
     focusVariantName();
-  }
-
-  // True when a ctx tier carries nothing but its ctx value, so it round-trips as
-  // a compact ctxVariants int instead of a full named variant.
-  function ctxTierIsPure(v: ModelVariant): boolean {
-    return (
-      !v.vramTargetGB && !v.kvK && !v.kvV && !v.spec && !v.ub && !v.mmproj &&
-      !v.reasoningFmt && !v.unlisted &&
-      v.ctxCheckpoints == null && v.dry == null && v.preserveThinking == null && v.slotCache == null && !v.kvInRam && !v.cpuOffload &&
-      !v.flashAttn && !v.mmap && !v.mlock && !v.threads && !v.parallel && !v.extraArgs && !v.customArgs && !v.env && !v.chatTemplateFile && !v.mmprojFile && !v.ngramFile && !v.ngramIo &&
-      !v.dryMultiplier && !v.dryBase && !v.dryAllowedLength &&
-      v.temp == null && v.topK == null && v.topP == null && v.minP == null && v.presencePenalty == null &&
-      !v.specDraftNMax && !v.specDefault && !v.specNgramSizeN && !v.specNgramSizeM && !v.specNgramMinHits
-    );
   }
 
   // keepView: re-seed in place after a save instead of landing on the tab the
@@ -1637,8 +1634,9 @@
       audioWeightType,
       // ctx tiers with nothing but a ctx stay compact ints; any with extra knobs
       // promote to named variants alongside the explicit ones.
-      ctxVariants: ctxTiers.filter(ctxTierIsPure).map((v) => v.ctx ?? 0).filter((n) => n > 0),
-      variants: [...variants, ...ctxTiers.filter((v) => !ctxTierIsPure(v))],
+      // A tier with nothing but its ctx is saved as that number, else as a variant.
+      ctxVariants: ctxTiers.filter(onlyCtx).map((v) => v.ctx ?? 0).filter((n) => n > 0),
+      variants: [...variants, ...ctxTiers.filter((v) => !onlyCtx(v))],
       // Image fields (zero/empty for llama models => emit nothing).
       vaePath,
       clipLPath,
@@ -1662,6 +1660,9 @@
       defaultSampler,
       defaultWidth: defaultWidth === "" ? 0 : Number(defaultWidth),
       defaultHeight: defaultHeight === "" ? 0 : Number(defaultHeight),
+      defaultFrames: Number(defaultFrames) || 0,
+      defaultFps: Number(defaultFps) || 0,
+      audioVaePath: audioVaePath.trim(),
     };
   }
 
@@ -2050,7 +2051,7 @@
     ["dryBase", "base", "1.75", 0.05],
     ["dryAllowedLength", "allowed length", "3", 1],
   ];
-  interface AdvRow { k: keyof AdvKnobs; q: Param; kind: "num" | "sel" | "text" | "add" | "kv"; step?: number; max?: number; ph?: string; options?: string[]; browse?: string; none?: boolean }
+  interface AdvRow { k: keyof AdvKnobs; q: Param; kind: "num" | "sel" | "text" | "lines" | "add" | "kv"; step?: number; max?: number; ph?: string; options?: string[]; browse?: string; none?: boolean }
   const ONOFF = ["on", "off"];
   /** Rows drawn from the plain knob list, by key: each section below names the ones it holds. */
   const KNOBS = Object.fromEntries(([
@@ -2081,7 +2082,13 @@
     { k: "logVerbosity", q: LLAMA.lv, kind: "num", max: 5, ph: "default" },
     { k: "listenPort", q: LLAMA.port, kind: "num", max: 65535, ph: "shared" },
     { k: "concurrencyLimit", q: LLAMA.limit, kind: "num", ph: "auto" },
+    { k: "stripParams", q: LLAMA.strip, kind: "text", ph: "temperature, top_p", none: true },
+    { k: "setParams", q: LLAMA.set, kind: "lines", ph: "top_k: 20" },
   ] as AdvRow[]).map((a) => [a.k, a]));
+
+  // Examples that fit a model which does not sample text.
+  const PH_OTHER: Record<string, string> = { stripParams: "seed", setParams: "seed: 42" };
+  const textModel = $derived(!imageMode && !audioMode && !samMode && !threeDMode);
 
   /** A closed list with its "not set" entry, which says what not set comes to. */
   const withBlank = (values: string[], now: string): SelectOption[] => [
@@ -2147,8 +2154,8 @@
   const vramAutoValue = $derived(selectedV && (imageMode || strataMode) && !vramAuto ? Number(vramTarget) : globalTargetGB || maxVram);
 
   // ---- The list of variants ----------------------------------------------------
-  const SD_ROWS: Record<string, Param> = { ...SD, unlisted: LLAMA.unlisted, port: LLAMA.port, limit: LLAMA.limit };
-  const STRATA_ROWS: Record<string, Param> = { ...STRATA, unlisted: LLAMA.unlisted, port: LLAMA.port, limit: LLAMA.limit };
+  const SD_ROWS: Record<string, Param> = { ...SD, unlisted: LLAMA.unlisted, port: LLAMA.port, limit: LLAMA.limit, strip: LLAMA.strip, set: LLAMA.set };
+  const STRATA_ROWS: Record<string, Param> = { ...STRATA, unlisted: LLAMA.unlisted, port: LLAMA.port, limit: LLAMA.limit, strip: LLAMA.strip, set: LLAMA.set };
   const table = $derived<Record<string, Param>>(imageMode ? SD_ROWS : strataMode ? STRATA_ROWS : LLAMA);
   const allVariants = $derived(imageMode || strataMode ? variants : [...variants, ...ctxTiers, ...defaultVariants]);
   /** Show only what the variant sets itself. */
@@ -2189,6 +2196,12 @@
     if (!imageMode && !v.ctx && served?.ctx) facts.unshift(`${fmtCtx(served.ctx)} ctx`);
     return facts.filter((f) => f !== `${v.name.toLowerCase()} ctx`).join(", ") || "Same as Default";
   }
+
+  /** What the launch passes for a flag right now, as the grey text of an unset box. */
+  function launchVal(flag: string): string {
+    return new RegExp(`(?:^|\\s)${flag}\\s+("[^"]*"|\\S+)`).exec(cmdLayers?.generated ?? "")?.[1].replaceAll('"', "") ?? "";
+  }
+  const launchFile = (flag: string): string => launchVal(flag).split("/").pop() ?? "";
 
   /** The page is long and Save is always in reach, so what went wrong comes to the reader. */
   const reveal = (node: HTMLElement) => node.scrollIntoView({ block: "center" });
@@ -2280,6 +2293,17 @@
       {/if}
       {@render o.after?.()}
     </span>
+  </div>
+{/snippet}
+
+<!-- Text of several lines, under its name. -->
+{#snippet linesRow(q: Param, f: Field, ph: string)}
+  <div class="cfg-row {rowClass(q)}">
+    {@render nm(q)}
+    <textarea
+      value={String(f.get() ?? "")} oninput={(e) => f.set(e.currentTarget.value)} placeholder={ph} aria-label={q.name} spellcheck="false"
+      rows={3} class="cfg-input cfg-under cfg-lines"
+    ></textarea>
   </div>
 {/snippet}
 
@@ -2394,7 +2418,7 @@
       {:else}{@render togRow(a.q, (a.k === "directIo" ? lockedToggle("loadMode", ["-dio", "--direct-io", "dio"], ["--no-mmap", "none", "mmap", "mlock", "mmap+mlock"]) : lockedToggle(a.q.knobs ?? "")) ?? !!adv[a.k], (on) => writeAdv(a.k, on))}{/if}
     {:else if !(selectedV && !a.q.keys)}
       {@const f = selectedV ? vf(a.k as keyof ModelVariant) : af(a.k)}
-      {@const ph = (selectedV && String(adv[a.k] ?? "")) || (a.ph ?? "auto")}
+      {@const ph = (selectedV && String(adv[a.k] ?? "")) || (textModel ? a.ph : (PH_OTHER[a.k] ?? a.ph)) || "auto"}
       {#if a.kind === "kv"}
         <div class="cfg-row {rowClass(a.q)}">
           {@render nm(a.q)}
@@ -2403,6 +2427,7 @@
         </div>
       {:else if a.kind === "num"}{@render numRow(a.q, f, { step: a.step, max: a.max, ph })}
       {:else if a.kind === "sel"}{@render selRow(a.q, f, withBlank(a.options ?? [], ph))}
+      {:else if a.kind === "lines"}{@render linesRow(a.q, f, ph)}
       {:else}{@render textRow(a.q, f, { ph, browse: a.browse, none: selectedV && a.none ? "Drops Default's value on this variant" : undefined })}{/if}
     {/if}
   {/each}
@@ -2456,17 +2481,19 @@
 <!-- What it is called and who gets to see it. -->
 {#snippet accessSection(ph: string)}
   <section class="cfg-sec">
-    <h2 class="cfg-title">Access</h2>
+    <h2 class="cfg-title">Access and requests</h2>
     <div class="cfg-cols">
       {#if selectedV}
         {@render suffixRow(ph)}
         {@render knobs(["listenPort", "concurrencyLimit"])}
         {@render togRow(LLAMA.unlisted, !!selectedV.unlisted, (on) => write("unlisted", on))}
+        {@render knobs(["stripParams", "setParams"])}
       {:else}
         {@render nameRow()}
         <!-- audio.cpp renders one job at a time, whatever is asked. -->
         {@render knobs(audioCppMode ? ["listenPort"] : ["listenPort", "concurrencyLimit"])}
         {@render listRows()}
+        {@render knobs(["stripParams", "setParams"])}
       {/if}
     </div>
   </section>
@@ -2931,11 +2958,15 @@
       {@render vramSlider(SD.vram, v ? { ...vSlider("vramTargetGB", setVVramAuto), label: "Same as Default" } : baseVram)}
     </div>
     <div class="cfg-cols">
-      {@render numRow(SD.steps, v ? vf("defaultSteps") : plainField(() => defaultSteps, (x) => (defaultSteps = x)), { ph: (v && String(defaultSteps ?? "")) || "default" })}
-      {@render numRow(SD.cfg, v ? vf("defaultCfg") : plainField(() => defaultCfg, (x) => (defaultCfg = x)), { step: 0.5, ph: (v && String(defaultCfg ?? "")) || "default" })}
-      {@render selRow(SD.sampler, v ? vf("defaultSampler") : plainField(() => defaultSampler, (x) => (defaultSampler = x)), withBlank(IMG_SAMPLERS, (v && defaultSampler) || "default"))}
-      {@render numRow(SD.width, v ? vf("defaultWidth") : plainField(() => defaultWidth, (x) => (defaultWidth = x)), { step: 64, ph: (v && String(defaultWidth ?? "")) || "512" })}
-      {@render numRow(SD.height, v ? vf("defaultHeight") : plainField(() => defaultHeight, (x) => (defaultHeight = x)), { step: 64, ph: (v && String(defaultHeight ?? "")) || "512" })}
+      {@render numRow(SD.steps, v ? vf("defaultSteps") : plainField(() => defaultSteps, (x) => (defaultSteps = x)), { ph: launchVal("--steps") || "default" })}
+      {@render numRow(SD.cfg, v ? vf("defaultCfg") : plainField(() => defaultCfg, (x) => (defaultCfg = x)), { step: 0.5, ph: launchVal("--cfg-scale") || "default" })}
+      {@render selRow(SD.sampler, v ? vf("defaultSampler") : plainField(() => defaultSampler, (x) => (defaultSampler = x)), withBlank(IMG_SAMPLERS, (v && defaultSampler) || (!(v ?? { defaultSampler }).defaultSampler && launchVal("--sampling-method")) || "default"))}
+      {@render numRow(SD.width, v ? vf("defaultWidth") : plainField(() => defaultWidth, (x) => (defaultWidth = x)), { step: 64, ph: launchVal("--width") || "512" })}
+      {@render numRow(SD.height, v ? vf("defaultHeight") : plainField(() => defaultHeight, (x) => (defaultHeight = x)), { step: 64, ph: launchVal("--height") || "512" })}
+      {#if videoMode}
+        {@render numRow(SD.frames, v ? vf("defaultFrames") : plainField(() => defaultFrames, (x) => (defaultFrames = x)), { ph: launchVal("--video-frames") || "default" })}
+        {@render numRow(SD.fps, v ? vf("defaultFps") : plainField(() => defaultFps, (x) => (defaultFps = x)), { ph: launchVal("--fps") || "default" })}
+      {/if}
       {@render selRow(SD.refEdit, v ? vf("refEdit") : plainField(() => refEdit, (x) => (refEdit = x)), triOpts((v && refEdit) || "auto"))}
       {#if !v}{@render backendRows()}{/if}
     </div>
@@ -3085,11 +3116,12 @@
     <section class="cfg-sec">
       <h2 class="cfg-title">Component files</h2>
       <div class="cfg-cols">
-        {@render textRow(SD.vae, plainField(() => vaePath, (x) => (vaePath = x)), { ph: "ae.safetensors" })}
-        {@render textRow(SD.llm, plainField(() => textEncoderPath, (x) => (textEncoderPath = x)), { ph: "qwen3-4b-q8_0.gguf" })}
-        {@render textRow(SD.clipL, plainField(() => clipLPath, (x) => (clipLPath = x)), { ph: "clip_l.safetensors" })}
-        {@render textRow(SD.clipG, plainField(() => clipGPath, (x) => (clipGPath = x)), { ph: "clip_g.safetensors" })}
-        {@render textRow(SD.t5, plainField(() => t5Path, (x) => (t5Path = x)), { ph: "t5xxl.safetensors" })}
+        {@render textRow(SD.vae, plainField(() => vaePath, (x) => (vaePath = x)), { ph: launchFile("--vae") || "ae.safetensors" })}
+        {@render textRow(SD.llm, plainField(() => textEncoderPath, (x) => (textEncoderPath = x)), { ph: launchFile("--llm") || "qwen3-4b-q8_0.gguf" })}
+        {@render textRow(SD.clipL, plainField(() => clipLPath, (x) => (clipLPath = x)), { ph: launchFile("--clip_l") || "clip_l.safetensors" })}
+        {@render textRow(SD.clipG, plainField(() => clipGPath, (x) => (clipGPath = x)), { ph: launchFile("--clip_g") || "clip_g.safetensors" })}
+        {@render textRow(SD.t5, plainField(() => t5Path, (x) => (t5Path = x)), { ph: launchFile("--t5xxl") || "t5xxl.safetensors" })}
+        {#if videoMode}{@render textRow(SD.audioVae, plainField(() => audioVaePath, (x) => (audioVaePath = x)), { ph: launchFile("--audio-vae") || "none found" })}{/if}
       </div>
     </section>
   {/if}
@@ -3105,7 +3137,7 @@
     {:else if samMode}
       Served by <code>sam3_server</code> (<code>POST /v1/segment</code>) with box and point prompts. Runs beside the loaded model, on the CPU when VRAM is tight.
     {:else if audioCppMode}
-      Served by audio.cpp <code>audiocpp_server</code> (<code>/v1/audio/speech</code>, <code>/v1/audio/transcriptions</code>). The model is named in a JSON config written when it starts, so the command has no <code>--model</code>. Voice and sampling are chosen per request.
+      Served by audio.cpp <code>audiocpp_server</code> (<code>/v1/audio/speech</code>, <code>/v1/audio/transcriptions</code>, <code>/v1/music/generations</code>, <code>/v1/audio/separations</code>). The model is named in a JSON config written when it starts, so the command has no <code>--model</code>. Voice, sampling and style are chosen per request.
     {:else if ttscppMode}
       Served by TTS.cpp <code>tts-server</code> (<code>/v1/audio/speech</code>). One gguf, CPU only. The voice is chosen per request.
     {:else}
