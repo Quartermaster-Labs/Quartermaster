@@ -13,7 +13,7 @@
   import Toggle from "../components/Toggle.svelte";
   import { gbText } from "../lib/cards";
   import { askConfirm, notify } from "../lib/confirm";
-  import { ACCESS, accessLabel, changeMachine, isTailscale, machineState, osLabel, removeMachine, setAuto, type Access, type Machine, type MachineInfo } from "../lib/machines";
+  import { ACCESS, accessLabel, changeMachine, isTailscale, machineState, osLabel, removeMachine, setAuto, setBorrow, type Access, type Machine, type MachineInfo } from "../lib/machines";
   import { viewed } from "../lib/machineView";
   import { tip } from "../lib/tooltip";
   import { addingMachine, machines, machinesError, refreshMachines, showMachine, watchMachines } from "../stores/machines";
@@ -45,6 +45,15 @@
       await setAuto(on);
     } catch (e) {
       void notify("Auto was not changed", e instanceof Error ? e.message : String(e));
+    }
+    await refreshMachines();
+  }
+
+  async function borrowFrom(id: string): Promise<void> {
+    try {
+      await setBorrow(id);
+    } catch (e) {
+      void notify("The setting was not changed", e instanceof Error ? e.message : String(e));
     }
     await refreshMachines();
   }
@@ -100,6 +109,18 @@
           </div>
           {@render holds(self.info, facts(self))}
           {@render row("Address for apps", addr, apiOf(""))}
+          {#if $machines.machines.length}
+            <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span class="w-36 shrink-0 text-txtsecondary" use:tip={"What happens when an app asks this address for a model this machine does not have. Models that are here always run here."}>Other models</span>
+              <Select
+                class="w-64"
+                ariaLabel="Models this machine does not have"
+                value={$machines.borrow}
+                options={[{ value: "", label: "This machine only" }, ...$machines.machines.map((m) => ({ value: m.id, label: `Use the ones on ${m.name}` }))]}
+                onchange={(v) => void borrowFrom(v)}
+              />
+            </div>
+          {/if}
           {#if self.addresses.some(isTailscale)}{@render row("On Tailscale", plain, self.addresses.filter(isTailscale).join(", ").replaceAll(":1252", ""))}{/if}
           {#if self.error}<p class="mt-3 text-sm text-error">Other machines cannot connect to this one: {self.error}</p>{/if}
         </section>

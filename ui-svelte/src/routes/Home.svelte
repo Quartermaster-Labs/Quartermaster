@@ -21,6 +21,11 @@
   import QuickLoad from "../components/QuickLoad.svelte";
   import RequestList from "../components/RequestList.svelte";
   import Split from "../components/Split.svelte";
+  import { HardDriveDownload, MonitorSmartphone } from "lucide-svelte";
+  import { machineState, type Machine } from "../lib/machines";
+  import { viewed } from "../lib/machineView";
+  import { openPlayground } from "../lib/nav";
+  import { addingMachine, machines, showMachine } from "../stores/machines";
 
   let connecting = $state("");
   const title = $derived($appTitle && $appTitle !== "Quartermaster" ? $appTitle : $versionInfo.host || "Home");
@@ -28,6 +33,17 @@
   function takes(m: Model): string {
     const gb = $cardsInUse.reduce((a, c) => a + partsTotal(c.models[m.id] ?? noParts()), 0) || m.estVramGB || m.sizeGB || 0;
     return gb ? gbText(gb) : "";
+  }
+  // Without models of its own, this computer is here for those of another one.
+  const others = $derived(viewed || $models.length ? [] : ($machines?.machines ?? []));
+  function doing(m: Machine): string {
+    const st = machineState(m, Date.now());
+    if (!st.use) return st.text;
+    return m.info?.running.length ? `Running ${m.info.running.map((r) => r.name || r.id).join(", ")}` : "Nothing running";
+  }
+  function addMachine(): void {
+    addingMachine.set(true);
+    void push("/machines");
   }
   function says(id: string): string {
     const a = $activity[id];
@@ -44,7 +60,7 @@
   <Split line>
     {#if $running.length === 0}
       <p class="-mt-1 mb-4 text-sm text-txtsecondary">
-        {$models.length ? "A model loads by itself when an app asks for one, or pick one below." : "No models yet. Discover finds one that fits this machine."}
+        {$models.length ? "A model loads by itself when an app asks for one, or pick one below." : others.length ? "This computer has no models of its own. It uses the ones on your other machines." : "No models yet."}
       </p>
     {/if}
     <CardStage />
@@ -91,8 +107,29 @@
 
     {#if $running.length === 0 && $models.length}
       <QuickLoad />
+    {:else if others.length}
+      <h2 class="mb-0.5 mt-7 text-base">Machines</h2>
+      {#each others as m (m.id)}
+        {@const st = machineState(m, Date.now())}
+        <div class="flex min-h-[3.875rem] items-center gap-3.5">
+          <span class="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-surface {st.use ? 'text-primary' : 'text-txtsecondary'}"><MonitorSmartphone size={18} /></span>
+          <span class="min-w-0 flex-1 leading-[1.1875rem]">
+            <span class="block truncate font-medium">{m.name}</span>
+            <span class="block truncate text-label text-txtsecondary">{doing(m)}</span>
+          </span>
+          {#if st.view}<button class="btn shrink-0" onclick={() => void showMachine(m)}>Open its dashboard</button>{/if}
+        </div>
+      {/each}
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button class="btn btn--primary" onclick={() => openPlayground()}>Open the playground</button>
+        <button class="btn" onclick={() => push("/browse")}>Find a model for this computer</button>
+      </div>
     {:else if !$models.length}
-      <button class="btn btn--primary mt-5" onclick={() => push("/browse")}>Find a model</button>
+      <h2 class="mb-2.5 mt-7 text-base">Where should models run?</h2>
+      <div class="grid max-w-[44rem] grid-cols-2 gap-3 snug:grid-cols-1">
+        {@render way(HardDriveDownload, "On this computer", "Discover finds a model that fits it", () => void push("/browse"))}
+        {#if !viewed}{@render way(MonitorSmartphone, "On another computer of mine", "Connect to it with a code. Nothing to download here", addMachine)}{/if}
+      </div>
     {/if}
 
     <h2 class="mb-1 mt-6 text-base">Requests{#if $inFlightRequests > 1}<span class="ml-2 text-sm font-normal text-txtsecondary">{$inFlightRequests} now</span>{/if}</h2>
@@ -101,4 +138,13 @@
   </Split>
 </div>
 
+{#snippet way(Icon: typeof HardDriveDownload, title: string, text: string, go: () => void)}
+  <button type="button" class="flex items-start gap-3.5 rounded-xl bg-surface p-4 text-left transition-colors hover:bg-sel" onclick={go}>
+    <Icon size={20} class="mt-0.5 shrink-0 text-primary" />
+    <span class="min-w-0">
+      <span class="block font-medium">{title}</span>
+      <span class="mt-1 block text-sm text-txtsecondary">{text}</span>
+    </span>
+  </button>
+{/snippet}
 {#if connecting}<ConnectApp model={connecting} onclose={() => (connecting = "")} />{/if}

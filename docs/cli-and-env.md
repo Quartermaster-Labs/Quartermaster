@@ -40,7 +40,7 @@ Most people never type a flag: a packaged install fills in everything itself, an
 
 ## The setup program's flags
 
-`quartermaster-setup` takes `-dir`, `-browser`, `-v` and the headless set `-headless`, `-models-dir`, `-variant`, `-components`, `-no-launch`, `-admin-allow`, `-admin-open`, `-tls-cert-file`, `-tls-key-file`. See **Installing Quartermaster**.
+`quartermaster-setup` takes `-dir`, `-browser`, `-v` and the headless set `-headless`, `-models-dir`, `-variant`, `-components`, `-client`, `-no-launch`, `-admin-allow`, `-admin-open`, `-tls-cert-file`, `-tls-key-file`. See **Installing Quartermaster**.
 
 ## Environment variables
 

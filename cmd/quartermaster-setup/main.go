@@ -54,6 +54,7 @@ func main() {
 		modelsDir  = flag.String("models-dir", "", "where the models live; empty means choose later in the dashboard")
 		variant    = flag.String("variant", "", "compute backend variant (vulkan, cuda, rocm, metal, cpu); default: the one recommended for this machine")
 		components = flag.String("components", "", "comma-separated backends to install, or \"none\"; default: the recommended set")
+		client     = flag.Bool("client", false, "with -headless: this computer only uses the models of another one, so no models folder and no engines")
 		nativeWin  = flag.Bool("native-window", false, "with -headless on Linux: also install WebKitGTK, which the app window needs (asks for your password unless run as root)")
 		noLaunch   = flag.Bool("no-launch", false, "do not start Quartermaster when the install finishes")
 
@@ -129,7 +130,7 @@ func main() {
 	wiz := setup.New(opts)
 
 	if *headless {
-		os.Exit(runHeadless(wiz, headlessChoices(*dir, *modelsDir, *variant, *components, *nativeWin), !*noLaunch))
+		os.Exit(runHeadless(wiz, headlessChoices(*dir, *modelsDir, *variant, *components, *nativeWin, *client), !*noLaunch))
 	}
 
 	url, stop, err := wiz.Listen()

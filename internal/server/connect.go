@@ -298,11 +298,15 @@ func (s *Server) handleLLMsTxt(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if _, scoped := listenerModelSet(r); !scoped && scope == nil && !linked && s.machines != nil && (admin || valid) {
+			borrow := s.machines.Borrow()
 			if s.machines.Auto() {
 				view.Auto = base + "/m/" + autoSlug
 			}
 			states := s.machines.Machines()
 			for i, slug := range machineSlugs(states) {
+				if states[i].ID() == borrow {
+					view.Lender = states[i].Name
+				}
 				if states[i].Online && states[i].Status.Access != link.AccessNone {
 					view.Machines = append(view.Machines, llmsMachine{Name: states[i].Name, Base: base + "/m/" + slug})
 				}
@@ -328,6 +332,7 @@ type llmsView struct {
 	Kinds           []connectKind
 	Machines        []llmsMachine
 	Auto            string // the Auto address, when it is on
+	Lender          string // who answers for models that are not here
 	One             *connectDTO
 }
 

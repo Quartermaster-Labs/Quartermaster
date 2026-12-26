@@ -411,6 +411,8 @@ or a link to `/api/...` shows this machine's). Switching reloads the page, becau
 one machine could be saved to another; `keepTabs`/`restoreTabs` carry the app window's tabs over.
 **Auto** is a switch with an address, and per machine "Auto may choose it" while it is on. Off by default: with
 the other addresses one knows where a request runs.
+**Without models of its own** (`$models` empty) Home asks where they should run, or lists the connected machines.
+`AddMachine` then also turns on "Other models" (`borrow`), and says so on its last screen with the switch beside it.
 A code is only made once "Show a code" is pressed: that opens the port, and Windows asks about it.
 
 ## Connecting an app (`components/ConnectApp.svelte`, `lib/connect.ts`)

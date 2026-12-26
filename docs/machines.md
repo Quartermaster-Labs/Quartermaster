@@ -16,6 +16,14 @@ It does not matter which one shows the code. A code works once and runs out afte
 
 If the system asks whether Quartermaster may use the network, allow it. On Windows that question comes the first time a machine shows a code or gives another one access.
 
+## A computer without models
+
+A laptop with no graphics card worth using needs no models and no engines. In the setup program, under **Where should the models run?**, choose **On another computer of mine**. Afterwards **Home** offers the same choice: pick **On another computer of mine** and enter the code. This also works on a computer where Quartermaster is installed already and has no models.
+
+From then on the playground there uses the other machine's models. Apps can too, at the address they would use anyway, `http://127.0.0.1:1250/v1`: when a computer without models is connected, this is switched on for you, and the last screen says so.
+
+The setting is **Other models** on the **Machines** page, under this machine. It decides what happens when an app asks this machine for a model it does not have: **This machine only** answers "not found", **Use the ones on** a machine passes the request there. A model that is on this machine always runs on this machine. The setting is off on a computer that has models of its own, until you choose otherwise.
+
 ## Away from home: Tailscale
 
 Install Tailscale on both machines and sign in with the same account. Nothing has to be set in Quartermaster: its code then carries the Tailscale address too, listed as "over Tailscale, from anywhere", and the connection moves between that and the home network by itself. When you enter a code by hand, the machines on your Tailscale are offered below the address field.
@@ -44,7 +52,7 @@ If that machine goes offline, your choice stays and the next message says so. No
 
 Every machine has its own address on yours. **Machines** shows it with a copy button:
 
-- `http://127.0.0.1:1250/v1` is always the machine you sit at.
+- `http://127.0.0.1:1250/v1` is the machine you sit at. With **Other models** set, it also takes models that only the other machine has.
 - `http://127.0.0.1:1250/m/desktop/v1` is the machine called "desktop".
 
 Put the second one in an app as its base URL and use a model name from that machine; `GET /m/desktop/v1/models` lists them. For ready settings, look at that machine's dashboard and press **Connect** beside a model. It carries the whole model API: chat, embeddings, images, speech and the rest. For apps that want an address without `/v1`, leave it off. Renaming a machine changes its address.

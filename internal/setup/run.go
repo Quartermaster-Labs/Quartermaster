@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,9 @@ func (w *Wizard) Start(ctx context.Context, c Choices) error {
 		return fmt.Errorf("install directory: %w", err)
 	}
 	c.Dir = dir
+	if c.Client {
+		c.forClient()
+	}
 
 	w.mu.Lock()
 	if w.busy {
@@ -60,6 +64,21 @@ func (w *Wizard) Start(ctx context.Context, c Choices) error {
 		w.step(PhaseDone, "Ready")
 	}()
 	return nil
+}
+
+// clientComponents run on the computer one sits at, wherever the model runs.
+var clientComponents = []string{"yt-dlp"}
+
+// forClient drops the answers that are about running models here.
+func (c *Choices) forClient() {
+	c.ModelsRoot = ""
+	var keep []string
+	for _, id := range c.Components {
+		if slices.Contains(clientComponents, id) {
+			keep = append(keep, id)
+		}
+	}
+	c.Components = keep
 }
 
 // run is the whole install, in order. Each step may fail the run; only backend
@@ -116,8 +135,13 @@ func (w *Wizard) run(ctx context.Context, c Choices) error {
 	// and it still has to be written: the seeded file carries the example's
 	// value, and leaving that in place would point a fresh install at a folder
 	// that exists only on the machine the example was written on.
-	if err := setSettingsKey(genPath, "modelsRoot", c.ModelsRoot); err != nil {
-		return fmt.Errorf("setting modelsRoot: %w", err)
+	//
+	// Not for a client over an existing install: that asks for nothing about the
+	// models already there, and an empty folder would take them off the list.
+	if created || !c.Client {
+		if err := setSettingsKey(genPath, "modelsRoot", c.ModelsRoot); err != nil {
+			return fmt.Errorf("setting modelsRoot: %w", err)
+		}
 	}
 	// Created rather than merely recorded: the wizard proposes a models folder
 	// that usually does not exist yet, and a config pointing at a missing

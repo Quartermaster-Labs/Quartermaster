@@ -48,6 +48,8 @@ export interface MachineList {
   machines: Machine[];
   /** The Auto address is on. */
   auto: boolean;
+  /** Who answers for models this machine does not have, "" for nobody. */
+  borrow: string;
   offer?: PairingCode;
 }
 
@@ -134,4 +136,5 @@ export const cancelCode = (): Promise<void> => call("DELETE", "/offer");
 export const pairMachine = (code: string, address: string, access: Access): Promise<Machine> => call("POST", "/pair", { code, address, access });
 export const changeMachine = (id: string, change: { name?: string; access?: Access; auto?: boolean }): Promise<void> => call("PATCH", `/${id}`, change);
 export const setAuto = (on: boolean): Promise<void> => call("PUT", "/auto", { on });
+export const setBorrow = (machine: string): Promise<void> => call("PUT", "/borrow", { machine });
 export const removeMachine = (id: string): Promise<void> => call("DELETE", `/${id}`);

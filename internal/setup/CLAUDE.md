@@ -49,6 +49,10 @@ everywhere and the 20 MB installer blob stays in the binary that ships it.
   `StartMenu`, `DesktopIcon`, `Autostart`. Crosses the HTTP boundary as JSON and is handed whole to
   `Place`, because the installer answers more than one question (the last three become an Inno
   `/TASKS=` list).
+- **`Choices.Client`** — this computer only uses another one's models. `forClient` drops the models folder and
+  every component except what the chat runs locally (yt-dlp), for the window and `-headless -client` alike.
+  Nothing is stored: a computer without models IS a client, and the dashboard goes by that. Over an existing
+  install the models folder is left as it is.
 - **`Status`** — one struct, one endpoint. There is nothing to correlate by id: the wizard has a
   single linear job. `Warnings` accumulate and are shown on the final screen.
 - **`Phase`** — `idle → placing → configuring → backends → done`, or `error`. The only thing the UI

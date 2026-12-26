@@ -11,7 +11,10 @@
   // footer rail of Back/Next -- rather than as a web page. The window has no
   // address bar, so the footer is the only navigation the user gets, and it has
   // to sit where an installer's does.
-  const STEPS = ["Location", "Models", "Backends"] as const;
+  // Where the models run. "there" is for a computer that only uses another one's.
+  let where = $state<"here" | "there">("here");
+  const client = $derived(where === "there");
+  const STEPS = $derived(client ? ["Location", "Models"] : ["Location", "Models", "Backends"]);
 
   let step = $state(0);
   let probe = $state<Probe | null>(null);
@@ -96,6 +99,7 @@
         modelsRoot: modelsRoot.trim(),
         variant,
         components,
+        client,
         startMenu,
         desktopIcon,
         autostart,
@@ -256,6 +260,13 @@
           Quartermaster is installed in
           <span class="font-mono">{status.installDir}</span>.
         </p>
+        {#if client}
+          <p class="mt-3 text-sm">Two steps are left, to connect it to the computer with the models:</p>
+          <ol class="mt-1.5 flex list-decimal flex-col gap-1 pl-5 text-sm">
+            <li>On that computer, open Quartermaster and choose <strong>Machines</strong>, <strong>Add a machine</strong>, <strong>Show a code</strong>.</li>
+            <li>Here, choose <strong>On another computer of mine</strong>, then <strong>Enter a code</strong>.</li>
+          </ol>
+        {/if}
       {/if}
 
       {#if status.warnings?.length}
@@ -295,7 +306,7 @@
       {#if step === 0}
         <h2 class="text-base font-semibold">Where should Quartermaster go?</h2>
         <div class="mt-4 flex gap-2">
-          <input class="min-w-0 flex-1 font-mono text-sm" bind:value={dir} spellcheck="false" />
+          <input class="h-10 min-w-0 flex-1 rounded-xl bg-field px-3 font-mono text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" bind:value={dir} spellcheck="false" />
           {#if native.isNative}
             <button class="btn inline-flex shrink-0 items-center gap-1.5" onclick={browseDir}>
               <FolderOpen size={14} /> Browse
@@ -338,14 +349,35 @@
           </label>
         {/if}
       {:else if step === 1}
-        <h2 class="text-base font-semibold">Where are your models?</h2>
+        <h2 class="text-base font-semibold">Where should the models run?</h2>
+        <div class="mt-4 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Where the models run">
+          {#each [["here", "On this computer", "Uses its graphics card and memory"], ["there", "On another computer of mine", "This one only connects to it, at home or over Tailscale"]] as const as [id, title, text] (id)}
+            <label class="card flex cursor-pointer items-start gap-3 {where === id ? 'ring-2 ring-primary' : ''}">
+              <input type="radio" name="where" class="mt-0.5" value={id} bind:group={where} />
+              <span>
+                <span class="block text-sm font-medium">{title}</span>
+                <span class="block text-xs text-txtsecondary">{text}</span>
+              </span>
+            </label>
+          {/each}
+        </div>
+        {#if client}
+          <p class="mt-5 text-sm">
+            No models and no engines are downloaded here. The other computer needs
+            Quartermaster too, with its models; a code connects the two after this.
+          </p>
+          <p class="mt-2 text-sm text-txtsecondary">
+            Your chats stay on this computer. You can add models of its own at any time.
+          </p>
+        {:else}
+        <h3 class="mt-6 text-sm font-semibold">Models folder</h3>
         <p class="mt-1 text-sm text-txtsecondary">
           Point this at a folder of GGUF files. Quartermaster reads it in place and
           writes nothing to it. You can leave it blank and set it later.
         </p>
         <div class="mt-4 flex gap-2">
           <input
-            class="min-w-0 flex-1 font-mono text-sm"
+            class="h-10 min-w-0 flex-1 rounded-xl bg-field px-3 font-mono text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             bind:value={modelsRoot}
             spellcheck="false"
             placeholder="e.g. D:/LLM/Models"
@@ -373,6 +405,7 @@
             </span>
           {/if}
         </p>
+        {/if}
       {:else}
         <h2 class="text-base font-semibold">Which engines should Quartermaster install?</h2>
         <p class="mt-1 text-sm text-txtsecondary">

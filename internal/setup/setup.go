@@ -55,6 +55,10 @@ type Choices struct {
 	Variant    string   `json:"variant"`    // vulkan | cuda | rocm | metal | cpu
 	Components []string `json:"components"` // backend component ids to install
 
+	// Client sets this computer up to use the models of another one: no models
+	// folder, and of the components only what the chat itself runs here.
+	Client bool `json:"client"`
+
 	// Windows shortcut/startup options. Each maps to an Inno task name; on
 	// other platforms placeCopy ignores them. They are plain bools with no
 	// defaults on purpose -- the wizard UI owns the defaults (Start Menu on,
