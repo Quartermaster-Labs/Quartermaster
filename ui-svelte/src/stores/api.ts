@@ -310,10 +310,13 @@ export async function loadModel(
   try {
     const response = await fetch(`/upstream/${model}/?_=${Date.now()}`, {
       method: "GET",
+      // The server's own error page is the reason; as text it needs no parsing.
+      headers: { Accept: "text/plain" },
       signal,
     });
     if (!response.ok) {
-      throw new Error(`Failed to load model: ${response.status}`);
+      const said = (await response.text().catch(() => "")).match(/^quartermaster: (.+)/)?.[1];
+      throw new Error(said ?? `The server answered ${response.status}.`);
     }
     // Load tallying happens on the modelStatus "starting" edge (captures
     // playground + API-swap loads too), so no manual recordLoad here.

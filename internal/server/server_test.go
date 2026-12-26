@@ -28,6 +28,7 @@ type stubRouter struct {
 	unloadCalls   atomic.Int32
 	loggers       map[string]*logmon.Monitor
 	launched      map[string]string
+	failures      map[string]process.Failure
 }
 
 func newStubRouter(models []string, response string) *stubRouter {
@@ -67,6 +68,10 @@ func (s *stubRouter) ProcessLogger(modelID string) (*logmon.Monitor, bool) {
 func (s *stubRouter) Inflight(_ string) (int64, bool) { return 0, false }
 
 func (s *stubRouter) Lease(_ string) (func(), bool) { return func() {}, false }
+func (s *stubRouter) LastFailure(id string) (process.Failure, bool) {
+	f, ok := s.failures[id]
+	return f, ok
+}
 func (s *stubRouter) LaunchedCmd(id string) (string, bool) {
 	c, ok := s.launched[id]
 	return c, ok

@@ -80,6 +80,10 @@ type LocalRouter interface {
 	// when the model is not known to this router.
 	LaunchedCmd(modelID string) (string, bool)
 
+	// LastFailure returns why the named model last failed to load, or quit while
+	// running. False when it did neither since its last start.
+	LastFailure(modelID string) (process.Failure, bool)
+
 	// SetPreEvict installs a hook called with a model ID just before its process
 	// is stopped for eviction/unload, while still Ready. Call once before serving.
 	SetPreEvict(fn func(modelID string, reason process.StopReason))

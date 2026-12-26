@@ -96,6 +96,20 @@ type Process interface {
 	// the process is REALLY serving under — which, after a live SetConfig or a
 	// spawn-time offload rewrite, differs from the current config command.
 	LaunchedCmd() string
+
+	// LastFailure says why the upstream last failed to load or quit on its own,
+	// and is false once a later start has begun. A stop somebody asked for is
+	// never a failure.
+	LastFailure() (Failure, bool)
+}
+
+// Failure is one load that did not work, or one running upstream that quit.
+type Failure struct {
+	// Reason is the backend's own words where it left any.
+	Reason string
+	At     time.Time
+	// Crashed: it had loaded and was serving when it quit.
+	Crashed bool
 }
 
 // StopReason says why a process is being torn down. It exists so the pre-stop

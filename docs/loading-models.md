@@ -11,6 +11,7 @@ You don't manually start models most of the time - sending a request to a model 
 - **Turn holding**: when a model finishes a request it stays un-evictable for about 10 seconds. That gap is what an agent loop spends running a tool call, and without the hold two agent loops on different models would swap the GPU back and forth every round instead of generating. A waiting request that has been patient long enough preempts the hold anyway - the playground gives up waiting after 60s, an unattended API client after 5 minutes.
 - **Helpers coexist**: speech, transcription and segmentation models are kept out of the swap set, so reading a reply aloud doesn't evict the chat model you're talking to.
 - **Idle unload**: a model with an unload timeout stops itself after being idle, freeing VRAM.
+- **A load that fails** shows a banner at the top of the dashboard with the backend's own error line, and buttons for the log, the parameters and another try. A model that quits while running gets the same banner.
 - First load of a large model is slow (reading weights from disk); subsequent swaps are faster while the file is warm in OS cache.
 
 Advanced: `config.yaml` can also express coexistence and eviction as named groups. The generated config uses one exclusive group plus the helper groups above; there is no dashboard editor for groups, and with a VRAM budget set you rarely need to touch them.

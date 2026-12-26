@@ -645,6 +645,14 @@ func (b *baseRouter) LaunchedCmd(modelID string) (string, bool) {
 	return "", false
 }
 
+// LastFailure reads an atomic, so like LaunchedCmd it is safe off the run loop.
+func (b *baseRouter) LastFailure(modelID string) (process.Failure, bool) {
+	if p, ok := b.procs()[modelID]; ok {
+		return p.LastFailure()
+	}
+	return process.Failure{}, false
+}
+
 // RunningModels returns the current state of every process that is not stopped
 // or shut down. The processes map keys are fixed at construction and State()
 // is a snapshot, so this is safe to call without the run loop.
