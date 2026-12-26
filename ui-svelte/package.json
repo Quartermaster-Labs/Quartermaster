@@ -29,7 +29,7 @@
     "svelte-check": "^4.1.4",
     "tailwindcss": "^4.1.8",
     "typescript": "~5.8.3",
-    "vite": "^8.3.5",
+    "vite": "~8.3.8",
     "vitest": "^4.1.12"
   },
   "dependencies": {
@@ -56,6 +56,9 @@
     "unist-util-visit": "^5.1.0"
   },
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    }
   }
 }
