@@ -307,6 +307,10 @@ func (s *Server) handleVidGen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleVideoJob(w http.ResponseWriter, r *http.Request) {
 	job, ok := s.videoJobs.get(r.PathValue("id"))
 	if !ok {
+		if id := s.lender(r); id != "" { // a render that was started there
+			s.forwardTo(w, r, id, "")
+			return
+		}
 		// Same shape sd-server itself uses, so a client written against the
 		// native API needs no special case for us.
 		writeVideoJobError(w, http.StatusNotFound, "job not found")
@@ -332,6 +336,10 @@ func (s *Server) handleVideoJob(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleVideoJobCancel(w http.ResponseWriter, r *http.Request) {
 	job, ok := s.videoJobs.get(r.PathValue("id"))
 	if !ok {
+		if id := s.lender(r); id != "" {
+			s.forwardTo(w, r, id, "")
+			return
+		}
 		writeVideoJobError(w, http.StatusNotFound, "job not found")
 		return
 	}

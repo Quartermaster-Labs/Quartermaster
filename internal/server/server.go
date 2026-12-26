@@ -911,6 +911,7 @@ func (s *Server) routes() {
 	modelChain := chain.New(
 		authMW,
 		CreateRequestContextMiddleware(cfg),
+		s.borrowMiddleware,
 		CreateFilterMiddleware(cfg),
 		CreateFormFilterMiddleware(cfg),
 		CreateInflightMiddleware(s.inflight),
@@ -1008,7 +1009,7 @@ func (s *Server) routes() {
 	mux.Handle("POST /v1/music/transcriptions", modelChain.ThenFunc(s.handleMusic(musicTranscribe)))
 
 	// quartermaster API + custom endpoints.
-	mux.Handle("GET /v1/models", discoveryChain.ThenFunc(s.handleListModels))
+	mux.Handle("GET /v1/models", discoveryChain.ThenFunc(s.handleModelCatalog))
 	// Standalone ESRGAN/RealESRGAN upscale (exec-per-request, not model-dispatched).
 	// Auth-gated like the inference API (discoveryChain) so an external key reaches it.
 	mux.Handle("POST /v1/images/upscale", discoveryChain.ThenFunc(s.handleUpscale))
@@ -1261,6 +1262,7 @@ func (s *Server) routes() {
 	mux.Handle("DELETE /api/machines/offer", adminChain.ThenFunc(s.handleMachineOfferCancel))
 	mux.Handle("POST /api/machines/pair", adminChain.ThenFunc(s.handleMachinePair))
 	mux.Handle("PUT /api/machines/auto", adminChain.ThenFunc(s.handleMachineAuto))
+	mux.Handle("PUT /api/machines/borrow", adminChain.ThenFunc(s.handleMachineBorrow))
 	mux.Handle("PATCH /api/machines/{id}", adminChain.ThenFunc(s.handleMachineChange))
 	mux.Handle("DELETE /api/machines/{id}", adminChain.ThenFunc(s.handleMachineRemove))
 	mux.Handle("/api/machines/{id}/view/{path...}", adminChain.ThenFunc(s.handleMachineView))

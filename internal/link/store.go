@@ -40,7 +40,10 @@ type storeData struct {
 	Port int `json:"port,omitempty"`
 	// Auto: requests to the Auto address are answered, by a machine chosen for
 	// each. Off until the user turns it on.
-	Auto     bool      `json:"auto,omitempty"`
+	Auto bool `json:"auto,omitempty"`
+	// Borrow is the ID of the machine that answers for models this one does not
+	// have, "" for none.
+	Borrow   string    `json:"borrow,omitempty"`
 	Machines []Machine `json:"machines"`
 }
 

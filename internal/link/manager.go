@@ -583,6 +583,20 @@ func (m *Manager) SetAuto(on bool) error {
 	return m.store.update(func(d *storeData) error { d.Auto = on; return nil })
 }
 
+// Borrow is the machine that answers for models this one does not have, "" for none.
+func (m *Manager) Borrow() string { return m.store.snapshot().Borrow }
+
+// SetBorrow chooses it.
+func (m *Manager) SetBorrow(id string) error {
+	return m.store.update(func(d *storeData) error {
+		if id != "" && d.index(id) < 0 {
+			return ErrUnknownMachine
+		}
+		d.Borrow = id
+		return nil
+	})
+}
+
 // SetInAuto says whether Auto may choose a machine.
 func (m *Manager) SetInAuto(id string, on bool) error {
 	return m.store.update(func(d *storeData) error {
@@ -606,6 +620,9 @@ func (m *Manager) Remove(id string) error {
 		}
 		key = d.Machines[i].Key
 		d.Machines = slices.Delete(d.Machines, i, i+1)
+		if d.Borrow == id {
+			d.Borrow = ""
+		}
 		return nil
 	})
 	if err != nil {

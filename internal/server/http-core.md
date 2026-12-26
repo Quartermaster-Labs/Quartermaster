@@ -93,6 +93,13 @@ decides for itself. A wrong guess costs a wait. What is easy to break:
 - `autoPaths` takes routes that name a model and are finished when answered. A new route that leaves
   something behind on the machine (a job, a stored voice) must stay out.
 
+**Borrowing** (`borrow.go`) is why a computer without models can still serve `/v1`: a request for a model
+that is not here goes to the one machine chosen for that. It must stay a last resort. `borrowMiddleware` asks
+`Handles` first, so a model that is here never leaves, and it sits before the filters, metrics and slot cache,
+which are about models of this machine. `lender` holds the conditions: one hop only, and whoever may not use
+`/m/` (`machineDoor`) gets the plain 404 rather than a way around it. A route that answers from local state
+without naming a model (the video job routes, the catalog) has to ask `lender` itself.
+
 **Models of other machines in the playground** are called `@<machine id>/<model>` (`@auto/<model>`). The name
 is kept in chats and preferences, so it holds the id, never the slug, which a rename changes. It becomes an
 address only where a request is made: `selfTarget` for loopback calls here, `target` in

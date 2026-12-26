@@ -181,7 +181,8 @@ type machinesDTO struct {
 		Info      any      `json:"info"`
 	} `json:"self"`
 	Machines []machineDTO `json:"machines"`
-	Auto     bool         `json:"auto"` // the Auto address is on
+	Auto     bool         `json:"auto"`   // the Auto address is on
+	Borrow   string       `json:"borrow"` // who answers for models this one does not have
 	Offer    *offerDTO    `json:"offer,omitempty"`
 }
 
@@ -234,7 +235,7 @@ func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		out.Self.Error = err.Error()
 	}
-	out.Auto = s.machines.Auto()
+	out.Auto, out.Borrow = s.machines.Auto(), s.machines.Borrow()
 	out.Machines = []machineDTO{}
 	states := s.machines.Machines()
 	for i, slug := range machineSlugs(states) {
@@ -355,12 +356,7 @@ func (s *Server) handleMachineView(w http.ResponseWriter, r *http.Request) {
 // own on this one. The plain paths always mean this machine, so nobody has to
 // wonder where a request ran.
 //
-// Whoever may use the models here is not thereby welcome on the other machine,
-// which has let in this one and not its neighbours. Without an API key the
-// address therefore answers only those who may use the dashboard, who could open
-// the other machine there anyway: this computer, and what -admin-allow or
-// -admin-open adds. A key that is limited to some models here says nothing about
-// the models there.
+// Who may use it is machineDoor's to say.
 func (s *Server) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 	if !s.requireMachines(w, r) {
 		return
@@ -372,17 +368,8 @@ func (s *Server) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		shared.SendResponse(w, r, http.StatusNotFound, "only the model API is served under "+prefix+": use "+prefix+"/v1/...")
 		return
 	}
-	if _, limited := listenerModelSet(r); limited {
-		shared.SendResponse(w, r, http.StatusForbidden, "forbidden: this address serves some models of this machine only")
-		return
-	}
-	if _, limited := apiKeyModelSet(r); limited {
-		shared.SendResponse(w, r, http.StatusForbidden, "forbidden: this API key is limited to some models of this machine")
-		return
-	}
-	if len(s.config().RequiredAPIKeys) == 0 && !s.adminAllowed(r) &&
-		!(isPlaygroundRequest(r) && s.playground != nil && s.playground.userFromRequest(r) != "") {
-		shared.SendResponse(w, r, http.StatusForbidden, "forbidden: create an API key to use connected machines from another computer")
+	if why := s.machineDoor(r); why != "" {
+		shared.SendResponse(w, r, http.StatusForbidden, "forbidden: "+why)
 		return
 	}
 	if strings.EqualFold(name, autoSlug) {
@@ -399,6 +386,29 @@ func (s *Server) handleMachineAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.forwardTo(w, r, machines[i].ID(), "/m/"+url.PathEscape(name))
+}
+
+// machineDoor says why a caller may not use the models of connected machines, ""
+// when it may.
+//
+// Whoever may use the models here is not thereby welcome on the other machine,
+// which has let in this one and not its neighbours. Without an API key it is
+// therefore open only to those who may use the dashboard, who could open the
+// other machine there anyway: this computer, and what -admin-allow or -admin-open
+// adds. A key that is limited to some models here says nothing about the models
+// there.
+func (s *Server) machineDoor(r *http.Request) string {
+	if _, limited := listenerModelSet(r); limited {
+		return "this address serves some models of this machine only"
+	}
+	if _, limited := apiKeyModelSet(r); limited {
+		return "this API key is limited to some models of this machine"
+	}
+	if len(s.config().RequiredAPIKeys) == 0 && !s.adminAllowed(r) &&
+		!(isPlaygroundRequest(r) && s.playground != nil && s.playground.userFromRequest(r) != "") {
+		return "create an API key to use connected machines from another computer"
+	}
+	return ""
 }
 
 // machineSlugs names each machine in its address: its name in lower case with

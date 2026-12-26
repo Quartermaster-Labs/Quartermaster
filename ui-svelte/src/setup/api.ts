@@ -70,6 +70,8 @@ export type Choices = {
   desktopIcon: boolean;
   autostart: boolean;
   nativeWindow: boolean;
+  /** Uses the models of another computer: no models folder, no engines. */
+  client: boolean;
 };
 
 /**

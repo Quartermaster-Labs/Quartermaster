@@ -510,56 +510,14 @@ func (t *triedWriter) failed() bool {
 
 // handleAutoModels lists what the machines Auto can reach have between them.
 func (s *Server) handleAutoModels(w http.ResponseWriter, r *http.Request) {
-	type list struct {
-		Data []json.RawMessage `json:"data"`
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*outlookTimeout)
-	defer cancel()
-	here := &bufferedAnswer{header: http.Header{}}
-	s.serveHere(here, r, "/v1/models", nil)
-	var states []link.State
+	var others []link.State
 	for _, st := range s.machines.Machines() {
 		if !st.NoAuto && usable(st) {
-			states = append(states, st)
+			others = append(others, st)
 		}
 	}
-	lists := make([]list, len(states)+1)
-	_ = json.Unmarshal(here.body.Bytes(), &lists[0])
-	var wg sync.WaitGroup
-	for i, st := range states {
-		wg.Go(func() { _ = s.askLink(ctx, st.ID(), "/v1/models", &lists[i+1]) })
-	}
-	wg.Wait()
-
-	models := map[string]json.RawMessage{}
-	for _, l := range lists {
-		for _, m := range l.Data {
-			var id struct {
-				ID string `json:"id"`
-			}
-			if json.Unmarshal(m, &id) == nil && models[id.ID] == nil {
-				models[id.ID] = m
-			}
-		}
-	}
-	data := make([]json.RawMessage, 0, len(models))
-	for _, id := range slices.Sorted(maps.Keys(models)) {
-		data = append(data, models[id])
-	}
-	if origin := r.Header.Get("Origin"); origin != "" {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-	}
-	writeJSON(w, map[string]any{"object": "list", "data": data})
+	s.mergedModels(w, r, others)
 }
-
-type bufferedAnswer struct {
-	header http.Header
-	body   bytes.Buffer
-}
-
-func (b *bufferedAnswer) Header() http.Header         { return b.header }
-func (b *bufferedAnswer) WriteHeader(int)             {}
-func (b *bufferedAnswer) Write(p []byte) (int, error) { return b.body.Write(p) }
 
 // PUT /api/machines/auto {on}
 func (s *Server) handleMachineAuto(w http.ResponseWriter, r *http.Request) {

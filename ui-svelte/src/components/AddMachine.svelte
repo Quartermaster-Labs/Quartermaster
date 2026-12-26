@@ -5,7 +5,10 @@
   import Dialog from "./Dialog.svelte";
   import Select from "./Select.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import { ACCESS, cancelCode, isPrivate, isTailscale, linkParts, listTailnet, makeCode, osLabel, pairMachine, type Access, type PairingCode, type TailnetPeer } from "../lib/machines";
+  import Toggle from "./Toggle.svelte";
+  import { ACCESS, cancelCode, isPrivate, isTailscale, linkParts, listTailnet, makeCode, osLabel, pairMachine, setBorrow, type Access, type PairingCode, type TailnetPeer } from "../lib/machines";
+  import { viewed } from "../lib/machineView";
+  import { models } from "../stores/api";
   import { machines, refreshMachines, watchMachines } from "../stores/machines";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -16,6 +19,26 @@
   let access = $state<Access>("full");
   let error = $state("");
   let done = $state("");
+  let doneId = $state("");
+
+  // A computer without models is here for the other one's. Its apps then get them at
+  // the address they would use anyway; the switch is on the last screen, to say so.
+  const offersBorrow = $derived(!!doneId && !viewed && !$models.some((m) => !m.peerID));
+  const borrows = $derived($machines?.borrow === doneId);
+  async function finish(m: { id: string; name: string }): Promise<void> {
+    done = m.name;
+    doneId = m.id;
+    await refreshMachines();
+    if (offersBorrow && !$machines?.borrow) await borrow(true);
+  }
+  async function borrow(on: boolean): Promise<void> {
+    try {
+      await setBorrow(on ? doneId : "");
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    await refreshMachines();
+  }
 
   // Showing a code.
   let code = $state<PairingCode | null>(null);
@@ -42,7 +65,7 @@
     if ($machines?.offer?.code === code.code) seen = true;
     else if (seen && left > 0) {
       const newest = [...($machines?.machines ?? [])].sort((a, b) => b.pairedAt.localeCompare(a.pairedAt))[0];
-      if (newest) done = newest.name;
+      if (newest) void finish(newest);
     }
   });
 
@@ -58,9 +81,7 @@
     working = true;
     error = "";
     try {
-      const m = await pairMachine(typed, address, access);
-      done = m.name;
-      void refreshMachines();
+      await finish(await pairMachine(typed, address, access));
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -96,7 +117,17 @@
 <Dialog title="Add a machine" width={36} {onclose}>
   {#if done}
     <p class="text-sm">Connected to <strong>{done}</strong>.</p>
-    <p class="mt-2 text-sm text-txtsecondary">It is in the list now, on both machines. Choose it from the name at the top left to see its dashboard, or copy its address to use its models in an app.</p>
+    <p class="mt-2 text-sm text-txtsecondary">It is in the list now, on both machines. Choose it from the name at the top left to see its dashboard. Its models are in the playground's model list, and the Machines page has its address for apps.</p>
+    {#if offersBorrow}
+      <label class="mt-4 flex items-start gap-3 rounded-xl bg-field p-4 text-sm">
+        <Toggle size="sm" ariaLabel="Use its models at this computer's own address" checked={borrows} onchange={(on) => void borrow(on)} />
+        <span>
+          <span class="block font-medium">Use its models at this computer's own address</span>
+          <span class="mt-1 block text-txtsecondary">This computer has no models. Apps here can ask <span class="font-mono">{location.origin.replace(/^http:\/\/localhost\b/, "http://127.0.0.1")}/v1</span> as if the models of {done} were on it.</span>
+        </span>
+      </label>
+      {#if error}<p class="mt-3 text-sm text-error" role="alert">{error}</p>{/if}
+    {/if}
   {:else if !side}
     <p class="text-sm">Quartermaster has to run on both machines. One shows a code, the other enters it. It does not matter which.</p>
     <div class="mt-4 grid grid-cols-2 gap-3 snug:grid-cols-1">
